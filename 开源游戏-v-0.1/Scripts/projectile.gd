@@ -115,7 +115,7 @@ func _physics_process(delta: float) -> void:
 		_stop(end)
 		if not submerged:
 			_explode(end)
-			lanes.splash_at(lane_index, lanes.to_local(end).x)
+			lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player)
 		return
 	global_position = end
 	if end.x >= _fortress_edge_x:
@@ -232,6 +232,7 @@ func _explode(point: Vector2) -> void:
 	if explode_radius <= 0.0 or lanes == null:
 		return
 	lanes.blast_at(lane_index, point, explode_radius)
+	GameAudio.play(&"player_shell_explode")
 	var targets := lanes.targets_in_lane(lane_index, team)
 	if is_instance_valid(explosion_owner) and explosion_owner.lane_index == lane_index and explosion_owner.targetable:
 		targets.append(explosion_owner)

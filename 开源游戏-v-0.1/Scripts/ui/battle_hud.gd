@@ -2,8 +2,10 @@ class_name BattleHUD
 extends CanvasLayer
 
 const ReloadDial := preload("res://Scripts/ui/reload_ring.gd")
+const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
+const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
-const EMPTY_CLICK := preload("res://Assets/Audio/SFX/empty_ammo.wav")
+const EMPTY_CLICK := preload("res://Assets/Audio/SFX/player_ammo_empty.ogg")
 const AMMO_NAMES := ["实心", "破帆", "爆炸"]
 const LEFT_PARTS := [
 	ShipParts.Part.RAM, ShipParts.Part.CANNON, ShipParts.Part.HULL,
@@ -23,23 +25,17 @@ class RingMeter extends Control:
 	var ratio := 1.0
 	var tint := Color.WHITE
 	var title := ""
-	var value_text := ""
-	var stroke := 3.0
+	const STROKE := 3.0
 
 	func _draw() -> void:
 		var center := size * 0.5
-		var radius := minf(size.x, size.y) * 0.5 - stroke
+		var radius := minf(size.x, size.y) * 0.5 - STROKE
 		draw_circle(center, radius, PANEL, true, -1.0, true)
-		draw_arc(center, radius, -PI / 2.0, TAU - PI / 2.0, 64, tint.darkened(0.66), stroke, true)
+		draw_arc(center, radius, -PI / 2.0, TAU - PI / 2.0, 64, tint.darkened(0.66), STROKE, true)
 		if ratio > 0.0:
-			draw_arc(center, radius, -PI / 2.0, TAU * ratio - PI / 2.0, 64, tint, stroke, true)
+			draw_arc(center, radius, -PI / 2.0, TAU * ratio - PI / 2.0, 64, tint, STROKE, true)
 		var font := ThemeDB.fallback_font
-		if value_text.is_empty():
-			draw_string(font, Vector2(0, center.y + 5), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, tint.lightened(0.42))
-		else:
-			draw_string(font, Vector2(0, center.y - 5), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 13, GOLD)
-			draw_string(font, Vector2(0, center.y + 19), value_text,
-				HORIZONTAL_ALIGNMENT_CENTER, size.x, 24, INK)
+		draw_string(font, Vector2(0, center.y + 5), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, tint.lightened(0.42))
 
 
 var _player: PlayerShip
@@ -49,7 +45,9 @@ var _part_meters: Array[RingMeter] = []
 var _modes: Array[Button] = []
 var _ammo_group: Control
 var _ammo_message: Label
-var _lamp: RingMeter
+var _lamp: TextureRect
+var _lamp_value: Label
+var _lamp_tier := ""
 var _kills: Label
 var _level: Label
 var _enemy_count: Label
@@ -86,7 +84,8 @@ func _ready() -> void:
 	_empty_click = AudioStreamPlayer.new()
 	_empty_click.name = "EmptyClick"
 	_empty_click.stream = EMPTY_CLICK
-	_empty_click.volume_db = -10.0
+	_empty_click.bus = GameAudio.resolve_bus(&"UI")
+	_empty_click.volume_db = -5.0
 	add_child(_empty_click)
 
 
@@ -112,9 +111,12 @@ func set_battle_status(
 ) -> void:
 	_level.text = level_name
 	_enemy_count.text = "敌人 %d / %d" % [resolved, roster]
-	_lamp.ratio = clampf(light / 100.0, 0.0, 1.0)
-	_lamp.value_text = str(light)
-	_lamp.queue_redraw()
+	var tier := ManagementRules.light_tier(light)
+	if tier.id != _lamp_tier:
+		_lamp_tier = tier.id
+		_lamp.texture = LanternArt.frame(_lamp_tier)
+	_lamp_value.text = "灯火 %d" % light
+	_lamp_value.tooltip_text = "%s · %d / 100" % [tier.title, light]
 	_fort_bar.value = fort_ratio
 	_fort_level.text = LEVEL_MARKS[clampi(fort_level, 1, LEVEL_MARKS.size()) - 1]
 	_fort.tooltip_text = "堡耐久  %d%%" % roundi(_fort_bar.value * 100.0)
@@ -201,11 +203,14 @@ func _build_ammo_and_parts() -> void:
 
 
 func _build_battle_readouts() -> void:
-	_lamp = RingMeter.new()
-	_lamp.stroke = 5.0
-	_lamp.tint = Color("#ffc663")
-	_lamp.title = "灯火"
-	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-40, 12, 80, 80))
+	_lamp = TextureRect.new()
+	_lamp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_lamp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_lamp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-96, 14, 192, 66))
+	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(0, 0, 192, 66), 22, GOLD)
+	_lamp_value.add_theme_color_override("font_outline_color", Color("#42170c"))
+	_lamp_value.add_theme_constant_override("outline_size", 5)
 	_kills = _label(self, "Kills", Vector2(0.5, 0), Rect2(-90, 94, 180, 24), 16, GOLD)
 	_level = _label(self, "Level", Vector2(1, 0), Rect2(-246, 22, 222, 34), 25)
 	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -304,6 +309,7 @@ func _toggle_pause() -> void:
 	_screen.visible = _owns_pause
 	_render_pause_icon(not _owns_pause)
 	get_tree().paused = _owns_pause
+	GameAudio.play(&"ui_pause_toggle", 0 if _owns_pause else 1)
 
 
 func _select_ammo(index: int) -> void:
@@ -369,6 +375,7 @@ func _show_empty_ammo(index: int) -> void:
 		for capsule in _capsules:
 			capsule.modulate = Color.WHITE
 	_empty_click.play()
+	GameAudio.note_external(&"player_ammo_empty")
 	_ammo_message.show()
 	_ring.flash_empty(index)
 	_empty_tween = create_tween().set_ignore_time_scale(true)

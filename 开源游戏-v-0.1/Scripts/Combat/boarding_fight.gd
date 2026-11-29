@@ -41,6 +41,7 @@ var entry_snapshot: Dictionary = {}
 var _enemy: EnemyShip
 var _cooldowns: Dictionary[int, int] = {}
 var _space_down := false
+var _exchange_rounds := 0
 var _saved_time_scale := 1.0
 var _get_lamp: Callable
 var _get_morale: Callable
@@ -126,6 +127,7 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 
 	_enemy = enemy
 	active = true
+	_exchange_rounds = 0
 	_enemy.boarding_locked = true
 	_player.lock_controls()
 	_clear_input()
@@ -138,6 +140,7 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 	_decay_timer.start()
 	set_process(true)
 	set_process_input(true)
+	GameAudio.play(&"boarding_rally")
 	active_changed.emit(true)
 	if log_boarding:
 		print("[接舷] 开始 %s %s" % [enemy.config.display_name, entry_snapshot])
@@ -154,6 +157,7 @@ func _apply_impact(enemy: EnemyShip, speed: float, lane_overlap: bool) -> void:
 	if lane_overlap:
 		player_combat.apply_raw_damage(ShipParts.Part.HULL, lane_overlap_damage)
 		enemy_combat.apply_raw_damage(ShipParts.Part.HULL, lane_overlap_damage)
+		GameAudio.play(&"boarding_crash", 0)
 	elif speed >= LIGHT_IMPACT_SPEED:
 		var tonnage_ratio := maxf(0.001, enemy.config.boarding_tonnage) / maxf(0.001, player_tonnage)
 		var to_player := speed * ram_k * tonnage_ratio * _ram_exposure(player_combat.parts)
@@ -162,6 +166,7 @@ func _apply_impact(enemy: EnemyShip, speed: float, lane_overlap: bool) -> void:
 			combat.apply_raw_damage(ShipParts.Part.RAM, combat.parts.max_hp(ShipParts.Part.RAM) * RAM_WEAR)
 		player_combat.apply_raw_damage(ShipParts.Part.HULL, to_player)
 		enemy_combat.apply_raw_damage(ShipParts.Part.HULL, to_enemy)
+		GameAudio.play(&"boarding_crash", 1)
 
 
 func _ram_exposure(parts: ShipParts) -> float:
@@ -184,7 +189,11 @@ func _input(event: InputEvent) -> void:
 	match code:
 		KEY_SPACE:
 			if key.pressed and not key.echo and not _space_down:
+				var before := qte_multiplier
 				qte_multiplier = minf(1.5, qte_multiplier + 0.01)
+				if qte_multiplier > before:
+					var pitch := lerpf(0.96, 1.24, (qte_multiplier - 1.0) / 0.5) + randf_range(-0.02, 0.02)
+					GameAudio.play(&"boarding_qte_press", -1, pitch)
 				_effects.on_qte()
 			_space_down = key.pressed
 		KEY_T:
@@ -222,6 +231,16 @@ func _exchange() -> void:
 	if not active or not is_instance_valid(enemy):
 		return
 	_effects.on_exchange(to_player, to_enemy)
+	if to_player > 0.0 or to_enemy > 0.0:
+		_exchange_rounds += 1
+		GameAudio.play(&"boarding_exchange")
+		if to_player > 0.0 and to_enemy > 0.0:
+			get_tree().create_timer(0.095, false, false, true).timeout.connect(func():
+				if active:
+					GameAudio.play(&"boarding_exchange")
+			)
+		if _exchange_rounds >= 2 and (_exchange_rounds % 2 == 0 or randf() < 0.45):
+			GameAudio.play(&"boarding_crew_shout")
 	if log_boarding:
 		print("[接舷] 我舰 -%.2f / 敌舰 -%.2f · QTE %.2f · 灯火 ×%.2f · 气焰 ×%.2f" % [
 			to_player, to_enemy, qte_multiplier, lamp_factor, morale_factor])
@@ -276,8 +295,12 @@ func _finish(result: Result) -> void:
 	_end_fight(stun_time)
 	match result:
 		Result.WIN:
+			GameAudio.play(&"boarding_win")
 			morale_changed.emit(-10.0)
+		Result.LOSE:
+			GameAudio.play(&"boarding_lose")
 		Result.FLEE:
+			GameAudio.play(&"boarding_retreat")
 			_player.move_and_collide(Vector2.LEFT * flee_distance)
 			for part: ShipParts.Part in [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM, ShipParts.Part.HULL]:
 				var combat := _player.combat

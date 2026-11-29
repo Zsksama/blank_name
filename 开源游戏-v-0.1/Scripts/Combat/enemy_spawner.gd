@@ -59,6 +59,7 @@ var _cue: AudioStreamPlayer
 func _ready() -> void:
 	_cue = AudioStreamPlayer.new()
 	_cue.name = "Conch"
+	_cue.bus = GameAudio.resolve_bus(&"SFX")
 	add_child(_cue)
 
 
@@ -144,6 +145,7 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 				_time_to_entry = CONCH_LEAD
 				if _cue.stream != null:
 					_cue.play()
+					GameAudio.note_external(&"enemy_spawn")
 				_log_batch()
 				batch_announced.emit(_formation, _announced.duplicate())
 	return entering

@@ -76,6 +76,7 @@ var _patrol_goal_x := 0.0
 var _patrol_speed := 0.0
 var _deck: WeaponDeck
 var _flag: CentipedeFlag
+var _sail_destroyed := false
 
 @onready var combat: ShipCombat = $Combat
 
@@ -103,6 +104,7 @@ func _ready() -> void:
 	_deck.size = (weapon_box.shape as RectangleShape2D).size
 	_deck.parts = combat.parts
 	combat.set_part_art(ShipParts.Part.CANNON, _deck)
+	_sail_destroyed = combat.parts.condition(ShipParts.Part.SAIL) == ShipParts.Condition.DESTROYED
 	combat.parts.part_changed.connect(_on_part_changed)
 	if formation_leader:
 		_flag = CentipedeFlag.new()
@@ -346,7 +348,12 @@ func _aim_and_fire(point: Vector2) -> void:
 	fired.emit(origin, launch_velocity, lane_index, config.attack_damage)
 
 
-func _on_part_changed(part: ShipParts.Part, hp: float, _condition: ShipParts.Condition) -> void:
+func _on_part_changed(part: ShipParts.Part, hp: float, condition: ShipParts.Condition) -> void:
+	if part == ShipParts.Part.SAIL:
+		var now_destroyed := condition == ShipParts.Condition.DESTROYED
+		if now_destroyed and not _sail_destroyed:
+			GameAudio.play(&"enemy_sail_break")
+		_sail_destroyed = now_destroyed
 	if part == ShipParts.Part.HULL and hp <= 0.0:
 		combat.finish_if_sunk()
 	elif part == ShipParts.Part.CANNON:

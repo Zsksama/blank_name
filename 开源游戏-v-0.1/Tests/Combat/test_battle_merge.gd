@@ -33,6 +33,7 @@ func _run() -> void:
 	var lanes: Lanes = battle.get_node("Lanes")
 	var weapon = get_first_node_in_group("player_weapon")
 	_expect(weapon != null, "The main battle uses the collaborator's weapon")
+	_expect(weapon != null and weapon.ammo == [20, 30, 10], "The opening battle uses v2 ammunition stock")
 	_expect(is_equal_approx(lanes.lane_height(), 115.2) and player.z_index == 19, "The ship uses the v2 sea layers")
 	_expect(battle.get_node_or_null("Sea") == null and is_equal_approx(player.move_speed, 25.0), "V2 geometry and movement load at startup")
 	var slots: Array = battle._turrets.map(func(turret): return turret.lane_index)
@@ -41,6 +42,7 @@ func _run() -> void:
 
 	if weapon != null:
 		weapon.set_process(false)
+		var opening_ammo: Array[int] = weapon.ammo.duplicate()
 		var pivot: Vector2 = weapon.get_node("Turret0").global_position
 		_expect(player.combat.hitbox(ShipParts.Part.CANNON).has_point(pivot) and pivot.x > player.position.x,
 			"The cannon pivot is within the shared hitbox at the bow")
@@ -84,7 +86,9 @@ func _run() -> void:
 		var projectile: Projectile = battle.get_node("Projectiles").get_child(0)
 		_expect(projectile.global_position.distance_to(muzzle) < 0.01 and absf(projectile.velocity.length() - weapon.config.shell_speed[0]) < 0.01,
 			"The weapon enters the shared sweeper at the actual muzzle with the solid velocity")
-		_expect(weapon.ammo[0] == 29 and player.position.x < start.x and player.position.y > start.y and player.lane_index == 1,
+		var sprite := projectile.get_node("Sprite2D") as Sprite2D
+		_expect(sprite.texture.resource_path.ends_with("/Effects/cannonball.png"), "A flying solid shell uses the delivered cannonball texture")
+		_expect(weapon.ammo[0] == opening_ammo[0] - 1 and player.position.x < start.x and player.position.y > start.y and player.lane_index == 1,
 			"The shot spends ammo and translates the player in its current lane")
 		var offset_x := player.position.x
 		var water_entries: Array[Vector2] = []
@@ -109,7 +113,7 @@ func _run() -> void:
 		for shot in battle.get_node("Projectiles").get_children():
 			if shot is Projectile and not shot.is_queued_for_deletion():
 				volley.append(shot)
-		_expect(volley.size() == 2 and weapon.ammo[1] == 18 and weapon.ammo[0] == 29,
+		_expect(volley.size() == 2 and weapon.ammo[1] == opening_ammo[1] - 2 and weapon.ammo[0] == opening_ammo[0] - 1,
 			"Dual-gun volley spends only the selected ammo, once per gun")
 		_expect(volley.size() == 2 and volley.all(func(shot): return shot.ammo == ShipParts.Ammo.ANTI_SAIL and absf(shot.velocity.length() - 680.0) < 0.01),
 			"Both volley shells use the configured anti-sail speed and type")
@@ -289,14 +293,19 @@ func _test_fortress_integration() -> void:
 		var delta: Dictionary = session.get_ledger()[0].battle_delta
 		_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1,
 			"Management receives the actual fortress HP, stock, and remaining defeats")
-		_expect(session.select("regular", "rest"), "The management transition keeps the rest session usable")
-		rest._depart()
-		await process_frame
-		await process_frame
-		_expect(current_scene.scene_file_path.ends_with("/battle.tscn") and current_scene.defeats_left == 1,
-			"The gong starts a new real battle with the same defeat allowance")
-		_expect(current_scene.fortress_hp > 0.0 and current_scene.fortress_hp < current_scene.fortress_hp_cap,
-			"The next battle receives the repaired fortress HP")
+		var proceed := rest.get_node("%StartBattle") as Button
+		proceed.pressed.emit()
+		_expect(session.select("regular", "rest"), "The management transition opens story and then enables choices")
+		proceed.pressed.emit()
+		_expect(session.repair("fort"), "The rest session can repair an actual breach")
+		for stage in 3:
+			proceed.pressed.emit()
+		await create_timer(0.95).timeout
+		var returned := current_scene != null and current_scene.scene_file_path.ends_with("/battle.tscn")
+		_expect(returned and current_scene.defeats_left == 1,
+			"The settlement starts a new real battle with the same defeat allowance")
+		_expect(returned and current_scene.fortress_hp == 34.0,
+			"The next battle receives one manual and one automatic fortress repair")
 	if current_scene != null:
 		current_scene.free()
 		current_scene = null
@@ -361,14 +370,18 @@ func _test_fortress_fire_and_ending() -> void:
 
 func _test_next_battle_upgrades() -> void:
 	var session := ManagementSession.new("easy")
-	for upgrade in ["upgrade_fort", "upgrade_ship", "skip"]:
+	for upgrade in ["upgrade_fort", "upgrade_ship"]:
 		var start := session.retry_battle()
 		_expect(session.enter_rest({
 			"battle_id": start.battle_id, "won": true, "light": start.light,
 			"defeats_left": start.defeats_left, "ammo": start.ammo, "ship_hp": start.ship_hp, "fort_hp": start.fort_hp,
-		}), "The upgrade fixture settles a real management order")
-		session.select("regular", "trade")
-		session.select("upgrade", upgrade)
+		}), "The upgrade fixture accepts a real battle result")
+		session.advance_stage()
+		session.select("regular", "rest")
+		for stage in 3:
+			session.advance_stage()
+		_expect(session.select("upgrade", upgrade) and session.advance_stage(),
+			"The selected upgrade settles in the current rest")
 		if session.start_battle().is_empty():
 			_expect(false, "The next battle accepts an affordable upgrade order")
 			return

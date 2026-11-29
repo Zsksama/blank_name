@@ -109,6 +109,7 @@ func _set_target(next: EnemyShip) -> void:
 	target.combat.parts.part_changed.connect(_on_target_part_changed)
 	target.sunk.connect(_on_target_left)
 	target.retreated.connect(_on_target_left)
+	GameAudio.play(&"fort_watchtower_lock")
 	_phase = 0.0
 	_process(0.0)
 

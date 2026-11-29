@@ -138,8 +138,10 @@ func _ready() -> void:
 	water_gate_lane = _lanes.clamp_lane_index(water_gate_lane)
 	_fit_fortress()
 	_apply_battle_start()
+	_player.enable_part_break_audio()
 	_hud.bind(_player, _weapon)
 	_prepare_spawning()
+	GameAudio.play_music(&"bgm_battle")
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, _battle_start.ship_level)
 	_turret_root.watchtower.track(_enemies, _turret_root.target_x)
 	_boarding.active_changed.connect(_on_boarding_active_changed)
@@ -153,6 +155,12 @@ func _ready() -> void:
 		_start_gate_breach.call_deferred()
 	else:
 		_launch_player_from_gate()
+
+
+func _exit_tree() -> void:
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.stop_battle_ambience(0.35)
 
 
 func _fit_fortress() -> void:
@@ -231,7 +239,11 @@ func _prepare_spawning() -> void:
 
 func _refresh_weather() -> void:
 	_weather.apply(spawn_level, weather_visuals_enabled, clouds_enabled)
-	_rain.configure(_lanes, spawn_level.weather == "storm" and rain_enabled)
+	var rain_active := spawn_level.weather == "storm" and rain_enabled
+	_rain.configure(_lanes, rain_active)
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.configure_battle_ambience(spawn_level, rain_active)
 
 
 func _on_spawn_batch_announced(formation: EnemySpawnLevel.Formation, _arrivals: Array[EnemySpawner.Arrival]) -> void:
@@ -313,9 +325,12 @@ func _on_enemy_sunk(ship: EnemyShip) -> void:
 		return
 	kills += 1
 	enemies_defeated += 1
+	GameAudio.play(&"enemy_ship_sink", 1 if ship.config.enemy_type == EnemyShipConfig.Type.HEAVY else 0)
 	var remainder := _rng.randf_range(0.4, 0.6) / maxf(1.0, enemy_total)
 	_morale_drops.append(Vector2(remainder, MORALE_DROP_TIME))
 	_begin_retreat_if_needed()
+	if not _retreat_started:
+		GameAudio.play(&"enemy_morale_drop")
 	_refresh_status()
 	enemy_sunk.emit(ship)
 	_check_for_victory()
@@ -325,6 +340,7 @@ func _on_enemy_retreated(ship: EnemyShip) -> void:
 	if is_over:
 		return
 	enemies_defeated += 1
+	GameAudio.play(&"enemy_retreat_exit")
 	_refresh_status()
 	enemy_retreated.emit(ship)
 	_check_for_victory()
@@ -341,6 +357,10 @@ func _on_enemy_fired(origin: Vector2, velocity: Vector2, lane: int, damage: floa
 	if ship.action == EnemyShip.Action.ATTACK_FORTRESS and not _fort_attack_announced:
 		_fort_attack_announced = true
 		_show_alert("贼船出没")
+	if ship.config.attack_style == Projectile.Visual.ARROW:
+		GameAudio.play(&"enemy_arrow_fire")
+	else:
+		GameAudio.play(&"enemy_matchlock_fire")
 	launch_projectile(origin, velocity, lane, ShipCombat.Team.ENEMY, damage, ShipParts.Ammo.SOLID,
 		ship.config.projectile_gravity, ship.config.attack_style)
 
@@ -350,12 +370,16 @@ func _on_fortress_hit(damage: float) -> void:
 		return
 	var previous_hp := fortress_hp
 	fortress_hp = maxf(0.0, fortress_hp - damage)
+	if fortress_hp < previous_hp:
+		GameAudio.play(&"fort_hit", 2 if damage >= 8.0 else _rng.randi_range(0, 1))
 	if fortress_hp <= 0.0:
 		_freeze_combat()
 	var tier := fort_tier()
 	_turret_root.show_damage(tier)
 	var last_tier := _worst_fort_tier
 	_worst_fort_tier = maxi(tier, _worst_fort_tier)
+	if tier > last_tier and tier in [1, 2]:
+		GameAudio.play(&"fort_damage_tier", tier - 1)
 	for crossed in range(last_tier + 1, tier + 1):
 		lamp_value = maxi(0, lamp_value - FORT_LIGHT_LOSS[crossed - 1])
 	_refresh_status()
@@ -415,6 +439,7 @@ func _launch_player_from_gate() -> void:
 
 func _on_player_sunk(player: PlayerShip) -> void:
 	print("[水门] 沉没 %d ms 位置 %s" % [Time.get_ticks_msec(), player.global_position])
+	GameAudio.play(&"player_ship_sink")
 	lamp_value = maxi(0, lamp_value - player_sunk_light_loss)
 	_refresh_status()
 	await get_tree().create_timer(player_respawn_delay, false, false, true).timeout
@@ -430,6 +455,8 @@ func _start_gate_breach() -> void:
 	if _breach_started:
 		return
 	_breach_started = true
+	GameAudio.play(&"fort_breach")
+	GameAudio.duck_music(-12.0, 2.8)
 	_part_replay.set_suspended(true)
 	if not is_over:
 		_freeze_combat()
@@ -475,6 +502,7 @@ func _update_turrets(delta: float) -> void:
 			heading = heading.rotated(deg_to_rad(_rng.randf_range(-spread, spread)))
 		var shell := launch_projectile(origin, heading * turret_shell_speed,
 			lane, ShipCombat.Team.ALLY, turret_damage, ShipParts.Ammo.SOLID, 0.0)
+		GameAudio.play(&"fort_cannon_fire")
 		if heading.x > 0.0 and origin.x < bastion_edge:
 			shell.draw_over_fortress(bastion_edge, _turret_root.z_index)
 		_turret_timers[index] = turret_fire_interval
@@ -544,6 +572,8 @@ func _on_boarding_active_changed(active: bool) -> void:
 func _on_boarding_morale_changed(points: float) -> void:
 	morale_bias += points / 100.0
 	_begin_retreat_if_needed()
+	if points < 0.0 and not _retreat_started:
+		GameAudio.play(&"enemy_morale_drop")
 	_hud.set_enemy_morale(enemy_morale)
 
 
@@ -551,6 +581,7 @@ func _begin_retreat_if_needed() -> void:
 	if is_over or _retreat_started or enemy_morale >= EnemyShip.RETREAT_MORALE_THRESHOLD:
 		return
 	_retreat_started = true
+	GameAudio.play(&"enemy_retreat_start")
 	var resolved := _spawner.resolve_unspawned()
 	if _formation_alert:
 		_alert_tween.kill()
@@ -571,6 +602,13 @@ func _advance_morale(delta: float) -> void:
 
 
 func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo) -> void:
+	match ammo_type:
+		ShipParts.Ammo.SOLID:
+			GameAudio.play(&"player_cannon_fire_solid")
+		ShipParts.Ammo.ANTI_SAIL:
+			GameAudio.play(&"player_cannon_fire_anti_sail")
+		ShipParts.Ammo.EXPLOSIVE:
+			GameAudio.play(&"player_cannon_fire_explosive")
 	var shell := launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY, _config.shell_damage[ammo_type], ammo_type)
 	shell.from_player = true
 
@@ -638,6 +676,13 @@ func _finish(won: bool) -> void:
 	if not management_session.enter_rest(_build_result(won)):
 		push_error("经营会话拒绝战果，无法继续结算")
 		return
+	GameAudio.duck_music(-11.0, 2.6)
+	if won:
+		GameAudio.play(&"ui_battle_win")
+	elif reached_ending:
+		GameAudio.play(&"ui_ending")
+	else:
+		GameAudio.play(&"ui_battle_loss")
 	on_battle_finished.emit(won, not won)
 	if reached_ending:
 		ending_reached.emit()

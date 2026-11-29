@@ -54,6 +54,8 @@ var _gate_rowing_direction := 1.0
 var _sink_tween: Tween
 var _boarding_release_frame := -2
 var _intact_ship_texture: Texture2D
+var _part_break_audio_enabled := false
+var _part_conditions: Array[int] = []
 
 @onready var combat: ShipCombat = $Combat
 @onready var _weapon: PlayerWeapon = $Combat/Weapon
@@ -67,7 +69,9 @@ func _ready() -> void:
 	combat.configure(damage_profile, ship_size, 1.0)
 	combat.configure_damage_art(null, null, hull_burn_texture, Rect2())
 	combat.parts.part_changed.connect(_update_sail_art)
+	combat.parts.part_changed.connect(_on_part_changed_audio)
 	combat.sunk.connect(_on_sunk)
+	_sync_part_conditions()
 
 	combat.position.y = waterline_submerge - art_keel_y * ship_scale
 	var collider := $CollisionShape2D as CollisionShape2D
@@ -81,6 +85,29 @@ func _ready() -> void:
 		combat.lane_index = maxi(_lanes.lane_index_at_bottom_y(global_position.y), 0)
 		_lanes.register_ship(combat)
 		_apply_lane_pose()
+
+
+func enable_part_break_audio() -> void:
+	_sync_part_conditions()
+	_part_break_audio_enabled = true
+
+
+func _sync_part_conditions() -> void:
+	_part_conditions.clear()
+	for part in ShipParts.Part.values():
+		_part_conditions.append(combat.parts.condition(part))
+
+
+func _on_part_changed_audio(part: ShipParts.Part, _hp: float, condition: ShipParts.Condition) -> void:
+	if part < 0 or part >= _part_conditions.size():
+		return
+	var previous := _part_conditions[part]
+	_part_conditions[part] = condition
+	if not _part_break_audio_enabled or not combat.targetable:
+		return
+	if previous != ShipParts.Condition.DESTROYED and condition == ShipParts.Condition.DESTROYED:
+		var variant := 0 if part == ShipParts.Part.SAIL else (2 if part in [ShipParts.Part.CANNON, ShipParts.Part.RAM] else 1)
+		GameAudio.play(&"player_part_destroyed", variant)
 
 
 func _update_sail_art(part: ShipParts.Part, _hp: float, condition: ShipParts.Condition) -> void:
@@ -248,7 +275,9 @@ func sail_from_gate(lane: int, berth: Vector2, passage: Vector2, approach: Vecto
 	if combat.parts.is_sunk():
 		for part in ShipParts.Part.values():
 			combat.parts.set_hp(part, combat.parts.max_hp(part))
+		_sync_part_conditions()
 		combat.reset_sinking_pose()
+	GameAudio.play(&"player_gate_launch")
 	_weapon.show()
 	_set_gate_lane(lane)
 	global_position = berth

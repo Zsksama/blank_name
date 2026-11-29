@@ -39,6 +39,7 @@ func _run() -> void:
 	var ammunition := hud.get_node_or_null("AmmoAndParts/Ammo")
 	_check(ammunition != null and hud.has_node("Lamp") and hud.has_node("ReloadRing"),
 		"The battle starts with the new anchored HUD")
+	_test_lamp_art(battle)
 	if ammunition != null:
 		await process_frame
 		await _test_hud(battle, player, ammunition)
@@ -86,6 +87,19 @@ func _run() -> void:
 	battle.free()
 	print("Battle HUD checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(int(_failed > 0))
+
+
+func _test_lamp_art(battle: Node2D) -> void:
+	var lamp := battle.get_node("HUD/Lamp") as TextureRect
+	_check(lamp != null, "Battle has the shared lantern artwork")
+	if lamp == null:
+		return
+	for sample in [[34, 0], [35, 32], [69, 32], [70, 64]]:
+		battle.lamp_value = sample[0]
+		battle._refresh_status()
+		var frame := lamp.texture as AtlasTexture
+		_check(frame != null and frame.atlas.resource_path.ends_with("/Management/denghuo.png")
+			and frame.region.position.x == sample[1], "Battle uses the expected lantern frame at %d" % sample[0])
 
 
 func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:

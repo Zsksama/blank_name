@@ -32,12 +32,24 @@ func configure(lanes: Lanes, active: bool) -> void:
 	_lanes = lanes
 	visible = active
 	set_process(active)
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.set_ambient_layer(&"ambient_storm_rain", active, -10.5, 0.7)
+
+
+func _exit_tree() -> void:
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.set_ambient_layer(&"ambient_storm_rain", false, GameAudio.SILENT_DB, 0.2)
 
 
 func _process(delta: float) -> void:
 	_clock += delta
 	var viewport_size := get_viewport().get_visible_rect().size
 	var density := 0.71 + sin(_clock * 1.6) * 0.16 + sin(_clock * 0.47) * 0.12
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.set_rain_density(density)
 	_draw_count = clampi(roundi(DROP_COUNT * density * viewport_size.x / 1280.0), 1, DROP_COUNT)
 	for index in range(_draw_count):
 		var rate := lerpf(0.65, 1.1, float(index % 7) / 6.0)

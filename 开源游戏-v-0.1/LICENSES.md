@@ -21,8 +21,10 @@
 | 全部游戏脚本与场景 | 程序 | 本次比赛期间原创 |
 | 沿海堡完整态 `Assets/Art/Environment/fort_coastal_intact.png` | 美术组交付 | 源图为 `美术任务＆素材/素材/堡.png`，在 Godot 中裁取左侧 112×360 |
 | 白天天空 `Assets/Art/Environment/sky_day.png` | 美术组交付 | 源图为 `美术任务＆素材/素材/白天天空2.png`，按地平线裁切 |
-| 空仓音效 `Assets/Audio/SFX/empty_ammo.wav` | 程序合成 | 短促的金属空击提示音 |
-| 经营界面 `Assets/Art/UI/Management/` | 美术组交付 | `美术任务＆素材/素材/ui` 的框图、灯火、日历，以及 `美术任务＆素材/素材` 的材料、弹药图标 |
+| 空仓音效 `Assets/Audio/SFX/empty_ammo.wav` | 程序合成 | 早期短促金属空击占位音（现已由 `player_ammo_empty.ogg` 替换接入） |
+| 全套战斗/接舷/界面/环境音效 `Assets/Audio/SFX/*.ogg`（82 份新增） | 程序合成 | 本次比赛期间使用 Python（NumPy + SciPy + SoundFile）物理建模与 DSP 合成的 44.1 kHz 立体声 OGG Vorbis 原创音效，覆盖 `音效点位清单.md` 全部 52 项新建/替换点位（玩家炮击与装填、命中与沉没、敌船箭铳破帆与撤退、堡炮垮档与破堡、接舷鼓号呐喊与 QTE、海浪/风/暴雨无缝循环、界面/经营/鸣金与胜败终局），无第三方素材 |
+| 战斗与经营背景音乐 `Assets/Audio/BGM/bgm_battle.ogg`、`bgm_management.ogg` | 程序合成 | 本次比赛期间使用 Python DSP（Karplus-Strong 弹拨、箫笛泛音与战鼓模型）原创合成的五声音阶无缝循环 44.1 kHz 立体声 OGG Vorbis 曲目 |
+| 经营界面 `Assets/Art/UI/Management/` | 美术组交付 | `美术任务＆素材/素材/ui` 的框图、灯火、日历，以及 `美术任务＆素材/素材` 的材料、弹药图标、司南底与勺和四帧锤子 |
 | 主角船船身和木桨 | 美术组交付 | `美术任务＆素材/素材/主角船` 的 `zhujuechuan.png` 和 `chuanjiang.png`。后者以 `player_oar.png` 接入 |
 
 ## 三、AI 生成内容

@@ -255,3 +255,6 @@ func _freeze_pose() -> void:
 	_crack.position = _art.transform * _current.focus
 	_crack.show()
 	_caption.text = "%s：被破坏！" % ShipParts.PART_NAMES[_current.part]
+	var variant := 0 if _current.part == ShipParts.Part.SAIL else (
+		2 if _current.part in [ShipParts.Part.CANNON, ShipParts.Part.RAM] else 1)
+	GameAudio.play(&"ui_part_replay_break", variant)

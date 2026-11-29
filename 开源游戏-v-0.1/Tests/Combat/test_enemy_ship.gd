@@ -447,6 +447,8 @@ func _test_nested_damage() -> void:
 func _test_live_input() -> void:
 	var battle = _make_battle()
 	var player: PlayerShip = battle.get_node("PlayerShip")
+	var weapon := player.get_node("Combat/Weapon") as PlayerWeapon
+	var opening_ammo := weapon.ammo[0]
 	player.set_physics_process(true)
 	battle.set_physics_process(true)
 	Input.action_press("move_down")
@@ -458,7 +460,7 @@ func _test_live_input() -> void:
 	await physics_frame
 	await physics_frame
 	Input.action_release("fire")
-	_check(battle.get_node("PlayerShip/Combat/Weapon").ammo[0] == 30, "The player cannot fire while changing lanes")
+	_check(weapon.ammo[0] == opening_ammo, "The player cannot fire while changing lanes")
 	await create_timer(0.57).timeout
 	_check(player.is_switching(), "The base ship is still changing lanes at the former 0.6-second limit")
 	await player.lane_change_finished
@@ -468,7 +470,7 @@ func _test_live_input() -> void:
 	await physics_frame
 	Input.action_release("fire")
 	var shots := _shots(battle)
-	_check(battle.get_node("PlayerShip/Combat/Weapon").ammo[0] == 29 and shots.size() == 1 and shots[0].lane_index == 3,
+	_check(weapon.ammo[0] == opening_ammo - 1 and shots.size() == 1 and shots[0].lane_index == 3,
 		"The normal fire action consumes ammo and uses the new lane")
 	battle.free()
 

@@ -43,11 +43,13 @@ func rebuild() -> void:
 	sea.rebuild(self)
 
 
-func splash_at(lane: int, x: float, boarding_impact: bool = false) -> void:
+func splash_at(lane: int, x: float, boarding_impact: bool = false, from_player: bool = false) -> void:
 	if x < sea_left or x > sea_right or lane < 0 or lane >= lane_count:
 		return
 	if not boarding_impact:
 		water_impact.emit(lane, to_global(Vector2(x, lane_bottom_y(lane))))
+		if from_player:
+			GameAudio.play(&"player_shell_splash")
 	sea.impact(lane, x, boarding_impact)
 
 

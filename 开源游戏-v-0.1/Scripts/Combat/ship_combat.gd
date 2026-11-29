@@ -210,7 +210,21 @@ func receive_hit(
 	var previous_hp := parts.hp(part)
 	if not parts.apply_hit(part, ammo, damage * hit_damage_multiplier, from_player):
 		return
-	struck.emit(part, visible_part_position(part) if point == Vector2.INF else point, previous_hp - parts.hp(part))
+	var hp_loss := previous_hp - parts.hp(part)
+	struck.emit(part, visible_part_position(part) if point == Vector2.INF else point, hp_loss)
+	if hp_loss > 0.0:
+		if team == Team.ALLY:
+			var mat := 0 if part == ShipParts.Part.SAIL else (2 if part == ShipParts.Part.CANNON else 1)
+			GameAudio.play(&"player_ship_hit", mat)
+		else:
+			var offset := 0.0 if from_player else -3.5
+			match part:
+				ShipParts.Part.HULL:
+					GameAudio.play(&"player_hit_wood", -1, -1.0, offset)
+				ShipParts.Part.CANNON:
+					GameAudio.play(&"player_hit_metal", -1, -1.0, offset)
+				ShipParts.Part.SAIL:
+					GameAudio.play(&"player_hit_sail", -1, -1.0, offset)
 	if finish_if_sunk():
 		return
 

@@ -3,6 +3,7 @@ class_name PlayerWeapon
 extends Node2D
 
 const Ballistics := preload("res://Scripts/ballistics.gd")
+const INITIAL_AMMO := preload("res://Scripts/Management/management_rules.gd").INITIAL_AMMO
 ## 原炮管贴图中的炮轴和炮口。贴图大小变动时仍按比例换算。
 const TEXTURE_PIVOT := Vector2(0.10, 0.54)
 const TEXTURE_MUZZLE := Vector2(0.92, 0.54)
@@ -20,7 +21,7 @@ signal state_changed
 @export var spread_deg: float = 5.0
 
 @export_group("弹药：0 实心 / 1 破帆 / 2 爆炸")
-@export var ammo: Array[int] = [30, 20, 10]
+@export var ammo: Array[int] = [INITIAL_AMMO.round, INITIAL_AMMO.chain, INITIAL_AMMO.grape]
 @export var ammo_selected: int = 0
 @export var fire_mode: int = 0
 @export var switch_ammo_delay: float = 1.5
@@ -161,8 +162,14 @@ func _roll_spread() -> float:
 
 
 func _update_reload(delta: float) -> void:
+	var ready_triggered := false
 	for i in range(reload_left.size()):
+		var was_loading := reload_left[i] > 0.0
 		reload_left[i] = maxf(0.0, reload_left[i] - delta)
+		if was_loading and reload_left[i] <= 0.0:
+			ready_triggered = true
+	if ready_triggered and _ship != null and _ship.combat.targetable:
+		GameAudio.play(&"player_reload_ready")
 	switch_lock = maxf(0.0, switch_lock - delta)
 
 
@@ -202,6 +209,7 @@ func try_fire() -> void:
 		_pending_spread[index] = _roll_spread()
 		_reload_duration[index] = reload_time[index] * _ship.combat.parts.reload_multiplier()
 		reload_left[index] = _reload_duration[index]
+	GameAudio.play(&"player_reload_work")
 	ammo[ammo_selected] -= ready.size()
 	_ship.add_recoil(heading_x)
 	state_changed.emit()
@@ -213,11 +221,13 @@ func select_ammo(index: int) -> void:
 		return
 	ammo_selected = index
 	switch_lock = switch_ammo_delay
+	GameAudio.play(&"player_ammo_select")
 	state_changed.emit()
 
 
 func toggle_fire_mode() -> void:
 	fire_mode = 1 - fire_mode
+	GameAudio.play(&"ui_fire_mode", fire_mode)
 	state_changed.emit()
 
 
