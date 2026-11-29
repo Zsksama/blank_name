@@ -12,9 +12,49 @@
 [ext_resource type="Script" path="res://Scripts/Combat/boarding_fight.gd" id="12_boarding"]
 [ext_resource type="Script" path="res://Scripts/sea_surface.gd" id="13_sea"]
 [ext_resource type="Script" path="res://Scripts/Combat/battle_rain.gd" id="14_rain"]
+[ext_resource type="PackedScene" path="res://Scenes/part_break_replay.tscn" id="15_replay"]
+[ext_resource type="Script" path="res://Scripts/Combat/battle_weather.gd" id="16_weather"]
+[ext_resource type="Script" path="res://Scripts/Combat/battle_weather_palette.gd" id="17_palette"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Environment/sea_backdrop.png" id="18_sea_backdrop"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_wall_v"]
 size = Vector2(8, 720)
+
+[sub_resource type="Resource" id="Palette_day"]
+script = ExtResource("17_palette")
+
+[sub_resource type="Resource" id="Palette_night"]
+script = ExtResource("17_palette")
+sky_tint = Color(0.5, 0.59, 0.83, 1)
+sky_saturation = 0.72
+sky_brightness = 0.45
+sky_contrast = 1.1
+sea_tint = Color(0.66, 0.78, 0.91, 1)
+sea_saturation = 0.82
+sea_brightness = 0.64
+sea_contrast = 1.04
+reflection_strength = 0.45
+fortress_tint = Color(0.69, 0.78, 0.92, 1)
+far_cloud = Color(0.3, 0.42, 0.59, 0.37)
+near_cloud = Color(0.46, 0.57, 0.72, 0.42)
+cloud_density = 1.05
+
+[sub_resource type="Resource" id="Palette_storm"]
+script = ExtResource("17_palette")
+sky_tint = Color(0.69, 0.78, 0.84, 1)
+sky_saturation = 0.11
+sky_brightness = 0.58
+sky_contrast = 1.15
+sea_tint = Color(0.81, 0.88, 0.94, 1)
+sea_saturation = 0.27
+sea_brightness = 0.49
+sea_contrast = 0.9
+reflection_strength = 0.27
+fortress_tint = Color(0.62, 0.71, 0.78, 1)
+far_cloud = Color(0.35, 0.41, 0.47, 0.78)
+near_cloud = Color(0.23, 0.27, 0.33, 0.88)
+cloud_height = 0.59
+cloud_density = 2.25
 
 [node name="Battle" type="Node2D" unique_id=611586165]
 script = ExtResource("7_manager")
@@ -25,7 +65,6 @@ position = Vector2(640, 360)
 texture = ExtResource("1_bg")
 
 [node name="DaySky" type="TextureRect" parent="."]
-visible = false
 z_index = -99
 mouse_filter = 2
 texture = ExtResource("3_sky")
@@ -39,6 +78,24 @@ sea_left = 224.0
 [node name="SeaSurface" type="Node2D" parent="Lanes"]
 script = ExtResource("13_sea")
 draw_to_left_edge = true
+draw_to_right_edge = true
+
+[node name="Weather" type="Node" parent="."]
+script = ExtResource("16_weather")
+day = SubResource("Palette_day")
+night = SubResource("Palette_night")
+storm = SubResource("Palette_storm")
+
+[node name="SeaBackdrop" type="TextureRect" parent="Weather"]
+z_index = -98
+mouse_filter = 2
+texture = ExtResource("18_sea_backdrop")
+expand_mode = 1
+
+[node name="Clouds" type="ColorRect" parent="Weather"]
+visible = false
+z_index = -97
+mouse_filter = 2
 
 [node name="CombatConfig" type="Node" parent="." unique_id=1637146987]
 script = ExtResource("8_config")
@@ -68,6 +125,8 @@ shape = SubResource("RectangleShape2D_wall_v")
 [node name="Crosshair" type="Sprite2D" parent="." unique_id=1952633240]
 z_index = 60
 texture = ExtResource("9_cross")
+
+[node name="PartBreakReplay" parent="." instance=ExtResource("15_replay")]
 
 [node name="Rain" type="CanvasLayer" parent="."]
 visible = false

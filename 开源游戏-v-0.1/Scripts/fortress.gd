@@ -17,6 +17,10 @@ func fit_to_lanes(lanes: Lanes) -> void:
 	_visual.fit_height(lanes.sea_bottom)
 
 
+func set_weather_tint(tint: Color) -> void:
+	_visual.self_modulate = tint
+
+
 func art_bounds() -> Rect2:
 	return _visual.global_transform * _visual.art_rect()
 

@@ -202,11 +202,13 @@ func _apply_visual_pose() -> void:
 		_weapon.apply_visual_pose(_visual.transform)
 
 
-func receive_hit(part: ShipParts.Part, ammo: ShipParts.Ammo, damage: float, point: Vector2 = Vector2.INF) -> void:
+func receive_hit(
+	part: ShipParts.Part, ammo: ShipParts.Ammo, damage: float, point := Vector2.INF, from_player := false
+) -> void:
 	if not targetable:
 		return
 	var previous_hp := parts.hp(part)
-	if not parts.apply_hit(part, ammo, damage * hit_damage_multiplier):
+	if not parts.apply_hit(part, ammo, damage * hit_damage_multiplier, from_player):
 		return
 	struck.emit(part, visible_part_position(part) if point == Vector2.INF else point, previous_hp - parts.hp(part))
 	if finish_if_sunk():

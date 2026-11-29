@@ -17,11 +17,13 @@ func _check(ok: bool, message: String) -> void:
 		printerr("FAIL ", message)
 
 
-func _battle(storm := false) -> Node2D:
+func _battle(storm := false, level: EnemySpawnLevel = null) -> Node2D:
 	var battle := BATTLE.instantiate()
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999, 9999)
-	if storm:
+	if level != null:
+		battle.spawn_levels.assign([level])
+	elif storm:
 		var storm_levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[4]]
 		battle.spawn_levels = storm_levels
 	root.add_child(battle)
@@ -70,9 +72,7 @@ func _run() -> void:
 	_check(battle.has_node("Rain") and not battle.get_node("Rain").visible, "Clear daytime has no rain")
 	battle.free()
 
-	battle = _battle()
-	_test_morale(battle)
-	battle.free()
+	_test_morale()
 
 	battle = _battle()
 	_test_reload_progress(battle)
@@ -167,19 +167,29 @@ func _test_reload_progress(battle: Node2D) -> void:
 	_check(stable, "Both reload arcs use the full firing duration despite delayed or repeated HUD frames")
 
 
-func _test_morale(battle: Node2D) -> void:
+func _test_morale() -> void:
+	var level := EnemySpawnLevel.new()
+	level.budget = 0
+	level.must_spawn[EnemyShipConfig.Type.NORMAL] = 2
+	var battle := _battle(false, level)
 	var player: PlayerShip = battle.get_node("PlayerShip")
 	var bar: ProgressBar = battle.get_node("HUD/Morale/Bar")
 	var percent: Label = battle.get_node("HUD/Morale/Percent")
 	var count: Label = battle.get_node("HUD/EnemyCount")
-	battle.enemies_defeated = 8
+	battle.morale_bias = -0.53
 	battle._refresh_status()
 	battle._on_boarding_morale_changed(-10.0)
 	_check(is_equal_approx(bar.value, battle.enemy_morale) and percent.text == "37%",
 		"The morale HUD immediately reflects the boarding penalty")
-	var sunk: EnemyShip = battle.spawn_enemy(0, null, 810.0)
-	var survivor: EnemyShip = battle.spawn_enemy(1, null, 900.0)
-	battle.morale_bias = 0.098 - float(battle.enemy_total - 9) / float(battle.enemy_total)
+	for batch in range(2):
+		battle._update_spawn(10000.0)
+		battle._update_spawn(0.7)
+	var enemies := battle.get_node("Enemies")
+	var sunk := enemies.get_child(0) as EnemyShip
+	var survivor := enemies.get_child(1) as EnemyShip
+	sunk.position.x = 810.0
+	survivor.position.x = 900.0
+	battle.morale_bias = 0.098 - 0.5
 	sunk.combat.apply_raw_damage(ShipParts.Part.HULL, sunk.combat.parts.max_hp(ShipParts.Part.HULL))
 	var before: float = battle.enemy_morale
 	_check(before > 0.10 and is_equal_approx(bar.value, before),
@@ -192,7 +202,8 @@ func _test_morale(battle: Node2D) -> void:
 	battle._physics_process(2.0)
 	_check(survivor.action == EnemyShip.Action.FLEE and is_equal_approx(bar.value, 0.098) and percent.text == "9%",
 		"The continuous drop crosses the retreat threshold in the AI and in the displayed percent together")
-	_check(count.text == "敌人 9 / %d" % battle.enemy_total, "Turning to flee does not change the resolved enemy count")
+	_check(count.text == "敌人 1 / 2", "Turning to flee leaves the live ship uncounted when the roster has already entered")
+	battle.free()
 
 
 func _click(point: Vector2) -> void:

@@ -17,6 +17,7 @@ static var _default_surface: Texture2D
 @export var fade_wave_in_boarding := false
 @export var surface_texture: Texture2D
 @export var draw_to_left_edge := false
+@export var draw_to_right_edge := false
 @export_range(0.0, 1.0, 0.01) var reflection_opacity := 0.32
 
 
@@ -60,11 +61,15 @@ var _surface_material: ShaderMaterial
 var _reflection_materials: Array[ShaderMaterial] = []
 var _segments: int
 var _left_vertex := 0
+var _right_vertex := 0
 var _step_x: float
 var _clock := 0.0
 var _amplitude_scale := 1.0
 var _speed_scale := 1.0
 var _detail_tint := Color.WHITE
+var _weather_tint := Color.WHITE
+var _weather_adjust := Vector3.ONE
+var _weather_reflection := 1.0
 var _detail_opacity := 1.0
 var _boarding := false
 var _animated := true
@@ -73,6 +78,8 @@ var _mirrors_visible := false
 
 func _ready() -> void:
 	process_priority = 5
+	if draw_to_right_edge:
+		get_viewport().size_changed.connect(_update_geometry)
 	for index in range(RIPPLE_COUNT):
 		_ripples.append(Ripple.new())
 
@@ -91,6 +98,7 @@ func rebuild(lanes: Lanes) -> void:
 	_segments = maxi(1, roundi(width / POINT_SPACING))
 	_step_x = width / _segments
 	_left_vertex = int(draw_to_left_edge and lanes.sea_left > 0.0)
+	_right_vertex = int(draw_to_right_edge)
 	if surface_texture == null and _default_surface == null:
 		_default_surface = _make_water_texture()
 	var fill := surface_texture if surface_texture != null else _default_surface
@@ -107,6 +115,18 @@ func set_weather(amplitude: float, speed: float, detail_tint: Color = Color.WHIT
 	_amplitude_scale = maxf(0.0, amplitude)
 	_speed_scale = maxf(0.0, speed)
 	_detail_tint = detail_tint
+
+
+func set_water_grade(tint: Color, adjustment: Vector3, reflection_strength: float) -> void:
+	_weather_tint = tint
+	_weather_adjust = adjustment
+	_weather_reflection = clampf(reflection_strength, 0.0, 1.0)
+	if _surface_material != null:
+		_surface_material.set_shader_parameter(&"weather_grade_enabled", tint != Color.WHITE or adjustment != Vector3.ONE)
+		_surface_material.set_shader_parameter(&"weather_tint", tint)
+		_surface_material.set_shader_parameter(&"weather_adjust", adjustment)
+	for material in _reflection_materials:
+		material.set_shader_parameter(&"water_tint", _lanes.water_color * tint)
 
 
 func set_boarding(active: bool) -> void:
@@ -181,7 +201,7 @@ func _add_waterline(index: int, fill: Texture2D) -> void:
 	row.speed = 0.18 if index == 0 else lerpf(0.58, 1.44, depth)
 	row.points.resize(_segments + 1)
 	row.pressure.resize(_segments + 1)
-	row.band_points.resize(2 * (row.points.size() + _left_vertex))
+	row.band_points.resize(2 * (row.points.size() + _left_vertex + _right_vertex))
 	row.band = Polygon2D.new()
 	row.band.name = "WaterBand%d" % index
 	row.band.z_index = _lanes.content_z(0) - 2 if index == 0 else _lanes.content_z(index - 1) + 1
@@ -209,7 +229,7 @@ func _set_band_tint(row: Waterline, index: int, alpha: float) -> void:
 	var far := tint.lightened(0.12)
 	var near := tint.darkened(0.08)
 	var colors := PackedColorArray()
-	var point_count := row.points.size() + _left_vertex
+	var point_count := row.points.size() + _left_vertex + _right_vertex
 	colors.resize(2 * point_count)
 	var top := Color(far.lerp(near, depth), alpha)
 	var bottom := Color(far.lerp(near, next), alpha)
@@ -334,12 +354,15 @@ func _band_bottom(row_index: int, index: int) -> Vector2:
 
 
 func _update_geometry() -> void:
+	if _rows.is_empty():
+		return
 	var texture_scale := Vector2.ONE
 	if surface_texture != null:
 		texture_scale = surface_texture.get_size() / Vector2(
 			_lanes.sea_right - _lanes.sea_left, _lanes.sea_bottom - _lanes.sea_top)
 	var texture_origin := Vector2(_lanes.sea_left, _lanes.sea_top)
-	var point_count := _segments + 1 + _left_vertex
+	var point_count := _segments + 1 + _left_vertex + _right_vertex
+	var render_right := maxf(_lanes.sea_right + 1.0, to_local(get_viewport_rect().end).x)
 	for row_index in range(_rows.size()):
 		var row := _rows[row_index]
 		for index in range(row.points.size()):
@@ -353,6 +376,10 @@ func _update_geometry() -> void:
 		if _left_vertex == 1:
 			row.band_points[0] = Vector2(0.0, row.band_points[1].y)
 			row.band_points[-1] = Vector2(0.0, row.band_points[-2].y)
+		# Keep the art continuous in wider windows without extending the simulated lanes.
+		if _right_vertex == 1:
+			row.band_points[point_count - 1] = Vector2(render_right, row.band_points[point_count - 2].y)
+			row.band_points[point_count] = Vector2(render_right, row.band_points[point_count + 1].y)
 		row.band.polygon = row.band_points
 		var uv := row.band_points.duplicate()
 		for index in range(uv.size()):
@@ -424,8 +451,8 @@ func _make_water_materials() -> void:
 		material.set_shader_parameter(&"water_x", water_x)
 		material.set_shader_parameter(&"sample_count", float(_segments + 1))
 		material.set_shader_parameter(&"profile_row", _profile_uv(lane + 1))
-		material.set_shader_parameter(&"water_tint", _lanes.water_color)
 		_reflection_materials.append(material)
+	set_water_grade(_weather_tint, _weather_adjust, _weather_reflection)
 
 
 func _hide_reflections() -> void:
@@ -470,7 +497,7 @@ func _update_reflections() -> void:
 		mirror.texture = art.texture
 		mirror.flip_h = art.flip_h
 		mirror.flip_v = art.flip_v
-		mirror.modulate = Color(art.modulate, art.modulate.a * reflection_opacity)
+		mirror.modulate = Color(art.modulate, art.modulate.a * reflection_opacity * _weather_reflection)
 		mirror.z_index = _lanes.content_z(maxi(lane, previous)) + 2
 		mirror.material = _reflection_materials[lane]
 		if source.profile_transition != transition:

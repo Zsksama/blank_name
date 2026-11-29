@@ -3,6 +3,7 @@ extends SceneTree
 const BATTLE := preload("res://Scenes/battle.tscn")
 const FAST := preload("res://Data/Combat/enemy_fast.tres")
 const HEAVY := preload("res://Data/Combat/enemy_heavy.tres")
+const ManagementSession := preload("res://Scripts/Management/management_session.gd")
 
 var _checks := 0
 var _failed := 0
@@ -28,8 +29,120 @@ func _run() -> void:
 	if tower != null:
 		await _test_watchtower(battle, tower)
 	battle.free()
+	await _test_part_break_replay()
+	await _test_last_ship_replay_queue()
+	_test_weather_profiles()
 	print("Battle presentation checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_part_break_replay() -> void:
+	var battle = BATTLE.instantiate()
+	battle.gate_launch_time = 0.0
+	root.add_child(battle)
+	battle.set_physics_process(false)
+	var panel := battle.get_node_or_null("PartBreakReplay") as Control
+	_check(panel != null and not panel.visible, "The battle scene starts with its replay panel closed")
+	if panel == null:
+		battle.free()
+		return
+	var caption := panel.get_node("Caption") as Label
+	var ship: EnemyShip = battle.spawn_enemy(2, FAST, 800.0)
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, false)
+	_check(ship.combat.parts.condition(ShipParts.Part.SAIL) == ShipParts.Condition.DESTROYED
+		and not panel.visible, "Fort cannon damage can destroy a sail without starting replay")
+	battle._on_boarding_active_changed(true)
+	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	_check(not panel.visible, "Boarding suppresses a player projectile replay even when the part is destroyed")
+	battle._on_boarding_active_changed(false)
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
+	_check(panel.visible and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and not paused and is_equal_approx(Engine.time_scale, 1.0),
+		"Player damage opens a nonblocking replay without changing combat time")
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
+	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	await create_timer(1.4, false).timeout
+	_check(panel.visible and caption.text == "帆：被破坏！", "The first replay freezes on the destroyed sail")
+	_check(panel.get_global_rect().position.y >= 88.0 and panel.z_index < battle.get_node("Crosshair").z_index,
+		"The replay leaves the level display above it and the reticle in front")
+	await create_timer(2.05, false).timeout
+	_check(panel.visible and caption.text == "火器与弓手：被破坏！", "The second part follows in order without repeating the sail")
+	await create_timer(1.0, false).timeout
+	_check(not panel.visible, "The panel slides out after the queue drains")
+	battle.free()
+
+
+func _hit_for_replay(battle: Node, ship: EnemyShip, part: ShipParts.Part, player_shot: bool) -> void:
+	var parts := ship.combat.parts
+	parts.set_hp(part, parts.max_hp(part) * 0.12)
+	var point := ship.combat.hitbox(part).get_center()
+	var shell: Projectile
+	if player_shot:
+		battle._on_player_shot(point, Vector2.RIGHT, ship.lane_index, ShipParts.Ammo.SOLID)
+		shell = battle.get_node("Projectiles").get_child(-1) as Projectile
+	else:
+		shell = battle.launch_projectile(point, Vector2.RIGHT, ship.lane_index,
+			ShipCombat.Team.ALLY, 80.0, ShipParts.Ammo.SOLID, 0.0)
+	shell._resolve_hits(point, point)
+	shell.queue_free()
+
+
+func _test_last_ship_replay_queue() -> void:
+	var level := EnemySpawnLevel.new()
+	level.budget = 0
+	level.must_spawn[EnemyShipConfig.Type.FAST] = 1
+	var battle := BATTLE.instantiate()
+	battle.spawn_levels.assign([level])
+	battle.gate_launch_time = 0.0
+	battle.end_delay = 0.2
+	root.add_child(battle)
+	current_scene = battle
+	battle.set_physics_process(false)
+	battle._update_spawn(10.0)
+	battle._update_spawn(0.7)
+	var enemy := battle.get_node("Enemies").get_child(0) as EnemyShip
+	enemy.position.x = 800.0
+	var results: Array[bool] = []
+	battle.on_battle_finished.connect(func(won: bool, _breach: bool): results.append(won))
+	var caption := battle.get_node("PartBreakReplay/Caption") as Label
+	_hit_for_replay(battle, enemy, ShipParts.Part.SAIL, true)
+	_hit_for_replay(battle, enemy, ShipParts.Part.HULL, true)
+	await process_frame
+	_check(results == [true], "The last sinking settles victory before replay playback finishes")
+	var captions: Array[String] = []
+	var deadline := Time.get_ticks_msec() + 6500
+	while is_instance_valid(caption) and Time.get_ticks_msec() < deadline:
+		if not caption.text.is_empty() and not captions.has(caption.text):
+			captions.append(caption.text)
+		await process_frame
+	_check(captions == ["帆：被破坏！", "舰体：被破坏！"] and is_instance_valid(current_scene)
+		and current_scene.scene_file_path == "res://Scenes/Management/management.tscn",
+		"Both final-ship clips play in order before the normal management scene takes over")
+	if is_instance_valid(current_scene):
+		current_scene.queue_free()
+	await process_frame
+
+
+func _test_weather_profiles() -> void:
+	for level_id in range(1, 6):
+		var battle = BATTLE.instantiate()
+		battle.management_session = ManagementSession.new("easy", level_id)
+		root.add_child(battle)
+		var sky := battle.get_node("DaySky") as TextureRect
+		var clouds := battle.get_node_or_null("Weather/Clouds") as ColorRect
+		var fort := battle.get_node("Fortress/FortVisual") as Node2D
+		var rain := battle.get_node("Rain") as CanvasLayer
+		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 5)
+		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 2),
+			"Level %d applies its sky, clouds, fortress tint and rain through the battle entry" % level_id)
+		if level_id == 5 and matchup:
+			var lanes := battle.get_node("Lanes") as Lanes
+			var old_waterline := lanes.lane_bottom_y(0)
+			battle.weather_visuals_enabled = false
+			_check(not clouds.visible and fort.self_modulate == Color.WHITE and rain.visible
+				and is_equal_approx(old_waterline, lanes.lane_bottom_y(0)),
+				"The weather visual switch clears cloud and tint without moving the lanes or hiding rain")
+		battle.free()
 
 
 func _test_player_rig(battle: Node, sea: SeaSurface) -> void:

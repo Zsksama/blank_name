@@ -51,6 +51,16 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 @export_range(0.0, 10.0, 0.1) var boarding_distance := 0.0
 
 @export_group("天气表现")
+@export var weather_visuals_enabled := true:
+	set(value):
+		weather_visuals_enabled = value
+		if is_node_ready() and spawn_level != null:
+			_refresh_weather()
+@export var clouds_enabled := true:
+	set(value):
+		clouds_enabled = value
+		if is_node_ready() and spawn_level != null:
+			_refresh_weather()
 @export var rain_enabled := true:
 	set(value):
 		rain_enabled = value
@@ -71,9 +81,10 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 @onready var _enemies: Node2D = $Enemies
 @onready var _projectiles: Node2D = $Projectiles
 @onready var _hud: BattleHUD = $HUD
+@onready var _part_replay: PartBreakReplay = $PartBreakReplay
 @onready var _banner: Label = $HUD/Banner
 @onready var _alert_label: Label = $HUD/Alert
-@onready var _day_sky: TextureRect = $DaySky
+@onready var _weather: BattleWeather = $Weather
 @onready var _rain = $Rain
 @onready var _boarding: BoardingFight = $Boarding
 
@@ -104,12 +115,14 @@ var _worst_fort_tier := 0
 var _fort_attack_announced := false
 var _fort_hit_announced := false
 var _alert_tween: Tween
+var _formation_alert := false
 
 var _turrets: Array[FortCannon] = []
 var _turret_timers: Array[float] = []
 var _spawner: EnemySpawner
 var _boarding_spawn_suspended := false
 var _player_lane_settled := false
+var _retreat_started := false
 var _morale_drops: Array[Vector2] = []
 var _rng := RandomNumberGenerator.new()
 
@@ -126,8 +139,6 @@ func _ready() -> void:
 	_fit_fortress()
 	_apply_battle_start()
 	_hud.bind(_player, _weapon)
-	get_viewport().size_changed.connect(_resize_day_sky)
-	_resize_day_sky()
 	_prepare_spawning()
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, _battle_start.ship_level)
 	_turret_root.watchtower.track(_enemies, _turret_root.target_x)
@@ -191,12 +202,14 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_advance_morale(delta)
+	_begin_retreat_if_needed()
 	var morale := enemy_morale
 	_hud.set_enemy_morale(morale)
+	var ship_morale := 0.0 if _retreat_started else morale
 	for child in _enemies.get_children():
 		var ship := child as EnemyShip
 		if ship != null:
-			ship.step(delta, _player.combat, _turret_root.target_x(ship.lane_index), fortress_hp > 0.0, morale)
+			ship.step(delta, _player.combat, _turret_root.target_x(ship.lane_index), fortress_hp > 0.0, ship_morale)
 
 	_update_turrets(delta)
 	_check_boarding(delta)
@@ -208,10 +221,6 @@ func _prepare_spawning() -> void:
 	var levels := spawn_levels if not spawn_levels.is_empty() else EnemySpawner.LEVELS
 	var level_index := clampi(_battle_start.battle_id - 1, 0, levels.size() - 1)
 	spawn_level = levels[level_index]
-	var wave_tint := Color(0.74, 0.85, 1.0) if spawn_level.time_of_day == "night" else Color.WHITE
-	if spawn_level.weather == "storm":
-		wave_tint *= Color(0.82, 0.86, 0.92)
-	_lanes.sea.set_weather(spawn_level.wave_amplitude_scale(), spawn_level.wave_speed_scale(), wave_tint)
 	_refresh_weather()
 	_spawner = EnemySpawner.new()
 	_spawner.name = "EnemySpawner"
@@ -221,13 +230,8 @@ func _prepare_spawning() -> void:
 
 
 func _refresh_weather() -> void:
-	var storm := spawn_level.weather == "storm"
-	_day_sky.visible = spawn_level.time_of_day == "day" and not storm
-	_rain.configure(_lanes, storm and rain_enabled)
-
-
-func _resize_day_sky() -> void:
-	_day_sky.size = Vector2(get_viewport_rect().size.x, _lanes.sea_top)
+	_weather.apply(spawn_level, weather_visuals_enabled, clouds_enabled)
+	_rain.configure(_lanes, spawn_level.weather == "storm" and rain_enabled)
 
 
 func _on_spawn_batch_announced(formation: EnemySpawnLevel.Formation, _arrivals: Array[EnemySpawner.Arrival]) -> void:
@@ -235,9 +239,9 @@ func _on_spawn_batch_announced(formation: EnemySpawnLevel.Formation, _arrivals: 
 		return
 	match formation:
 		EnemySpawnLevel.Formation.SNAKE:
-			_show_alert("长蛇阵 · 同道鱼贯")
+			_show_alert("长蛇阵 · 同道鱼贯", true)
 		EnemySpawnLevel.Formation.BUTTERFLY:
-			_show_alert("蝴蝶阵 · 分道来袭")
+			_show_alert("蝴蝶阵 · 分道来袭", true)
 
 
 ## 其他流程可暂停刷怪。正式接舷自动保留批次和海螺的剩余时间。
@@ -300,6 +304,7 @@ func spawn_enemy(
 	ship.retreated.connect(_on_enemy_retreated)
 	ship.fired.connect(_on_enemy_fired.bind(ship))
 	_enemies.add_child(ship)
+	_part_replay.watch(ship)
 	return ship
 
 
@@ -310,6 +315,7 @@ func _on_enemy_sunk(ship: EnemyShip) -> void:
 	enemies_defeated += 1
 	var remainder := _rng.randf_range(0.4, 0.6) / maxf(1.0, enemy_total)
 	_morale_drops.append(Vector2(remainder, MORALE_DROP_TIME))
+	_begin_retreat_if_needed()
 	_refresh_status()
 	enemy_sunk.emit(ship)
 	_check_for_victory()
@@ -374,9 +380,10 @@ func fort_tier() -> int:
 	return 1 if ratio <= 0.6 else 0
 
 
-func _show_alert(message: String) -> void:
+func _show_alert(message: String, formation := false) -> void:
 	if _alert_tween != null:
 		_alert_tween.kill()
+	_formation_alert = formation
 	_alert_label.text = message
 	_alert_label.modulate.a = 1.0
 	_alert_tween = create_tween()
@@ -423,6 +430,7 @@ func _start_gate_breach() -> void:
 	if _breach_started:
 		return
 	_breach_started = true
+	_part_replay.set_suspended(true)
 	if not is_over:
 		_freeze_combat()
 	_show_alert("城陷矣")
@@ -530,11 +538,27 @@ func _on_boarding_active_changed(active: bool) -> void:
 	_lanes.sea.set_boarding(active)
 	_turret_root.watchtower.set_frozen(active)
 	_hud.set_boarding(active)
+	_part_replay.set_suspended(active or _breach_started)
 
 
 func _on_boarding_morale_changed(points: float) -> void:
 	morale_bias += points / 100.0
+	_begin_retreat_if_needed()
 	_hud.set_enemy_morale(enemy_morale)
+
+
+func _begin_retreat_if_needed() -> void:
+	if is_over or _retreat_started or enemy_morale >= EnemyShip.RETREAT_MORALE_THRESHOLD:
+		return
+	_retreat_started = true
+	var resolved := _spawner.resolve_unspawned()
+	if _formation_alert:
+		_alert_tween.kill()
+		_alert_label.modulate.a = 0.0
+		_formation_alert = false
+	if resolved > 0:
+		enemies_defeated += resolved
+		_refresh_status()
 
 
 func _advance_morale(delta: float) -> void:
@@ -547,7 +571,8 @@ func _advance_morale(delta: float) -> void:
 
 
 func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo) -> void:
-	launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY, _config.shell_damage[ammo_type], ammo_type)
+	var shell := launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY, _config.shell_damage[ammo_type], ammo_type)
+	shell.from_player = true
 
 
 func launch_projectile(
@@ -624,10 +649,14 @@ func _finish(won: bool) -> void:
 	refresh_after_end(won)
 
 
-func refresh_after_end(_won: bool) -> void:
+func refresh_after_end(won: bool) -> void:
 	await get_tree().create_timer(end_delay).timeout
 	if not is_inside_tree():
 		return
+	if won and _part_replay.is_playing():
+		await _part_replay.queue_drained
+		if not is_inside_tree():
+			return
 	var packed := load(management_scene) as PackedScene
 	if packed == null:
 		push_error("无法加载经营场景：%s" % management_scene)

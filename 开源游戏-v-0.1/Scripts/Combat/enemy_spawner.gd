@@ -153,6 +153,21 @@ func is_exhausted() -> bool:
 	return _pool_size() == 0 and _announced.is_empty()
 
 
+func resolve_unspawned() -> int:
+	var reserve := _pool_size()
+	var announced := _announced.size()
+	if reserve + announced == 0:
+		return 0
+	_remaining.clear()
+	_snake_escorts.clear()
+	_announced.clear()
+	_cue.stop()
+	print("[M14] 全场撤退 · 未出场 %d 艘已解决（名单 %d，已预告取消 %d）" % [
+		reserve + announced, reserve, announced,
+	])
+	return reserve + announced
+
+
 func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 	_formation = EnemySpawnLevel.Formation.NONE
 	var empty: Array[Arrival] = []

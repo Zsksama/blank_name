@@ -380,6 +380,7 @@ func _test_damaged_sail_retreat() -> void:
 	battle.morale_bias = -0.91
 	for tick in range(60):
 		battle._physics_process(1.0 / 60.0)
+	var resolved_before_exit: int = battle.enemies_defeated
 	_close(crippled.combat.parts.hp(hull), cap * 5.0 / 6.0, "A torn sail drains a sixth of the hull cap per second")
 	_close(near_edge.combat.parts.hp(hull), fast_cap / 3.0, "A destroyed sail drains even beside the exit")
 	_close(intact.combat.parts.hp(hull), fast_cap, "An intact sail does not drain the hull during retreat")
@@ -395,7 +396,7 @@ func _test_damaged_sail_retreat() -> void:
 	for tick in range(180):
 		battle._physics_process(1.0 / 60.0)
 	_check(events.sunk == [near_edge, crippled] and not crippled.combat.targetable
-		and events.escaped == [intact] and battle.kills == 2 and battle.enemies_defeated == 3,
+		and events.escaped == [intact] and battle.kills == 2 and battle.enemies_defeated == resolved_before_exit + 3,
 		"The full-health torn-sail ship sinks inside six seconds and the roster settles each ship once")
 	battle.free()
 

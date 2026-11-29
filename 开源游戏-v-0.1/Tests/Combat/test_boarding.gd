@@ -203,9 +203,14 @@ func _test_impact_and_morale() -> void:
 
 
 func _test_morale_retreat() -> void:
-	var battle = _battle()
-	var player := battle.get_node("PlayerShip") as PlayerShip
-	var enemy: EnemyShip = battle.spawn_enemy(player.lane_index + 1, null, 900.0)
+	var level := EnemySpawnLevel.new()
+	level.budget = 0
+	level.must_spawn[EnemyShipConfig.Type.NORMAL] = 1
+	var battle = _battle(level)
+	battle._update_spawn(10000.0)
+	battle._update_spawn(0.7)
+	var enemy := battle.get_node("Enemies").get_child(0) as EnemyShip
+	enemy.position.x = 900.0
 	battle.morale_bias = -0.89
 	battle._physics_process(0.1)
 	_check(enemy.action != EnemyShip.Action.FLEE, "A ship holds its normal behavior above ten percent morale")
@@ -216,7 +221,7 @@ func _test_morale_retreat() -> void:
 	enemy.position.x = 1345.0
 	battle._physics_process(0.1)
 	_check(battle.enemies_defeated == 1 and battle.kills == 0 and not battle.is_over,
-		"A retreat counts only after exit and keeps the queued roster in the victory check")
+		"A live retreat counts only at exit and before deferred battle settlement")
 	battle.free()
 
 

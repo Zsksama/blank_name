@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://Scripts/Combat/weather_grade.gdshaderinc"
+
 uniform sampler2D wave_profile : filter_linear, repeat_disable;
 uniform vec2 water_origin;
 uniform vec2 water_size;
@@ -9,6 +11,7 @@ uniform float water_clock;
 uniform float swell_scale = 1.0;
 uniform float detail_amount = 1.0;
 uniform vec4 detail_tint : source_color = vec4(1.0);
+uniform bool weather_grade_enabled = false;
 
 // Profile row, waterline baseline, wave amplitude and wave speed.
 instance uniform vec4 row_profile;
@@ -61,5 +64,8 @@ void fragment() {
 
 		vec3 glint = vec3(0.65, 0.86, 0.93) * detail_tint.rgb;
 		COLOR.rgb = mix(COLOR.rgb * (1.0 - shade * detail_amount), glint, light * detail_amount);
+	}
+	if (weather_grade_enabled) {
+		COLOR.rgb = grade_weather(COLOR.rgb);
 	}
 }

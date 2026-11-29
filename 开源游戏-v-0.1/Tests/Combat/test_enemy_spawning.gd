@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_snake_spacing()
 	_test_butterfly_alert()
 	await _test_victory_after_retreat()
+	await _test_global_retreat_skips_pending_roster()
 	print("Enemy spawning checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
 
@@ -464,7 +465,7 @@ func _test_snake_spacing() -> void:
 
 
 func _test_butterfly_alert() -> void:
-	var battle = _battle("", 4, 155830)
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 4, 155830)
 	var alert := battle.get_node("HUD/Alert") as Label
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var saw := {"plain": false, "butterfly": false}
@@ -478,8 +479,14 @@ func _test_butterfly_alert() -> void:
 	for i in range(240):
 		previous_text[0] = alert.text
 		battle._update_spawn(0.1)
+		if saw.butterfly and saw.plain:
+			break
 	_check(saw.plain, "Ordinary batches do not show a formation alert")
 	_check(saw.butterfly, "The seeded butterfly announces its formation through the battle HUD")
+	battle.morale_bias = -0.91
+	battle._physics_process(0.01)
+	_check(is_zero_approx(alert.modulate.a) and not spawner.get_node("Conch").playing,
+		"Global retreat dismisses the cancelled formation alert and stops its conch")
 	battle.free()
 
 
@@ -510,6 +517,43 @@ func _test_victory_after_retreat() -> void:
 	await process_frame
 	_check(finished == [true] and battle.kills == 9 and battle.enemies_defeated == 10,
 		"The final retreat resolves the level even with a missing conch asset")
+	battle.free()
+
+
+func _test_global_retreat_skips_pending_roster() -> void:
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 2)
+	var announcements: Array[int] = []
+	battle._spawner.batch_announced.connect(func(_formation, arrivals): announcements.append(arrivals.size()))
+	battle._update_spawn(10.0)
+	battle._update_spawn(0.66)
+	battle._update_spawn(10.0)
+	var enemies := battle.get_node("Enemies") as Node2D
+	var entered := enemies.get_child_count()
+	var total: int = battle.enemy_total
+	_check(entered > 0 and announcements.size() == 2 and entered + announcements[1] < total,
+		"The retreat fixture has live ships, an announced batch and a reserve roster")
+	for index in range(entered):
+		(enemies.get_child(index) as EnemyShip).position.x = 950.0 + 100.0 * index
+	var finished: Array[bool] = []
+	battle.on_battle_finished.connect(func(won: bool, _breach: bool): finished.append(won))
+
+	battle.morale_bias = -0.89
+	battle._physics_process(0.01)
+	_check(battle.enemies_defeated == 0 and not battle._spawner.is_exhausted(),
+		"Eleven percent morale keeps the announced and reserve ships on the roster")
+	battle.morale_bias = -0.91
+	battle._physics_process(0.01)
+	_check(battle._spawner.is_exhausted() and battle.enemies_defeated == total - entered and battle.kills == 0,
+		"Global retreat resolves the announced batch and reserve roster without crediting sinkings")
+	battle._update_spawn(60.0)
+	_check(enemies.get_child_count() == entered and announcements.size() == 2 and finished.is_empty(),
+		"No further ships enter or announce while the live ships are withdrawing")
+	for ship: EnemyShip in enemies.get_children():
+		ship.position.x = maxf(ship.lanes.sea_right, root.get_visible_rect().end.x) + ship.config.size.x
+	battle._physics_process(0.01)
+	await process_frame
+	_check(finished == [true] and battle.enemies_defeated == total and battle.kills == 0,
+		"The last exit wins immediately and all ships are accounted for once")
 	battle.free()
 
 

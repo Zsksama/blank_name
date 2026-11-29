@@ -2,6 +2,7 @@ class_name ShipParts
 extends RefCounted
 
 signal part_changed(part: Part, hp: float, condition: Condition)
+signal parts_destroyed_by_player(parts: Array[Part])
 
 ## CANNON 保留为现有资源与脚本中的技术字段，显示名为「火器与弓手」。
 enum Part { SAIL, HULL, CANNON, RUDDER, RAM }
@@ -55,7 +56,11 @@ func repair_toward(part: Part, amount: float, cap: float) -> void:
 
 
 func condition(part: Part) -> Condition:
-	var ratio := _hp[part] / maxf(_max_hp[part], 0.001)
+	return _condition_at(part, _hp[part])
+
+
+func _condition_at(part: Part, amount: float) -> Condition:
+	var ratio := amount / maxf(_max_hp[part], 0.001)
 	if ratio <= DESTROYED_THRESHOLD:
 		return Condition.DESTROYED
 	if ratio <= DAMAGE_THRESHOLD:
@@ -91,7 +96,7 @@ func ram_damage_multiplier() -> float:
 	return RAM_DAMAGE_MULTIPLIERS[condition(Part.RAM)]
 
 
-func apply_hit(part: Part, ammo: Ammo, damage: float) -> bool:
+func apply_hit(part: Part, ammo: Ammo, damage: float, from_player := false) -> bool:
 	if is_sunk() or damage <= 0.0:
 		return false
 
@@ -112,11 +117,18 @@ func apply_hit(part: Part, ammo: Ammo, damage: float) -> bool:
 			return false
 
 	var changed := false
+	var destroyed: Array[Part] = []
 	for index in range(_hp.size()):
 		if _hp[index] != previous_hp[index]:
 			changed = true
 			var changed_part := index as Part
-			part_changed.emit(changed_part, _hp[index], condition(changed_part))
+			var new_condition := condition(changed_part)
+			if from_player and new_condition == Condition.DESTROYED \
+				and _condition_at(changed_part, previous_hp[index]) != Condition.DESTROYED:
+				destroyed.append(changed_part)
+			part_changed.emit(changed_part, _hp[index], new_condition)
+	if not destroyed.is_empty():
+		parts_destroyed_by_player.emit(destroyed)
 	return changed
 
 
