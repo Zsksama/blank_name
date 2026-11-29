@@ -43,11 +43,13 @@ func rebuild() -> void:
 	sea.rebuild(self)
 
 
-func splash_at(lane: int, x: float, boarding_impact: bool = false) -> void:
+func splash_at(lane: int, x: float, boarding_impact: bool = false, from_player: bool = false) -> void:
 	if x < sea_left or x > sea_right or lane < 0 or lane >= lane_count:
 		return
 	if not boarding_impact:
 		water_impact.emit(lane, to_global(Vector2(x, lane_bottom_y(lane))))
+		if from_player:
+			GameAudio.play(&"player_shell_splash")
 	sea.impact(lane, x, boarding_impact)
 
 
@@ -102,7 +104,13 @@ func register_ship(ship: ShipCombat) -> void:
 	_ships.append(ship)
 	ship.tree_exiting.connect(func(): _ships.erase(ship), CONNECT_ONE_SHOT)
 	sea.register_ship(ship)
-	ship.struck.connect(func(part: ShipParts.Part, point: Vector2): sea.ship_hit(ship.lane_index, point, part))
+	ship.struck.connect(func(part: ShipParts.Part, point: Vector2, hp_loss: float):
+		sea.ship_hit(ship.lane_index, point, part)
+		if hp_loss >= 0.05:
+			var text := "-%d" % roundi(hp_loss) if is_equal_approx(hp_loss, roundf(hp_loss)) else "-%.1f" % hp_loss
+			var tint := Color("#ff948c") if ship.team == ShipCombat.Team.ALLY else Color("#ffe5aa")
+			DamageFloat.caption(self, point + Vector2.UP * 20.0, text, tint, 16)
+	)
 
 
 func targets_in_lane(index: int, team: ShipCombat.Team) -> Array[ShipCombat]:
@@ -132,11 +140,17 @@ func _ship_spacing(width: float, min_gap: float, other: ShipCombat) -> float:
 	return maxf((width + other.size.x) * 0.5, maxf(min_gap, other.min_gap))
 
 
-func friendly_follow_limit(ship: ShipCombat) -> float:
-	var left_limit := -INF
+func friendly_neighbors(ship: ShipCombat) -> Array[ShipCombat]:
+	var ahead: ShipCombat
+	var behind: ShipCombat
+	var x := ship.global_position.x
 	for other in _ships:
-		if other.team != ship.team or other.global_position.x >= ship.global_position.x \
-			or not other.occupies_lane(ship.lane_index):
+		if other == ship or other.team != ship.team or not other.occupies_lane(ship.lane_index):
 			continue
-		left_limit = maxf(left_limit, other.global_position.x + _ship_spacing(ship.size.x, ship.min_gap, other))
-	return left_limit
+		var other_x := other.global_position.x
+		if other_x < x or (other_x == x and other.get_instance_id() < ship.get_instance_id()):
+			if ahead == null or other_x > ahead.global_position.x:
+				ahead = other
+		elif behind == null or other_x < behind.global_position.x:
+			behind = other
+	return [ahead, behind]

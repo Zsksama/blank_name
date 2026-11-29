@@ -3,7 +3,7 @@ extends Resource
 
 enum Type { FAST, NORMAL, HEAVY }
 
-const MAX_SPEED := 22.0
+const MAX_SPEED := 24.0
 
 @export_group("身份")
 @export var id: StringName
@@ -34,10 +34,7 @@ const MAX_SPEED := 22.0
 @export var sway_fortress_range := 400.0
 ## 推进时的回摆强度，配合频率换算成沿水线的回摆速度。
 @export var sway_advance := 0.0
-## 停船开火时沿停位线内侧往返的半幅，单位为像素。
-@export var sway_idle := 0.0
 @export var sway_advance_hz := 0.0
-@export var sway_idle_hz := 0.0
 
 @export_group("攻击")
 @export var attack_style := Projectile.Visual.ARROW

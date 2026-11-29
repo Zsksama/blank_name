@@ -3,7 +3,7 @@ extends Node2D
 
 signal sunk
 signal blast_pushed(distance: float)
-signal struck(part: ShipParts.Part, point: Vector2)
+signal struck(part: ShipParts.Part, point: Vector2, hp_loss: float)
 
 enum Team { ALLY, ENEMY }
 
@@ -21,11 +21,6 @@ var size: Vector2
 var sprite_faces_left := false
 var muzzle_offset := Vector2(0.54, -0.08)
 var hit_damage_multiplier := 1.0
-## 伤害飘字开关：接舷战期间由 BoardingFight 关掉，避免逐部位数字糊成一片。
-var damage_float_enabled := true
-## 敌船挨打飘暖黄、我方挨打飘红。
-var damage_float_enemy_tint := Color(1.0, 0.86, 0.35)
-var damage_float_ally_tint := Color(0.95, 0.32, 0.30)
 
 var _hitboxes: Array[CollisionShape2D] = []
 var _hitbox_centers: Array[Vector2] = []
@@ -160,7 +155,7 @@ func occupies_lane(index: int) -> bool:
 
 
 func hitbox(part: ShipParts.Part) -> Rect2:
-	var box := _hitboxes[_box_index(part)]
+	var box := _hitboxes[part]
 	var box_size := (box.shape as RectangleShape2D).size
 	return box.global_transform * Rect2(-box_size * 0.5, box_size)
 
@@ -177,22 +172,13 @@ func visual_sprite() -> Sprite2D:
 	return _sprite
 
 
-## 只有帆/舰体/炮台有三个碰撞箱；舵与撞角按 23-M4 只靠传导或接舷掉血，
-## 取值时退回舰体，避免按索引取箱越界（曾导致 `Out of bounds get index '3'`）。
-func _box_index(part: ShipParts.Part) -> int:
-	var index: int = part
-	if index < 0 or index >= _hitboxes.size() or _hitboxes[index] == null:
-		index = int(ShipParts.Part.HULL)
-	return index
-
-
 func visible_part_position(part: ShipParts.Part) -> Vector2:
-	return _visual.to_global(_hitboxes[_box_index(part)].position)
+	return _visual.to_global(_hitboxes[part].position)
 
 
 func set_part_art(part: ShipParts.Part, art: Node2D) -> void:
 	_part_art[part] = art
-	art.position = _hitboxes[_box_index(part)].position
+	art.position = _hitboxes[part].position
 	_visual.add_child(art)
 
 
@@ -216,15 +202,29 @@ func _apply_visual_pose() -> void:
 		_weapon.apply_visual_pose(_visual.transform)
 
 
-func receive_hit(part: ShipParts.Part, ammo: ShipParts.Ammo, damage: float, point: Vector2 = Vector2.INF) -> void:
+func receive_hit(
+	part: ShipParts.Part, ammo: ShipParts.Ammo, damage: float, point := Vector2.INF, from_player := false
+) -> void:
 	if not targetable:
 		return
-	var hp_before := parts.total_hp()
-	if not parts.apply_hit(part, ammo, damage * hit_damage_multiplier):
+	var previous_hp := parts.hp(part)
+	if not parts.apply_hit(part, ammo, damage * hit_damage_multiplier, from_player):
 		return
-	var anchor: Vector2 = visible_part_position(part) if point == Vector2.INF else point
-	_float_damage(anchor, hp_before - parts.total_hp())
-	struck.emit(part, anchor)
+	var hp_loss := previous_hp - parts.hp(part)
+	struck.emit(part, visible_part_position(part) if point == Vector2.INF else point, hp_loss)
+	if hp_loss > 0.0:
+		if team == Team.ALLY:
+			var mat := 0 if part == ShipParts.Part.SAIL else (2 if part == ShipParts.Part.CANNON else 1)
+			GameAudio.play(&"player_ship_hit", mat)
+		else:
+			var offset := 0.0 if from_player else -3.5
+			match part:
+				ShipParts.Part.HULL:
+					GameAudio.play(&"player_hit_wood", -1, -1.0, offset)
+				ShipParts.Part.CANNON:
+					GameAudio.play(&"player_hit_metal", -1, -1.0, offset)
+				ShipParts.Part.SAIL:
+					GameAudio.play(&"player_hit_sail", -1, -1.0, offset)
 	if finish_if_sunk():
 		return
 
@@ -239,23 +239,8 @@ func receive_hit(part: ShipParts.Part, ammo: ShipParts.Ammo, damage: float, poin
 func apply_raw_damage(part: ShipParts.Part, damage: float) -> void:
 	if not targetable or parts.is_sunk() or damage <= 0.0:
 		return
-	var hp_before := parts.total_hp()
 	parts.set_hp(part, parts.hp(part) - damage)
-	_float_damage(visible_part_position(part), hp_before - parts.total_hp())
 	finish_if_sunk()
-
-
-## 伤害飘字：数字用“受击前后总血量之差”，含弹种系数、部位系数与望楼加成。
-func _float_damage(anchor: Vector2, amount: float) -> void:
-	if not damage_float_enabled or amount < 1.0:
-		return
-	var host: Node = get_tree().current_scene
-	if host == null:
-		host = get_parent()
-	if host == null:
-		return
-	var tint := damage_float_enemy_tint if team == Team.ENEMY else damage_float_ally_tint
-	DamageFloat.spawn(host, anchor, amount, tint)
 
 
 func finish_if_sunk() -> bool:

@@ -41,6 +41,7 @@ var entry_snapshot: Dictionary = {}
 var _enemy: EnemyShip
 var _cooldowns: Dictionary[int, int] = {}
 var _space_down := false
+var _exchange_rounds := 0
 var _saved_time_scale := 1.0
 var _get_lamp: Callable
 var _get_morale: Callable
@@ -62,12 +63,12 @@ var _impact: Label
 var _impact_tween: Tween
 var _player_hull: ProgressBar
 var _enemy_hull: ProgressBar
-var _hud_hidden: Array[CanvasItem] = []
+var _crosshair_was_visible := false
 var _morale_tween: Tween
 
 @onready var _player: PlayerShip = $"../PlayerShip"
 @onready var _lanes: Lanes = $"../Lanes"
-@onready var _hud: Array[CanvasItem] = [$"../HUD/Status", $"../HUD/Hint", $"../HUD/ReloadRing", $"../Crosshair"]
+@onready var _crosshair: CanvasItem = $"../Crosshair"
 @onready var _morale_indicator: Control = $"../HUD/Morale"
 
 
@@ -126,21 +127,20 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 
 	_enemy = enemy
 	active = true
+	_exchange_rounds = 0
 	_enemy.boarding_locked = true
 	_player.lock_controls()
 	_clear_input()
 	_saved_time_scale = Engine.time_scale
 	Engine.time_scale = boarding_time_scale
 	_effects.begin(player_combat, enemy_combat)
-	# 接舷期间关掉逐部位飘字：每秒五条数字会糊成一片，这里本来就用合并数字。
-	player_combat.damage_float_enabled = false
-	enemy_combat.damage_float_enabled = false
 	_set_presentation(true)
 	_show_impact("撞击！")
 	_exchange_timer.start()
 	_decay_timer.start()
 	set_process(true)
 	set_process_input(true)
+	GameAudio.play(&"boarding_rally")
 	active_changed.emit(true)
 	if log_boarding:
 		print("[接舷] 开始 %s %s" % [enemy.config.display_name, entry_snapshot])
@@ -157,6 +157,7 @@ func _apply_impact(enemy: EnemyShip, speed: float, lane_overlap: bool) -> void:
 	if lane_overlap:
 		player_combat.apply_raw_damage(ShipParts.Part.HULL, lane_overlap_damage)
 		enemy_combat.apply_raw_damage(ShipParts.Part.HULL, lane_overlap_damage)
+		GameAudio.play(&"boarding_crash", 0)
 	elif speed >= LIGHT_IMPACT_SPEED:
 		var tonnage_ratio := maxf(0.001, enemy.config.boarding_tonnage) / maxf(0.001, player_tonnage)
 		var to_player := speed * ram_k * tonnage_ratio * _ram_exposure(player_combat.parts)
@@ -165,6 +166,7 @@ func _apply_impact(enemy: EnemyShip, speed: float, lane_overlap: bool) -> void:
 			combat.apply_raw_damage(ShipParts.Part.RAM, combat.parts.max_hp(ShipParts.Part.RAM) * RAM_WEAR)
 		player_combat.apply_raw_damage(ShipParts.Part.HULL, to_player)
 		enemy_combat.apply_raw_damage(ShipParts.Part.HULL, to_enemy)
+		GameAudio.play(&"boarding_crash", 1)
 
 
 func _ram_exposure(parts: ShipParts) -> float:
@@ -187,7 +189,11 @@ func _input(event: InputEvent) -> void:
 	match code:
 		KEY_SPACE:
 			if key.pressed and not key.echo and not _space_down:
+				var before := qte_multiplier
 				qte_multiplier = minf(1.5, qte_multiplier + 0.01)
+				if qte_multiplier > before:
+					var pitch := lerpf(0.96, 1.24, (qte_multiplier - 1.0) / 0.5) + randf_range(-0.02, 0.02)
+					GameAudio.play(&"boarding_qte_press", -1, pitch)
 				_effects.on_qte()
 			_space_down = key.pressed
 		KEY_T:
@@ -225,6 +231,16 @@ func _exchange() -> void:
 	if not active or not is_instance_valid(enemy):
 		return
 	_effects.on_exchange(to_player, to_enemy)
+	if to_player > 0.0 or to_enemy > 0.0:
+		_exchange_rounds += 1
+		GameAudio.play(&"boarding_exchange")
+		if to_player > 0.0 and to_enemy > 0.0:
+			get_tree().create_timer(0.095, false, false, true).timeout.connect(func():
+				if active:
+					GameAudio.play(&"boarding_exchange")
+			)
+		if _exchange_rounds >= 2 and (_exchange_rounds % 2 == 0 or randf() < 0.45):
+			GameAudio.play(&"boarding_crew_shout")
 	if log_boarding:
 		print("[接舷] 我舰 -%.2f / 敌舰 -%.2f · QTE %.2f · 灯火 ×%.2f · 气焰 ×%.2f" % [
 			to_player, to_enemy, qte_multiplier, lamp_factor, morale_factor])
@@ -279,8 +295,12 @@ func _finish(result: Result) -> void:
 	_end_fight(stun_time)
 	match result:
 		Result.WIN:
-			morale_changed.emit(-25.0)
+			GameAudio.play(&"boarding_win")
+			morale_changed.emit(-10.0)
+		Result.LOSE:
+			GameAudio.play(&"boarding_lose")
 		Result.FLEE:
+			GameAudio.play(&"boarding_retreat")
 			_player.move_and_collide(Vector2.LEFT * flee_distance)
 			for part: ShipParts.Part in [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM, ShipParts.Part.HULL]:
 				var combat := _player.combat
@@ -310,10 +330,6 @@ func _end_fight(stun_seconds: float, animate_camera: bool = true) -> void:
 	set_process(false)
 	set_process_input(false)
 	_effects.end()
-	if _player.combat != null:
-		_player.combat.damage_float_enabled = true
-	if is_instance_valid(_enemy):
-		_enemy.combat.damage_float_enabled = true
 	if _player.combat.targetable:
 		_player.unlock_after_boarding()
 	if is_instance_valid(_enemy):
@@ -360,10 +376,10 @@ func _build_ui() -> void:
 	layer.add_child(_overlay)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.hide()
-	_player_hull = _add_hull_bar("PlayerHull", -264.0, Color(0.36, 0.74, 0.70))
-	_enemy_hull = _add_hull_bar("EnemyHull", 24.0, Color(0.79, 0.36, 0.28))
+	_player_hull = _add_hull_bar("PlayerHull", -292.0, Color(0.36, 0.74, 0.70))
+	_enemy_hull = _add_hull_bar("EnemyHull", 52.0, Color(0.79, 0.36, 0.28))
 	_prompt = _caption(_overlay, Vector2(0.5, 1.0), Rect2(-440, -66, 880, 40), 22)
-	_impact = _caption(layer, Vector2(0.5, 0.0), Rect2(-160, 92, 320, 74), 52)
+	_impact = _caption(layer, Vector2(0.5, 0.0), Rect2(-160, 141, 320, 74), 52)
 	_impact.hide()
 
 
@@ -378,7 +394,8 @@ func _add_hull_bar(id: String, x: float, color: Color) -> ProgressBar:
 	fill.bg_color = color
 	bar.add_theme_stylebox_override(&"background", empty)
 	bar.add_theme_stylebox_override(&"fill", fill)
-	_place(bar, _overlay, Vector2(0.5, 0.0), Rect2(x, 54, 240, 12))
+	# 血条避开上方弹药和部位圈，左右保留灯火的空间。
+	_place(bar, _overlay, Vector2(0.5, 0.0), Rect2(x, 132, 240, 12))
 	_caption(bar, Vector2(0.0, 0.0), Rect2(0, -30, 240, 28), 20).name = "Readout"
 	return bar
 
@@ -435,10 +452,8 @@ func _show_impact(message: String) -> void:
 func _set_presentation(show_boarding: bool, animate_camera: bool = true) -> void:
 	_overlay.visible = show_boarding
 	if show_boarding:
-		for item in _hud:
-			if item.visible:
-				_hud_hidden.append(item)
-				item.hide()
+		_crosshair_was_visible = _crosshair.visible
+		_crosshair.hide()
 		_update_ui()
 		_morale_tween = create_tween().set_ignore_time_scale(true).set_loops()
 		_morale_tween.tween_property(_morale_indicator, "rotation", -0.035, 0.12)
@@ -446,9 +461,7 @@ func _set_presentation(show_boarding: bool, animate_camera: bool = true) -> void
 		_morale_tween.tween_property(_morale_indicator, "rotation", 0.035, 0.12)
 		_morale_tween.parallel().tween_property(_morale_indicator, "modulate", Color.WHITE, 0.12)
 	else:
-		for item in _hud_hidden:
-			item.show()
-		_hud_hidden.clear()
+		_crosshair.visible = _crosshair_was_visible
 		_morale_tween.kill()
 		_morale_indicator.rotation = 0.0
 		_morale_indicator.modulate = Color.WHITE

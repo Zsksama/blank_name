@@ -59,6 +59,7 @@ var _cue: AudioStreamPlayer
 func _ready() -> void:
 	_cue = AudioStreamPlayer.new()
 	_cue.name = "Conch"
+	_cue.bus = GameAudio.resolve_bus(&"SFX")
 	add_child(_cue)
 
 
@@ -144,6 +145,7 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 				_time_to_entry = CONCH_LEAD
 				if _cue.stream != null:
 					_cue.play()
+					GameAudio.note_external(&"enemy_spawn")
 				_log_batch()
 				batch_announced.emit(_formation, _announced.duplicate())
 	return entering
@@ -151,6 +153,21 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 
 func is_exhausted() -> bool:
 	return _pool_size() == 0 and _announced.is_empty()
+
+
+func resolve_unspawned() -> int:
+	var reserve := _pool_size()
+	var announced := _announced.size()
+	if reserve + announced == 0:
+		return 0
+	_remaining.clear()
+	_snake_escorts.clear()
+	_announced.clear()
+	_cue.stop()
+	print("[M14] 全场撤退 · 未出场 %d 艘已解决（名单 %d，已预告取消 %d）" % [
+		reserve + announced, reserve, announced,
+	])
+	return reserve + announced
 
 
 func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:

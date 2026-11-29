@@ -22,6 +22,9 @@ func _ready() -> void:
 	%MockWin.pressed.connect(_return_from_battle.bind(true))
 	%MockLoss.pressed.connect(_return_from_battle.bind(false))
 	%Retry.pressed.connect(_retry)
+	GameAudio.bind_button(%MockWin)
+	GameAudio.bind_button(%MockLoss)
+	GameAudio.bind_button(%Retry)
 	var opening := _session.retry_battle()
 	_session.enter_rest({
 		"battle_id": opening.battle_id, "won": true,
@@ -64,7 +67,7 @@ func _render_snapshot() -> void:
 	_battle_snapshot.text = "\n".join(lines)
 	_retry_status.text = (
 		"已重打 %d 次，复用开战时的补给与耐久" % _retry_count if _retry_count > 0
-		else "选择战果以返回经营并结算订单"
+		else "选择战果以返回港口休整"
 	)
 
 

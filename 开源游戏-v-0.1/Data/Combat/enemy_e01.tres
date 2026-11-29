@@ -1,17 +1,13 @@
-[gd_resource type="Resource" script_class="EnemyShipConfig" format=3 uid="uid://bw4wnv53bxw7y"]
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
 
-[ext_resource type="Resource" uid="uid://cnmg2u64bvs2q" path="res://Data/Combat/enemy_parts.tres" id="1_2t1hy"]
-[ext_resource type="Script" uid="uid://bngqvkawgrneb" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
-[ext_resource type="Texture2D" uid="uid://sj6qubydlifj" path="res://Assets/Art/Effects/hull_burn_small.png" id="2_0dxe5"]
-[ext_resource type="Texture2D" uid="uid://bgmii3vp8gg3i" path="res://Assets/Art/Effects/sail_ruined_small.png" id="3_moqmc"]
-[ext_resource type="Texture2D" uid="uid://bo50glmjhn5y1" path="res://Assets/Art/Effects/sail_torn_small.png" id="4_8qlw4"]
-[ext_resource type="Texture2D" uid="uid://g5c2kwwugtth" path="res://Assets/Art/Characters/ship_enemy_shared.png" id="6_s1yth"]
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
 
 [resource]
 script = ExtResource("1_config")
 id = &"E-01"
 display_name = "普通船"
+enemy_type = 1
+cost = 5
 tint = Color(1, 0.94, 0.35, 1)
 stop_distance = 399.0
 attack_range = 420.0
-part_hp = null

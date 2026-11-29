@@ -40,10 +40,12 @@ class Impact:
 var velocity := Vector2(900.0, 0.0)
 var lane_index := 0
 var team := ShipCombat.Team.ALLY
+var from_player := false
 var ammo := ShipParts.Ammo.SOLID
 var visual := Visual.CANNONBALL
 var lanes: Lanes
 var fortress_bounds: Rect2
+var fortress_sections: Array[Rect2] = []
 var drag_k := 0.0
 var pierce_left := 0
 var pierce_damage_falloff := 0.6
@@ -53,6 +55,7 @@ var explosion_owner: ShipCombat
 
 var _puff_timer := 0.0
 var _spent := false
+var _fortress_edge_x := INF
 var _hit_parts: Dictionary[int, int] = {}
 
 @onready var _sprite: Sprite2D = $Sprite2D
@@ -74,6 +77,12 @@ func _ready() -> void:
 			puff_scale *= 0.6
 	if lanes != null and visual != Visual.ARROW:
 		lanes.sea.register_projectile(_sprite, lane_index)
+
+
+## 堡炮出膛时先绘制在敌台上方，飞出堡面后回到所属航道。
+func draw_over_fortress(edge_x: float, fort_z: int) -> void:
+	_fortress_edge_x = edge_x
+	z_index = fort_z + 1
 
 
 func _draw() -> void:
@@ -106,9 +115,12 @@ func _physics_process(delta: float) -> void:
 		_stop(end)
 		if not submerged:
 			_explode(end)
-			lanes.splash_at(lane_index, lanes.to_local(end).x)
+			lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player)
 		return
 	global_position = end
+	if end.x >= _fortress_edge_x:
+		_fortress_edge_x = INF
+		z_index = lanes.content_z(lane_index)
 
 	if visual == Visual.ARROW:
 		queue_redraw()
@@ -148,9 +160,7 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 	if lanes == null:
 		return false
 	var motion := to - from
-	var fortress_entry := -1.0
-	if team == ShipCombat.Team.ENEMY and fortress_bounds.has_area():
-		fortress_entry = _entry_fraction(from, motion, fortress_bounds.grow(_radius))
+	var fortress_entry := _first_fortress_entry(from, motion)
 
 	var impacts: Array[Impact] = []
 	for ship in lanes.targets_in_lane(lane_index, team):
@@ -186,8 +196,11 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 			_stop(point)
 			_explode(point)
 			return true
-		ship.receive_hit(impact.part, ammo, damage, point)
-		if impact.part != ShipParts.Part.SAIL:
+		# 按命中前的状态判定，打坏火器的这一发仍会被挡下。
+		var penetrable := impact.part == ShipParts.Part.SAIL or (impact.part == ShipParts.Part.CANNON
+			and ship.parts.condition(impact.part) == ShipParts.Condition.DESTROYED)
+		ship.receive_hit(impact.part, ammo, damage, point, from_player)
+		if not penetrable:
 			_stop(point)
 			return true
 		if pierce_left > 0:
@@ -201,10 +214,25 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 	return false
 
 
+func _first_fortress_entry(from: Vector2, motion: Vector2) -> float:
+	if team != ShipCombat.Team.ENEMY or not fortress_bounds.has_area():
+		return -1.0
+	var outer := _entry_fraction(from, motion, fortress_bounds.grow(_radius))
+	if outer < 0.0 or fortress_sections.is_empty():
+		return outer
+	var first := INF
+	for section in fortress_sections:
+		var entry := _entry_fraction(from, motion, section.grow(_radius))
+		if entry >= 0.0:
+			first = minf(first, entry)
+	return -1.0 if is_inf(first) else first
+
+
 func _explode(point: Vector2) -> void:
 	if explode_radius <= 0.0 or lanes == null:
 		return
 	lanes.blast_at(lane_index, point, explode_radius)
+	GameAudio.play(&"player_shell_explode")
 	var targets := lanes.targets_in_lane(lane_index, team)
 	if is_instance_valid(explosion_owner) and explosion_owner.lane_index == lane_index and explosion_owner.targetable:
 		targets.append(explosion_owner)
@@ -220,7 +248,7 @@ func _explode(point: Vector2) -> void:
 			var distance := point.distance_to(closest)
 			if distance <= explode_radius:
 				var falloff := lerpf(1.0, 0.5, distance / explode_radius)
-				ship.receive_hit(part, ammo, damage * falloff, closest)
+				ship.receive_hit(part, ammo, damage * falloff, closest, from_player)
 		if ship.targetable:
 			var direction := signf(ship.global_position.x - point.x)
 			if is_zero_approx(direction):

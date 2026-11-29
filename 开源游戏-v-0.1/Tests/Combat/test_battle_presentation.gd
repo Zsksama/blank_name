@@ -3,6 +3,7 @@ extends SceneTree
 const BATTLE := preload("res://Scenes/battle.tscn")
 const FAST := preload("res://Data/Combat/enemy_fast.tres")
 const HEAVY := preload("res://Data/Combat/enemy_heavy.tres")
+const ManagementSession := preload("res://Scripts/Management/management_session.gd")
 
 var _checks := 0
 var _failed := 0
@@ -24,11 +25,166 @@ func _run() -> void:
 	_check(tower != null, "M11 is installed under the fortress")
 	if sea != null:
 		await _test_water(battle, sea)
+		await _test_player_rig(battle, sea)
 	if tower != null:
 		await _test_watchtower(battle, tower)
 	battle.free()
+	await _test_part_break_replay()
+	await _test_last_ship_replay_queue()
+	_test_weather_profiles()
 	print("Battle presentation checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_part_break_replay() -> void:
+	var battle = BATTLE.instantiate()
+	battle.gate_launch_time = 0.0
+	root.add_child(battle)
+	battle.set_physics_process(false)
+	var panel := battle.get_node_or_null("PartBreakReplay") as Control
+	_check(panel != null and not panel.visible, "The battle scene starts with its replay panel closed")
+	if panel == null:
+		battle.free()
+		return
+	var caption := panel.get_node("Caption") as Label
+	var ship: EnemyShip = battle.spawn_enemy(2, FAST, 800.0)
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, false)
+	_check(ship.combat.parts.condition(ShipParts.Part.SAIL) == ShipParts.Condition.DESTROYED
+		and not panel.visible, "Fort cannon damage can destroy a sail without starting replay")
+	battle._on_boarding_active_changed(true)
+	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	_check(not panel.visible, "Boarding suppresses a player projectile replay even when the part is destroyed")
+	battle._on_boarding_active_changed(false)
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
+	_check(panel.visible and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and not paused and is_equal_approx(Engine.time_scale, 1.0),
+		"Player damage opens a nonblocking replay without changing combat time")
+	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
+	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	await create_timer(1.4, false).timeout
+	_check(panel.visible and caption.text == "帆：被破坏！", "The first replay freezes on the destroyed sail")
+	_check(panel.get_global_rect().position.y >= 88.0 and panel.z_index < battle.get_node("Crosshair").z_index,
+		"The replay leaves the level display above it and the reticle in front")
+	await create_timer(2.05, false).timeout
+	_check(panel.visible and caption.text == "火器与弓手：被破坏！", "The second part follows in order without repeating the sail")
+	await create_timer(1.0, false).timeout
+	_check(not panel.visible, "The panel slides out after the queue drains")
+	battle.free()
+
+
+func _hit_for_replay(battle: Node, ship: EnemyShip, part: ShipParts.Part, player_shot: bool) -> void:
+	var parts := ship.combat.parts
+	parts.set_hp(part, parts.max_hp(part) * 0.12)
+	var point := ship.combat.hitbox(part).get_center()
+	var shell: Projectile
+	if player_shot:
+		battle._on_player_shot(point, Vector2.RIGHT, ship.lane_index, ShipParts.Ammo.SOLID)
+		shell = battle.get_node("Projectiles").get_child(-1) as Projectile
+	else:
+		shell = battle.launch_projectile(point, Vector2.RIGHT, ship.lane_index,
+			ShipCombat.Team.ALLY, 80.0, ShipParts.Ammo.SOLID, 0.0)
+	shell._resolve_hits(point, point)
+	shell.queue_free()
+
+
+func _test_last_ship_replay_queue() -> void:
+	var level := EnemySpawnLevel.new()
+	level.budget = 0
+	level.must_spawn[EnemyShipConfig.Type.FAST] = 1
+	var battle := BATTLE.instantiate()
+	battle.spawn_levels.assign([level])
+	battle.gate_launch_time = 0.0
+	battle.end_delay = 0.2
+	root.add_child(battle)
+	current_scene = battle
+	battle.set_physics_process(false)
+	battle._update_spawn(10.0)
+	battle._update_spawn(0.7)
+	var enemy := battle.get_node("Enemies").get_child(0) as EnemyShip
+	enemy.position.x = 800.0
+	var results: Array[bool] = []
+	battle.on_battle_finished.connect(func(won: bool, _breach: bool): results.append(won))
+	var caption := battle.get_node("PartBreakReplay/Caption") as Label
+	_hit_for_replay(battle, enemy, ShipParts.Part.SAIL, true)
+	_hit_for_replay(battle, enemy, ShipParts.Part.HULL, true)
+	await process_frame
+	_check(results == [true], "The last sinking settles victory before replay playback finishes")
+	var captions: Array[String] = []
+	var deadline := Time.get_ticks_msec() + 6500
+	while is_instance_valid(caption) and Time.get_ticks_msec() < deadline:
+		if not caption.text.is_empty() and not captions.has(caption.text):
+			captions.append(caption.text)
+		await process_frame
+	_check(captions == ["帆：被破坏！", "舰体：被破坏！"] and is_instance_valid(current_scene)
+		and current_scene.scene_file_path == "res://Scenes/Management/management.tscn",
+		"Both final-ship clips play in order before the normal management scene takes over")
+	if is_instance_valid(current_scene):
+		current_scene.queue_free()
+	await process_frame
+
+
+func _test_weather_profiles() -> void:
+	for level_id in range(1, 6):
+		var battle = BATTLE.instantiate()
+		battle.management_session = ManagementSession.new("easy", level_id)
+		root.add_child(battle)
+		var sky := battle.get_node("DaySky") as TextureRect
+		var clouds := battle.get_node_or_null("Weather/Clouds") as ColorRect
+		var fort := battle.get_node("Fortress/FortVisual") as Node2D
+		var rain := battle.get_node("Rain") as CanvasLayer
+		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 5)
+		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 2),
+			"Level %d applies its sky, clouds, fortress tint and rain through the battle entry" % level_id)
+		if level_id == 5 and matchup:
+			var lanes := battle.get_node("Lanes") as Lanes
+			var old_waterline := lanes.lane_bottom_y(0)
+			battle.weather_visuals_enabled = false
+			_check(not clouds.visible and fort.self_modulate == Color.WHITE and rain.visible
+				and is_equal_approx(old_waterline, lanes.lane_bottom_y(0)),
+				"The weather visual switch clears cloud and tint without moving the lanes or hiding rain")
+		battle.free()
+
+
+func _test_player_rig(battle: Node, sea: SeaSurface) -> void:
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var art := player.combat.visual_sprite()
+	var hull := ShipParts.Part.HULL
+	var sail := ShipParts.Part.SAIL
+	var full_hp := player.combat.parts.max_hp(sail)
+	var intact := art.texture
+	var bounds := player.combat.hitbox(hull)
+	player.combat.parts.set_hp(sail, full_hp * 0.4)
+	var torn := art.texture
+	player.combat.parts.set_hp(sail, 0.0)
+	var ruined := art.texture
+	sea._process(0.0)
+	var mirror: Sprite2D = sea._sources[art.get_instance_id()].mirror
+	_check(intact != torn and torn != ruined and mirror != null and mirror.texture == ruined,
+		"Torn and destroyed sails change the hull sprite and its reflection together")
+	player.combat.parts.set_hp(sail, full_hp)
+	_check(art.texture == intact and player.combat.hitbox(hull) == bounds,
+		"Repair restores the sail without moving the hull hitbox")
+
+	var oars := art.get_node_or_null("Oars")
+	_check(oars != null and oars.get_child_count() == 7, "The player ship carries seven visible rowing oars")
+	if oars == null or oars.get_child_count() < 2:
+		return
+	var first := oars.get_child(0) as Sprite2D
+	var last := oars.get_child(-1) as Sprite2D
+	var rest := first.transform
+	Input.action_press(&"move_right")
+	await create_timer(0.28, false).timeout
+	Input.action_release(&"move_right")
+	_check(first.transform != rest and not is_equal_approx(first.rotation, last.rotation),
+		"Moving the ship sweeps the oars with a slight phase offset")
+	await create_timer(0.23, false).timeout
+	_check(first.transform.is_equal_approx(rest), "The oars ease back to rest after the ship stops")
+	_check(player.try_change_lane(player.lane_index - 1), "The player can row across lanes")
+	await create_timer(0.18, false).timeout
+	_check(first.transform != rest and player.is_switching(), "Oars keep rowing during lateral passage between lanes")
+	await player.lane_change_finished
+	await create_timer(0.23, false).timeout
+	_check(first.transform.is_equal_approx(rest), "The oars settle after a completed lane change")
 
 
 func _test_water(battle: Node, sea: Node) -> void:
@@ -136,6 +292,8 @@ func _test_lane_change_reflection(player: PlayerShip, lanes: Lanes, sea: SeaSurf
 func _test_wave_detail(sea: SeaSurface, lanes: Lanes) -> void:
 	var horizon := sea.get_node("WaterLayers/WaterBand0") as Polygon2D
 	var near_water := sea.get_node("WaterLayers/WaterBand4") as Polygon2D
+	_check(is_zero_approx(horizon.polygon[0].x) and is_equal_approx(lanes.sea_left, 224.0),
+		"Water fills the silhouette and the navigable lanes start clear of the fortress")
 	var material := horizon.material as ShaderMaterial
 	_check(material != null and near_water.material == material,
 		"The same water material carries ripples from the horizon to the near lanes")
@@ -185,6 +343,17 @@ func _test_spray_pool(sea: Node, lane: int, water_y: float) -> void:
 
 func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(not tower.visible, "An empty sea has no watchtower marker")
+	var fortress := battle.get_node("Fortress") as Fortress
+	var bastion_front := fortress.target_x(0)
+	var gate_front := fortress.target_x(2)
+	var bastion_ship: EnemyShip = battle.spawn_enemy(0, HEAVY, bastion_front + 340.0)
+	var gate_ship: EnemyShip = battle.spawn_enemy(2, HEAVY, gate_front + 360.0)
+	tower.refresh_target()
+	_check(bastion_ship.position.x > gate_ship.position.x and tower.target == bastion_ship,
+		"The watchtower compares distance from the fort face on each lane")
+	bastion_ship.free()
+	gate_ship.free()
+	tower.refresh_target()
 	var heavy: EnemyShip = battle.spawn_enemy(0, HEAVY, 725.0)
 	var fast: EnemyShip = battle.spawn_enemy(1, FAST, 690.0)
 	heavy.horizontal_speed = -10.0
@@ -208,10 +377,12 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(is_equal_approx(before - fast.combat.parts.hp(hull), 1.5 * combat_config.shell_damage[0]),
 		"The player's projectile gets 50 percent more hull damage while the sail is marked")
 	fast.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 100.0)
-	await process_frame
-	await process_frame
-	_check(tower.target == fast and tower.marker_color == Color.BLACK,
-		"The destroyed sail turns the marker black without breaking the lock")
+	_check(tower.target == heavy and tower.target_part == ShipParts.Part.CANNON
+		and fast.combat.hit_damage_multiplier == 1.0 and heavy.combat.hit_damage_multiplier == 1.5,
+		"Destroying the marked sail immediately transfers the full-ship damage bonus")
+	_check(tower.marker_color == Color.BLACK, "A broken marked part flashes the marker black")
+	tower._process(0.3)
+	_check(tower.marker_color != Color.BLACK, "The marker returns to its normal colors after the transition")
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	player.position.x = 960.0
 	var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
@@ -220,10 +391,10 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(boarding.try_engage(boarder, 0.0, false), "The ordinary boarding entry connects to the watchtower")
 	var mark: Transform2D = tower.global_transform
 	var wave_clock: float = battle.get_node("Lanes").sea._clock
-	fast.global_position.x += 40.0
+	heavy.global_position.x += 40.0
 	fast.combat.receive_hit(hull, ShipParts.Ammo.SOLID, 100.0)
 	await create_timer(0.12, true, false, true).timeout
-	_check(tower.target == fast and tower.global_transform == mark, "A boarding lock holds its last visual pose")
+	_check(tower.target == heavy and tower.global_transform == mark, "A boarding lock holds its last visual pose")
 	var wave_elapsed: float = battle.get_node("Lanes").sea._clock - wave_clock
 	_check(wave_elapsed > 0.0 and wave_elapsed < 0.025 and boarding.get_node("Interface/Overlay").visible,
 		"The wave slows with the world while the boarding interface is active")
@@ -232,6 +403,10 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 		"Finishing boarding immediately marks the remaining ship's weapons")
 	heavy.position.x = 320.0
 	var unmarked: EnemyShip = battle.spawn_enemy(1, HEAVY, 320.0)
+	# 用同样的入射角比较标记效果，避免分别命中火器和舰体。
+	var marked_ray: Vector2 = heavy.combat.aim_point() - battle._turrets[0].muzzle_position()
+	var unmarked_ray: Vector2 = unmarked.combat.aim_point() - battle._turrets[1].muzzle_position()
+	unmarked.position.x += marked_ray.x * unmarked_ray.y / marked_ray.y - unmarked_ray.x
 	var heavy_hp := heavy.combat.parts.hp(hull)
 	var unmarked_hp := unmarked.combat.parts.hp(hull)
 	battle._turret_timers.fill(0.0)
@@ -254,6 +429,19 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	await physics_frame
 	await process_frame
 	_check(tower.target == boarder and tower.visible, "The tower retargets after retreat even at a ruined fortress")
+	var broken_backup: EnemyShip = battle.spawn_enemy(1, HEAVY, 950.0)
+	var cannon := ShipParts.Part.CANNON
+	broken_backup.combat.parts.set_hp(cannon, 0.0)
+	tower.set_frozen(true)
+	boarder.combat.parts.set_hp(cannon, 0.0)
+	_check(tower.target == boarder, "A marked part destroyed during boarding keeps the lock frozen")
+	tower.set_frozen(false)
+	_check(tower.target == broken_backup, "When all parts are broken the fallback excludes the ship that lost its part")
+	tower.refresh_target()
+	_check(tower.target == broken_backup, "Repeated updates do not cycle among broken fallback targets")
+	broken_backup.free()
+	tower.refresh_target()
+	_check(tower.target == boarder, "The last remaining ship can be marked with a broken part")
 	boarder.free()
 	await physics_frame
 	await process_frame

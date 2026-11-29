@@ -16,7 +16,9 @@ func _run() -> void:
 	_test_targets_and_recoil()
 	_test_damage_and_conduction()
 	_test_swept_hits()
+	_test_destroyed_firearms()
 	_test_retreat_and_sinking()
+	_test_damaged_sail_retreat()
 	_test_all_enemy_hulls_sink()
 	_test_nested_damage()
 	await _test_live_input()
@@ -28,6 +30,7 @@ func _run() -> void:
 func _test_template_and_overlap() -> void:
 	var battle = _make_battle()
 	var player: PlayerShip = battle.get_node("PlayerShip")
+	var fortress: Fortress = battle.get_node("Fortress")
 
 	var ships: Array[EnemyShip] = []
 	var speeds: Array[float] = []
@@ -46,12 +49,16 @@ func _test_template_and_overlap() -> void:
 	_check(ships[0].config.id == &"E-01", "The normal spawn entry loads the E-01 template")
 	_check(float(speeds.min()) == 16.0 and float(speeds.max()) == 16.0,
 		"Normal ships use the configured 16 px/s cruising speed")
-	for ship in ships:
-		_close(ship.position.x, 260.0, "Every enemy reaches the arrow range and stops")
-	_close(battle.fortress_hp, 400.0, "Advancing and reaching the stop line do not damage the fortress")
+	var fire_line := fortress.target_x(1) + ENEMY.attack_range
+	_check(ships[0].position.x <= fire_line and ships[0].action == EnemyShip.Action.ATTACK_FORTRESS,
+		"The first ship reaches the firing area")
+	for index in range(1, ships.size()):
+		_check(ships[index].position.x - ships[index - 1].position.x >= 89.99,
+			"Same-lane ships keep their order and minimum spacing")
+	_close(battle.fortress_hp, 200.0, "The level-one fortress starts at 200 HP")
 	_check(not ships[0].try_change_lane(0), "E-01 disables explicit lane changes by default")
 
-	player.position.x = 260.0
+	player.position.x = fire_line
 	_check(player.try_change_lane(1) and player.lane_change_fail_reason.is_empty(),
 		"The player can enter an occupied lane")
 
@@ -60,12 +67,13 @@ func _test_template_and_overlap() -> void:
 	alternate.can_change_lane = true
 	battle.enemy_config = alternate
 	var faster: EnemyShip = battle.spawn_enemy(0)
-	faster.position.x = 330.0
+	faster.position.x = ships[0].position.x
 	_check(not faster.try_change_lane(1) and faster.lane_change_fail_reason == "有人",
 		"An enabled enemy lane change reports occupied space")
-	faster.position.x = 700.0
+	var faster_start := fortress.target_x(0) + alternate.attack_range + 100.0
+	faster.position.x = faster_start
 	battle._physics_process(0.5)
-	_close(faster.position.x, 689.0, "The alternate resource is also bounded by the enemy speed cap")
+	_close(faster.position.x, faster_start - 12.0, "The alternate resource is also bounded by the enemy speed cap")
 	_check(faster.try_change_lane(3) and faster.lane_index == 3,
 		"The same enemy scene can accept an open lane with an alternate template")
 	battle.free()
@@ -75,20 +83,23 @@ func _test_targets_and_recoil() -> void:
 	var battle = _make_battle()
 	var player: PlayerShip = battle.get_node("PlayerShip")
 	var enemy: EnemyShip = battle.spawn_enemy(2)
+	var fortress: Fortress = battle.get_node("Fortress")
+	var fire_line := fortress.target_x(2) + ENEMY.attack_range
+	var encounter_x := fire_line + 80.0
 	var sprite := enemy.combat.visual_sprite()
 	_check(sprite.flip_h, "The new E-01 art is mirrored to face the fortress")
 	battle._physics_process(0.2)
 	_check(enemy.action == EnemyShip.Action.ADVANCE and _shots(battle).is_empty(),
 		"An out-of-range enemy advances without firing")
 
-	enemy.position.x = 260.0
-	player.position.x = 140.0
+	enemy.position.x = encounter_x
+	player.position.x = encounter_x - 120.0
 	var origin := enemy.combat.muzzle_position(-1.0)
 	var target := player.combat.aim_point()
 	battle._physics_process(0.1)
 	_check(enemy.action == EnemyShip.Action.ATTACK_PLAYER and _shots(battle).is_empty(),
 		"A same-lane player takes priority over the fortress and starts the target delay")
-	_close(enemy.position.x, 260.0, "Acquiring the player stops forward movement")
+	_close(enemy.position.x, encounter_x, "Acquiring the player stops forward movement")
 	battle._physics_process(0.29)
 	_check(_shots(battle).is_empty(), "An enemy cannot fire before the full target delay")
 	battle._physics_process(0.02)
@@ -106,27 +117,30 @@ func _test_targets_and_recoil() -> void:
 	_check(point_at_target.distance_to(target) < 0.01, "The launch aims at the player's current point")
 	_check(ball.global_position.distance_to(origin) < 0.01, "The arrow originates at the displayed weapons deck")
 	_check(enemy.combat.muzzle_position(-1.0).distance_to(origin) < 0.01, "Arrows leave the deck without cannon recoil")
-	_check(enemy.lane_index == 2 and enemy.position.is_equal_approx(Vector2(260.0, 489.6)),
+	_check(enemy.lane_index == 2 and enemy.position.is_equal_approx(Vector2(encounter_x, 489.6)),
 		"Shooting an arrow leaves the logical lane and occupancy anchor in place")
 
+	enemy.position.x = fire_line
 	_check(player.try_change_lane(1), "The player can leave for an open lane")
 	battle._physics_process(0.2)
-	_check(enemy.action == EnemyShip.Action.ATTACK_FORTRESS and enemy.position.x == 260.0,
+	_check(enemy.action == EnemyShip.Action.ATTACK_FORTRESS and enemy.position.x <= fire_line,
 		"A player leaving the lane immediately switches to the fortress within range")
 	_check(_shots(battle).size() == 1, "Switching targets preserves the existing reload")
 	battle._physics_process(2.7)
 	_check(_shots(battle).size() == 1, "A new target cannot bypass the full reload")
 	battle._physics_process(0.12)
 	_check(_shots(battle).size() == 2, "The enemy fires at the fortress when both timers clear")
-	_close(enemy.position.x, 260.0, "The attacker holds the new firing line")
+	_check(absf(enemy.position.x - fire_line) <= 50.0 + 60.0 + ENEMY.attack_range - ENEMY.stop_distance,
+		"The attacker moves within the new firing area")
 	battle.free()
 
 	battle = _make_battle()
 	player = battle.get_node("PlayerShip")
 	enemy = battle.spawn_enemy(2)
-	enemy.position.x = 260.0
-	player.position.x = 140.0
+	enemy.position.x = encounter_x
+	player.position.x = encounter_x - 120.0
 	battle._physics_process(0.1)
+	enemy.position.x = fire_line
 	_check(player.try_change_lane(1), "A reachable player can leave before the first shot")
 	battle._physics_process(0.28)
 	battle._physics_process(0.29)
@@ -166,12 +180,13 @@ func _test_damage_and_conduction() -> void:
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 32.5)
 	_close(parts.speed_multiplier(), 0.4, "A sail at the 10% boundary uses the destroyed multiplier")
 
-	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 10.0)
+	var max_hull := parts.max_hp(ShipParts.Part.HULL)
+	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, max_hull * 0.25)
 	_check(parts.condition(ShipParts.Part.HULL) == ShipParts.Condition.DAMAGED,
 		"The 75% threshold is inclusive")
 	_close(parts.hp(ShipParts.Part.RUDDER), 10.0, "A roll above the hull-to-rudder chance does not conduct")
 	_close(parts.hp(ShipParts.Part.RAM), 20.0, "A roll above the hull-to-ram chance does not conduct")
-	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 26.0)
+	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, max_hull * 0.65)
 	_check(parts.condition(ShipParts.Part.HULL) == ShipParts.Condition.DESTROYED and enemy.combat.targetable,
 		"At exactly 10% the hull is destroyed but still afloat")
 
@@ -185,16 +200,18 @@ func _test_damage_and_conduction() -> void:
 	third.combat.parts.rng.seed = 0
 	third.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.EXPLOSIVE, 20.0)
 	parts = third.combat.parts
-	_close(parts.hp(ShipParts.Part.CANNON), 1.0, "Explosive ammo applies the cannon multiplier")
-	_close(parts.hp(ShipParts.Part.HULL), 30.5, "A cannon hit adds half its damage to the hull once")
+	_close(parts.hp(ShipParts.Part.CANNON), parts.max_hp(ShipParts.Part.CANNON) - 19.0,
+		"Explosive ammo applies the cannon multiplier")
+	_close(parts.hp(ShipParts.Part.HULL), max_hull - 9.5, "A cannon hit adds half its damage to the hull once")
 	_close(parts.hp(ShipParts.Part.RUDDER), 4.3, "A successful cannon conduction applies 30% of its main damage")
 	_close(parts.hp(ShipParts.Part.RAM), 20.0, "Weapons companion damage does not recursively conduct from the hull")
+	parts.set_hp(ShipParts.Part.CANNON, parts.max_hp(ShipParts.Part.CANNON) * 0.10)
 	battle._physics_process(0.1)
 	battle._physics_process(0.5)
 	_check(third.action == EnemyShip.Action.ATTACK_FORTRESS and _shots(battle).is_empty(),
 		"A destroyed cannon cannot fire at an eligible target")
 
-	other.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 8.0)
+	other.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 12.0)
 	_close(other.combat.parts.advance_reload(3.0, 3.0), 0.6923077,
 		"A damaged cannon stretches an in-progress reload by 30%")
 
@@ -217,6 +234,7 @@ func _test_swept_hits() -> void:
 	first.position.x = 800.0
 	var sail := first.combat.hitbox(ShipParts.Part.SAIL).get_center()
 	var parts := first.combat.parts
+	var max_hull := parts.max_hp(ShipParts.Part.HULL)
 	var wrong_lane: Projectile = battle.launch_projectile(sail, Vector2.ZERO, 2, ShipCombat.Team.ALLY, 10.0)
 	wrong_lane._physics_process(0.05)
 	_check(not wrong_lane.is_queued_for_deletion() and parts.hp(ShipParts.Part.SAIL) == 30.0,
@@ -237,10 +255,10 @@ func _test_swept_hits() -> void:
 	var sweep: Projectile = battle.launch_projectile(from, Vector2(0, 1600), 1, ShipCombat.Team.ALLY, 10.0)
 	sweep._physics_process(0.1)
 	_close(parts.hp(ShipParts.Part.SAIL), 6.0, "A fast sweep hits the sail first even when crossing it in one tick")
-	_close(parts.hp(ShipParts.Part.HULL), 30.0, "The same sweep continues into the hull")
+	_close(parts.hp(ShipParts.Part.HULL), max_hull - 10.0, "The same sweep continues into the hull")
 	_check(sweep.is_queued_for_deletion(), "A hard hit stops the shell")
 	sweep._physics_process(0.1)
-	_close(parts.hp(ShipParts.Part.HULL), 30.0, "A spent shell cannot deal duplicate hard damage")
+	_close(parts.hp(ShipParts.Part.HULL), max_hull - 10.0, "A spent shell cannot deal duplicate hard damage")
 
 	var second: EnemyShip = battle.spawn_enemy(1)
 	second.position.x = 1000.0
@@ -248,12 +266,12 @@ func _test_swept_hits() -> void:
 	var cannon_shot: Projectile = battle.launch_projectile(cannon + Vector2(0, -22), Vector2(0, 400), 1, ShipCombat.Team.ALLY, 10.0)
 	cannon_shot._physics_process(0.1)
 	_check(cannon_shot.is_queued_for_deletion(), "The cannon is a hard hitbox")
-	_close(second.combat.parts.hp(ShipParts.Part.HULL), 35.75, "A physical cannon hit gives its hull companion damage")
+	_close(second.combat.parts.hp(ShipParts.Part.HULL), max_hull - 4.25, "A physical cannon hit gives its hull companion damage")
 
 	var backward: Projectile = battle.launch_projectile(Vector2(second.position.x + 100.0, second.combat.aim_point().y), Vector2(-3000, 0), 1, ShipCombat.Team.ALLY, 10.0)
 	backward._physics_process(0.15)
-	_close(second.combat.parts.hp(ShipParts.Part.HULL), 25.75, "The nearest hard impact wins when moving left")
-	_close(parts.hp(ShipParts.Part.HULL), 30.0, "A farther ship cannot intercept through the nearer ship")
+	_close(second.combat.parts.hp(ShipParts.Part.HULL), max_hull - 14.25, "The nearest hard impact wins when moving left")
+	_close(parts.hp(ShipParts.Part.HULL), max_hull - 10.0, "A farther ship cannot intercept through the nearer ship")
 
 	var custom := ENEMY.duplicate() as EnemyShipConfig
 	custom.damage_profile = ENEMY.damage_profile.duplicate() as ShipDamageProfile
@@ -265,6 +283,34 @@ func _test_swept_hits() -> void:
 	var extended_hit: Projectile = battle.launch_projectile(sail, Vector2.ZERO, 4, ShipCombat.Team.ALLY, 10.0)
 	extended_hit._physics_process(0.1)
 	_close(tall_ship.combat.parts.hp(ShipParts.Part.SAIL), 24.0, "The broad phase includes all configured hitboxes")
+	battle.free()
+
+
+func _test_destroyed_firearms() -> void:
+	var battle = _make_battle()
+	var ship: EnemyShip = battle.spawn_enemy(1, ENEMY, 800.0)
+	var cannon := ShipParts.Part.CANNON
+	var hull := ShipParts.Part.HULL
+	var point := ship.combat.hitbox(cannon).get_center()
+	var end := Vector2(point.x, ship.combat.hitbox(hull).get_center().y)
+	var parts := ship.combat.parts
+	parts.set_hp(cannon, parts.max_hp(cannon) * 0.11)
+	var hard: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 2.0)
+	_check(hard._resolve_hits(point, end) and hard.is_queued_for_deletion() and not parts.can_fire(),
+		"Damaged firearms still stop the shell that destroys them")
+
+	var soft: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 1.0)
+	var before := parts.hp(cannon)
+	var before_hull := parts.hp(hull)
+	_check(not soft._resolve_hits(point, point + Vector2.DOWN) and not soft.is_queued_for_deletion(),
+		"An already destroyed firearm deck lets a solid shell through")
+	_close(parts.hp(cannon), before - 0.85, "A soft firearm impact still deals part damage")
+	before = parts.hp(cannon)
+	soft._resolve_hits(point, point + Vector2.DOWN)
+	_close(parts.hp(cannon), before, "A lingering projectile cannot damage a destroyed part twice")
+	_check(soft._resolve_hits(point, end) and soft.is_queued_for_deletion(),
+		"The same projectile stops on the hull behind the destroyed deck")
+	_close(parts.hp(hull), before_hull - 1.425, "The hull takes both the companion damage and the direct hit")
 	battle.free()
 
 
@@ -300,13 +346,58 @@ func _test_retreat_and_sinking() -> void:
 		"A successful hull conduction can destroy the two hidden parts")
 	_check(struck.combat.targetable, "The ship stays afloat after losing rudder and ram")
 	struck.set_morale(0, 1)
-	struck.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 5.0)
+	struck.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 20.0)
 	struck.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 5.0)
 	battle._physics_process(0.2)
 	_check(struck.action == EnemyShip.Action.SINK and not struck.combat.targetable,
 		"Zero hull removes the ship from combat immediately and takes priority over retreat")
 	_check(battle.kills == 1 and events.sunk == 1 and events.retreated == 1,
 		"Only a single sinking and reward event are emitted")
+	battle.free()
+
+
+func _test_damaged_sail_retreat() -> void:
+	var battle = _make_battle()
+	var hull := ShipParts.Part.HULL
+	var sail := ShipParts.Part.SAIL
+	var crippled: EnemyShip = battle.spawn_enemy(0, ENEMY, 800.0)
+	var fast := EnemySpawner.TYPES[EnemyShipConfig.Type.FAST] as EnemyShipConfig
+	var right := maxf(crippled.lanes.sea_right, root.get_visible_rect().end.x)
+	var near_edge: EnemyShip = battle.spawn_enemy(1, fast, right - 1.0)
+	var intact: EnemyShip = battle.spawn_enemy(3, fast, right - 64.0)
+	var cap := crippled.combat.parts.max_hp(hull)
+	var fast_cap := near_edge.combat.parts.max_hp(hull)
+	crippled.combat.parts.set_hp(sail, crippled.combat.parts.max_hp(sail) * 0.75)
+	near_edge.combat.parts.set_hp(hull, fast_cap * 0.5)
+	near_edge.combat.parts.set_hp(sail, 0.0)
+	var events := {"sunk": [], "escaped": []}
+	battle.enemy_sunk.connect(func(ship: EnemyShip): events.sunk.append(ship))
+	battle.enemy_retreated.connect(func(ship: EnemyShip): events.escaped.append(ship))
+
+	battle._physics_process(1.0)
+	_close(crippled.combat.parts.hp(hull), cap, "Sail damage does not drain the hull before retreat")
+	var turn_x := crippled.position.x
+	battle.morale_bias = -0.91
+	for tick in range(60):
+		battle._physics_process(1.0 / 60.0)
+	var resolved_before_exit: int = battle.enemies_defeated
+	_close(crippled.combat.parts.hp(hull), cap * 5.0 / 6.0, "A torn sail drains a sixth of the hull cap per second")
+	_close(near_edge.combat.parts.hp(hull), fast_cap / 3.0, "A destroyed sail drains even beside the exit")
+	_close(intact.combat.parts.hp(hull), fast_cap, "An intact sail does not drain the hull during retreat")
+	_check(crippled.position.x > turn_x and crippled.action == EnemyShip.Action.FLEE,
+		"The torn-sail ship continues retreating while it takes damage")
+
+	for tick in range(120):
+		battle._physics_process(1.0 / 60.0)
+	_check(events.sunk == [near_edge] and near_edge.action == EnemyShip.Action.SINK and near_edge.position.x <= right,
+		"The half-health ship with a destroyed sail sinks beside the exit in three seconds")
+	_check(events.escaped == [intact] and intact.combat.parts.hp(hull) == fast_cap,
+		"The intact ship exits at full hull health and only emits retreat")
+	for tick in range(180):
+		battle._physics_process(1.0 / 60.0)
+	_check(events.sunk == [near_edge, crippled] and not crippled.combat.targetable
+		and events.escaped == [intact] and battle.kills == 2 and battle.enemies_defeated == resolved_before_exit + 3,
+		"The full-health torn-sail ship sinks inside six seconds and the roster settles each ship once")
 	battle.free()
 
 
@@ -356,6 +447,8 @@ func _test_nested_damage() -> void:
 func _test_live_input() -> void:
 	var battle = _make_battle()
 	var player: PlayerShip = battle.get_node("PlayerShip")
+	var weapon := player.get_node("Combat/Weapon") as PlayerWeapon
+	var opening_ammo := weapon.ammo[0]
 	player.set_physics_process(true)
 	battle.set_physics_process(true)
 	Input.action_press("move_down")
@@ -367,15 +460,17 @@ func _test_live_input() -> void:
 	await physics_frame
 	await physics_frame
 	Input.action_release("fire")
-	_check(battle.get_node("PlayerShip/Combat/Weapon").ammo[0] == 30, "The player cannot fire while changing lanes")
-	await create_timer(0.64).timeout
+	_check(weapon.ammo[0] == opening_ammo, "The player cannot fire while changing lanes")
+	await create_timer(0.57).timeout
+	_check(player.is_switching(), "The base ship is still changing lanes at the former 0.6-second limit")
+	await player.lane_change_finished
 	_check(is_equal_approx(player.position.y, 604.8) and not player.is_switching(), "The player settles into the new lane")
 	Input.action_press("fire")
 	await physics_frame
 	await physics_frame
 	Input.action_release("fire")
 	var shots := _shots(battle)
-	_check(battle.get_node("PlayerShip/Combat/Weapon").ammo[0] == 29 and shots.size() == 1 and shots[0].lane_index == 3,
+	_check(weapon.ammo[0] == opening_ammo - 1 and shots.size() == 1 and shots[0].lane_index == 3,
 		"The normal fire action consumes ammo and uses the new lane")
 	battle.free()
 
@@ -395,9 +490,11 @@ func _test_fortress_and_end_flow() -> void:
 
 	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 100.0)
 	_check(not player.combat.targetable and not battle.is_over, "Player sinking does not defeat the fortress")
+	var fortress: Fortress = battle.get_node("Fortress")
 	for lane in [0, 4]:
 		var y: float = battle.get_node("Lanes").lane_center_y(lane)
-		shell = battle.launch_projectile(Vector2(130.0, y), Vector2(-1000, 0), lane, ShipCombat.Team.ENEMY, 8.0)
+		var x := fortress.target_x(lane) + 70.0
+		shell = battle.launch_projectile(Vector2(x, y), Vector2(-1000, 0), lane, ShipCombat.Team.ENEMY, 8.0)
 		shell._physics_process(0.1)
 	_close(battle.fortress_hp, 0.0, "Confirmed enemy impacts in different lanes share the same fortress HP")
 	_check(battle.is_over and battle.get_node("HUD/Banner").text == "堡已破 · 乡兵击退了倭寇",

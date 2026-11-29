@@ -3,6 +3,7 @@ class_name PlayerWeapon
 extends Node2D
 
 const Ballistics := preload("res://Scripts/ballistics.gd")
+const INITIAL_AMMO := preload("res://Scripts/Management/management_rules.gd").INITIAL_AMMO
 ## 原炮管贴图中的炮轴和炮口。贴图大小变动时仍按比例换算。
 const TEXTURE_PIVOT := Vector2(0.10, 0.54)
 const TEXTURE_MUZZLE := Vector2(0.92, 0.54)
@@ -20,7 +21,7 @@ signal state_changed
 @export var spread_deg: float = 5.0
 
 @export_group("弹药：0 实心 / 1 破帆 / 2 爆炸")
-@export var ammo: Array[int] = [30, 20, 10]
+@export var ammo: Array[int] = [INITIAL_AMMO.round, INITIAL_AMMO.chain, INITIAL_AMMO.grape]
 @export var ammo_selected: int = 0
 @export var fire_mode: int = 0
 @export var switch_ammo_delay: float = 1.5
@@ -48,7 +49,10 @@ var _preview_inputs: Array = []
 var _turret_sprites: Array[Sprite2D] = []
 var _muzzle_points: Array[Vector2] = []
 var _pending_spread: Array[float] = []
+var _reload_duration: Array[float] = []
 var _reload_labels: Array[Label] = []
+var _mouse_fire_seen := false
+var _world_fire_pending := false
 
 
 func _ready() -> void:
@@ -82,6 +86,7 @@ func configure_turrets(box: CollisionShape2D) -> void:
 		_muzzle_points.append(muzzle)
 		_pending_spread.append(_roll_spread())
 		reload_left.append(0.0)
+		_reload_duration.append(0.0)
 	_update_turret_sprites()
 	if show_reload_labels:
 		_build_reload_labels()
@@ -95,14 +100,24 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	_update_reload(delta)
-	if _ship.action_just_pressed(&"fire"):
+	var fire: bool = _ship.action_just_pressed(&"fire") and (not _mouse_fire_seen or _world_fire_pending)
+	_mouse_fire_seen = false
+	_world_fire_pending = false
+	if fire:
 		try_fire()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.is_action_pressed(&"fire"):
+		_mouse_fire_seen = true
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _ship.controls_locked:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventMouseButton and event.is_action_pressed(&"fire"):
+		_world_fire_pending = true
+	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_1: select_ammo(0)
 			KEY_2: select_ammo(1)
@@ -112,17 +127,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 
-## 自动化测试用：设为非 null 时忽略鼠标，直接按这个角度（度）瞄准。
-## 正常游戏里永远是 null，不改变任何行为。
-var aim_override = null
-
-
 func _update_aim(delta: float) -> void:
 	if _turret_sprites.is_empty():
-		return
-	if aim_override != null:
-		turret_angle = move_toward(turret_angle, clampf(float(aim_override), angle_min, angle_max), angle_speed * delta)
-		_update_turret_sprites()
 		return
 	var pivot := _turret_sprites[0].position
 	var aim := _rest_pose.affine_inverse() * _combat.get_local_mouse_position()
@@ -156,9 +162,21 @@ func _roll_spread() -> float:
 
 
 func _update_reload(delta: float) -> void:
+	var ready_triggered := false
 	for i in range(reload_left.size()):
+		var was_loading := reload_left[i] > 0.0
 		reload_left[i] = maxf(0.0, reload_left[i] - delta)
+		if was_loading and reload_left[i] <= 0.0:
+			ready_triggered = true
+	if ready_triggered and _ship != null and _ship.combat.targetable:
+		GameAudio.play(&"player_reload_ready")
 	switch_lock = maxf(0.0, switch_lock - delta)
+
+
+func reload_progress(index: int) -> float:
+	if index < 0 or index >= _reload_duration.size() or _reload_duration[index] <= 0.0:
+		return 1.0
+	return clampf(1.0 - reload_left[index] / _reload_duration[index], 0.0, 1.0)
 
 
 func ready_turrets() -> Array[int]:
@@ -189,7 +207,9 @@ func try_fire() -> void:
 	for index in ready:
 		shot_requested.emit(muzzle_global(index), _shot_velocity(index, speed), _ship.lane_index, ammo_selected as ShipParts.Ammo)
 		_pending_spread[index] = _roll_spread()
-		reload_left[index] = reload_time[index] * _ship.combat.parts.reload_multiplier()
+		_reload_duration[index] = reload_time[index] * _ship.combat.parts.reload_multiplier()
+		reload_left[index] = _reload_duration[index]
+	GameAudio.play(&"player_reload_work")
 	ammo[ammo_selected] -= ready.size()
 	_ship.add_recoil(heading_x)
 	state_changed.emit()
@@ -201,11 +221,13 @@ func select_ammo(index: int) -> void:
 		return
 	ammo_selected = index
 	switch_lock = switch_ammo_delay
+	GameAudio.play(&"player_ammo_select")
 	state_changed.emit()
 
 
 func toggle_fire_mode() -> void:
 	fire_mode = 1 - fire_mode
+	GameAudio.play(&"ui_fire_mode", fire_mode)
 	state_changed.emit()
 
 
