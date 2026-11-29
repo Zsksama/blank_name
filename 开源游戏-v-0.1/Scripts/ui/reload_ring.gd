@@ -12,8 +12,7 @@ const READY := Color("#91dfb1")
 const LOADING := Color("#ffba72")
 
 var weapon: PlayerWeapon
-var _last_reload := PackedFloat32Array([0.0, 0.0])
-var _reload_duration := PackedFloat32Array([1.0, 1.0])
+var _last_reload := PackedFloat64Array([0.0, 0.0])
 var _last_switch_lock := 0.0
 var _flash_index := -1
 var _flash_left := 0.0
@@ -33,9 +32,6 @@ func _process(delta: float) -> void:
 	_flash_left = maxf(0.0, _flash_left - delta / maxf(Engine.time_scale, 0.001))
 	for index in range(mini(2, weapon.reload_left.size())):
 		var remaining := weapon.reload_left[index]
-		if remaining > _last_reload[index]:
-			# The fired duration already includes the condition at the time of the shot.
-			_reload_duration[index] = remaining
 		needs_redraw = needs_redraw or not is_equal_approx(remaining, _last_reload[index])
 		_last_reload[index] = remaining
 	if needs_redraw:
@@ -83,7 +79,7 @@ func _draw() -> void:
 		var start := PI * (0.5 - float(index)) + 0.11
 		var span := PI - 0.22
 		var remaining := weapon.reload_left[index] if index < weapon.reload_left.size() else 0.0
-		var fill := clampf(1.0 - remaining / maxf(_reload_duration[index], 0.001), 0.0, 1.0)
+		var fill := weapon.reload_progress(index)
 		var tint := READY if remaining <= 0.0 else LOADING
 		draw_arc(center, RELOAD_RADIUS, start, start + span, 44, Color("#394c59"), 7.0, true)
 		if fill > 0.0:

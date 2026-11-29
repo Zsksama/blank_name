@@ -195,8 +195,11 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 			_stop(point)
 			_explode(point)
 			return true
+		# 按命中前的状态判定，打坏火器的这一发仍会被挡下。
+		var penetrable := impact.part == ShipParts.Part.SAIL or (impact.part == ShipParts.Part.CANNON
+			and ship.parts.condition(impact.part) == ShipParts.Condition.DESTROYED)
 		ship.receive_hit(impact.part, ammo, damage, point)
-		if impact.part != ShipParts.Part.SAIL:
+		if not penetrable:
 			_stop(point)
 			return true
 		if pierce_left > 0:

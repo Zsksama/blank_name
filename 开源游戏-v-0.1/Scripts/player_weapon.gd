@@ -48,6 +48,7 @@ var _preview_inputs: Array = []
 var _turret_sprites: Array[Sprite2D] = []
 var _muzzle_points: Array[Vector2] = []
 var _pending_spread: Array[float] = []
+var _reload_duration: Array[float] = []
 var _reload_labels: Array[Label] = []
 var _mouse_fire_seen := false
 var _world_fire_pending := false
@@ -84,6 +85,7 @@ func configure_turrets(box: CollisionShape2D) -> void:
 		_muzzle_points.append(muzzle)
 		_pending_spread.append(_roll_spread())
 		reload_left.append(0.0)
+		_reload_duration.append(0.0)
 	_update_turret_sprites()
 	if show_reload_labels:
 		_build_reload_labels()
@@ -164,6 +166,12 @@ func _update_reload(delta: float) -> void:
 	switch_lock = maxf(0.0, switch_lock - delta)
 
 
+func reload_progress(index: int) -> float:
+	if index < 0 or index >= _reload_duration.size() or _reload_duration[index] <= 0.0:
+		return 1.0
+	return clampf(1.0 - reload_left[index] / _reload_duration[index], 0.0, 1.0)
+
+
 func ready_turrets() -> Array[int]:
 	var ready: Array[int] = []
 	for i in range(reload_left.size()):
@@ -192,7 +200,8 @@ func try_fire() -> void:
 	for index in ready:
 		shot_requested.emit(muzzle_global(index), _shot_velocity(index, speed), _ship.lane_index, ammo_selected as ShipParts.Ammo)
 		_pending_spread[index] = _roll_spread()
-		reload_left[index] = reload_time[index] * _ship.combat.parts.reload_multiplier()
+		_reload_duration[index] = reload_time[index] * _ship.combat.parts.reload_multiplier()
+		reload_left[index] = _reload_duration[index]
 	ammo[ammo_selected] -= ready.size()
 	_ship.add_recoil(heading_x)
 	state_changed.emit()

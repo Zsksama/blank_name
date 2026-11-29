@@ -17,8 +17,9 @@ func _run() -> void:
 	_test_enemy_types()
 	_test_retreat_speed()
 	_test_fast_ship_sway()
-	_test_fortress_hit_rate(340.5, 19)
-	_test_fortress_hit_rate(400.0, 18)
+	_test_same_lane_patrol()
+	_test_fortress_hit_rate(260.0)
+	_test_fortress_hit_rate(290.0)
 	_test_opening_wave()
 	await _test_boarding_contact()
 	_test_capacity()
@@ -52,15 +53,17 @@ func _test_level_rosters() -> void:
 	var level_five := EnemySpawner.LEVELS[4]
 	_check(level_five.time_of_day == "night" and level_five.weather == "storm"
 		and level_five.wave_amplitude_scale() > 1.0, "The fifth level exports storm metadata and wave amplitude")
+	_check(EnemySpawner.LEVELS[3].budget == 62 and EnemySpawner.LEVELS[3].must_spawn.get(2) == 1
+		and level_five.must_spawn.get(2) == 2, "The adjusted fourth and fifth levels use their required heavy-ship counts")
 	spawner.free()
 
 
 func _test_enemy_types() -> void:
 	var battle = _battle()
 	var expected := [
-		[40.0, 30.0, 15.0, 10.0, 20.0, 22.0, 3, 200.0, 4.0, Projectile.Visual.ARROW],
-		[30.0, 40.0, 20.0, 10.0, 20.0, 16.0, 5, 200.0, 4.0, Projectile.Visual.ARROW],
-		[50.0, 80.0, 30.0, 10.0, 30.0, 10.0, 8, 300.0, 10.0, Projectile.Visual.MATCHLOCK],
+		[30.0, 30.0, 38.0, 10.0, 20.0, 24.0, 3, 430.0, 4.0, Projectile.Visual.ARROW],
+		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
+		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
 	var colors: Array[Color] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
@@ -115,6 +118,7 @@ func _test_retreat_speed() -> void:
 
 
 func _test_fast_ship_sway() -> void:
+	seed(SEED)
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var fortress := battle.get_node("Fortress") as Fortress
@@ -122,22 +126,52 @@ func _test_fast_ship_sway() -> void:
 	var fast: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], front + 540.0)
 	fast._sway_phase = 0.0
 	var distant := _measure_sway(fast, player, front, 180)
-	_check(distant.fastest_right == 0.0 and distant.strongest_weave == 0.0 and is_equal_approx(fast.position.x, front + 474.0),
+	_check(distant.fastest_right == 0.0 and distant.strongest_weave == 0.0 and is_equal_approx(fast.position.x, front + 468.0),
 		"The fast ship moves straight at cruise speed before reaching the fortress")
-	fast.position.x = front + 380.0
+	fast.position.x = front + 299.0
+	fast._stop_offset = -60.0
 	fast._sway_phase = 0.0
-	var running := _measure_sway(fast, player, front, 450)
-	var advanced := fast.position.x < front + 315.0
-	var firing_line := front + fast.config.attack_range
-	fast.position.x = firing_line
-	var stationary := _measure_sway(fast, player, front, 450)
+	var running := _measure_sway(fast, player, front, 300)
+	var advanced := fast.position.x < front + 275.0
+	fast._stop_offset = 0.0
+	fast.position.x = front + fast.config.stop_distance
+	var stationary := _measure_sway(fast, player, front, 660)
 	_check(advanced and running.fastest_right > 10.0 and running.fastest_left < -15.0,
 		"Near the fortress the fast ship reverses horizontally while making progress")
-	_check(stationary.span > 15.0 and stationary.span < 20.0 and stationary.farthest_x <= firing_line + 0.01
-		and fast.action == EnemyShip.Action.ATTACK_FORTRESS, "The fast ship sways in a narrower band within firing range")
+	_check(stationary.span >= 20.0 and stationary.span <= 75.01 and stationary.farthest_x <= front + 300.01
+		and stationary.peak_speed <= 14.01 and fast.action == EnemyShip.Action.ATTACK_FORTRESS,
+		"The stopped fast ship patrols inside its closer sway range")
 	_check(maxf(running.water_gap, stationary.water_gap) < 0.01,
 		"A weaving fast ship keeps its keel on the lane waterline")
-	_check(maxf(running.peak_speed, stationary.peak_speed) <= 22.01, "Horizontal movement is capped at 22 px/s")
+	_check(maxf(running.peak_speed, stationary.peak_speed) <= 24.01, "Horizontal movement is capped at 24 px/s")
+	battle.free()
+
+
+func _test_same_lane_patrol() -> void:
+	seed(SEED)
+	var battle = _battle()
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var front: float = battle.get_node("Fortress").target_x(0)
+	var normal := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL]
+	var first: EnemyShip = battle.spawn_enemy(0, normal, front + 282.0)
+	var second: EnemyShip = battle.spawn_enemy(0, normal, front + 405.0)
+	var shots := [0, 0]
+	first.fired.connect(func(_origin, _velocity, _lane, _damage): shots[0] += 1)
+	second.fired.connect(func(_origin, _velocity, _lane, _damage): shots[1] += 1)
+	var closest := INF
+	var moving := [false, false]
+	var rightmost := -INF
+	for frame in range(1500):
+		first.step(1.0 / 60.0, player.combat, front, true)
+		second.step(1.0 / 60.0, player.combat, front, true)
+		closest = minf(closest, second.position.x - first.position.x)
+		rightmost = maxf(rightmost, second.position.x)
+		moving[0] = moving[0] or first.horizontal_speed > 0.1
+		moving[1] = moving[1] or second.horizontal_speed > 0.1
+	_check(closest >= 89.99 and closest < 120.0, "Same-lane firing ships can partially overlap with a 90 px floor")
+	_check(moving.all(func(value): return value) and rightmost <= front + normal.attack_range + 0.01,
+		"Both ships move back at their own pace without leaving their firing range")
+	_check(shots[0] >= 5 and shots[1] >= 5, "Both ships keep firing during the patrol")
 	battle.free()
 
 
@@ -165,20 +199,20 @@ func _measure_sway(ship: EnemyShip, player: PlayerShip, fortress_front: float, f
 		"peak_speed": maxf(-fastest_left, fastest_right), "water_gap": water_gap, "strongest_weave": strongest_weave}
 
 
-func _test_fortress_hit_rate(distance: float, fast_hit_limit: int) -> void:
+func _test_fortress_hit_rate(distance: float) -> void:
 	var battle = _battle()
 	battle._rng.seed = SEED
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var projectiles := battle.get_node("Projectiles") as Node2D
 	var fortress := battle.get_node("Fortress") as Fortress
-	var muzzle: Vector2 = battle._turrets[0].muzzle_position()
-	var sample_x := muzzle.x + distance
 	var front := fortress.target_x(0)
+	var sample_x := front + distance
 	var hits := [0, 0]
 	for type in [EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL]:
 		var config := EnemySpawner.TYPES[type]
 		for i in range(24):
 			var ship: EnemyShip = battle.spawn_enemy(0, config, sample_x)
+			ship._stop_offset = -60.0
 			ship._sway_phase = TAU * i / 24.0
 			ship.step(1.0 / 60.0, player.combat, front, true)
 			battle._turret_timers[0] = 0.0
@@ -198,9 +232,9 @@ func _test_fortress_hit_rate(distance: float, fast_hit_limit: int) -> void:
 			ship.free()
 			for smoke in projectiles.get_children():
 				smoke.free()
-	var format := "Fortress hull hits %.1f px from the muzzle, over 24 phases each: fast %d, normal %d"
+	var format := "Fortress hull hits %.1f px from the fort edge over 24 phases each: fast %d, normal %d"
 	print(format % [distance, hits[0], hits[1]])
-	_check(hits[1] == 24 and hits[0] <= fast_hit_limit,
+	_check(hits[1] >= 18 and hits[0] < hits[1],
 		"Fast ships evade more real fortress shots at %.1f px" % distance)
 	battle.free()
 
@@ -240,7 +274,7 @@ func _test_opening_wave() -> void:
 		"The first wave enters after the batch interval and contains one to five ships")
 	_check(cue_count[0] == 1, "A multi-ship batch has just one spawn cue")
 	for enemy: EnemyShip in enemies.get_children():
-		_check(enemy.config.speed == 22.0 and enemy.config.attack_damage == 4.0,
+		_check(enemy.config.speed == 24.0 and enemy.config.attack_damage == 4.0,
 			"The first level only deploys fast ships")
 	battle.free()
 
@@ -290,6 +324,9 @@ func _test_capacity() -> void:
 		"Limited capacity downgrades the formation and keeps the total at 15")
 	_check(admitted.size() == 1 and admitted[0].config.cost == 3 and admitted[0].lane >= 7,
 		"The opening picks an inexpensive ship and avoids lanes with two ships")
+	var full_lanes := spawner._select_batch(PackedInt32Array([2, 2, 2, 2, 2]))
+	_check(full_lanes.is_empty() and full_lanes.is_typed(),
+		"Locally full lanes return an empty typed batch even when the global cap has room")
 	spawner.free()
 
 
@@ -429,13 +466,20 @@ func _test_snake_spacing() -> void:
 func _test_butterfly_alert() -> void:
 	var battle = _battle("", 4, 155830)
 	var alert := battle.get_node("HUD/Alert") as Label
-	for i in range(100):
-		battle._physics_process(0.1)
-	_check(alert.text.is_empty(), "Ordinary batches do not show a formation alert")
-	for i in range(110):
-		battle._physics_process(0.1)
-	_check(alert.text.contains("蝴蝶阵") and alert.modulate.a > 0.0,
-		"The seeded butterfly announces its formation through the battle HUD")
+	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
+	var saw := {"plain": false, "butterfly": false}
+	var previous_text := [alert.text]
+	spawner.batch_announced.connect(func(kind, _arrivals):
+		if kind == EnemySpawnLevel.Formation.NONE:
+			saw.plain = alert.text == previous_text[0]
+		elif kind == EnemySpawnLevel.Formation.BUTTERFLY:
+			saw.butterfly = alert.text.contains("蝴蝶阵") and alert.modulate.a > 0.0
+	)
+	for i in range(240):
+		previous_text[0] = alert.text
+		battle._update_spawn(0.1)
+	_check(saw.plain, "Ordinary batches do not show a formation alert")
+	_check(saw.butterfly, "The seeded butterfly announces its formation through the battle HUD")
 	battle.free()
 
 

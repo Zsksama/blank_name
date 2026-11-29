@@ -138,11 +138,17 @@ func _ship_spacing(width: float, min_gap: float, other: ShipCombat) -> float:
 	return maxf((width + other.size.x) * 0.5, maxf(min_gap, other.min_gap))
 
 
-func friendly_follow_limit(ship: ShipCombat) -> float:
-	var left_limit := -INF
+func friendly_neighbors(ship: ShipCombat) -> Array[ShipCombat]:
+	var ahead: ShipCombat
+	var behind: ShipCombat
+	var x := ship.global_position.x
 	for other in _ships:
-		if other.team != ship.team or other.global_position.x >= ship.global_position.x \
-			or not other.occupies_lane(ship.lane_index):
+		if other == ship or other.team != ship.team or not other.occupies_lane(ship.lane_index):
 			continue
-		left_limit = maxf(left_limit, other.global_position.x + _ship_spacing(ship.size.x, ship.min_gap, other))
-	return left_limit
+		var other_x := other.global_position.x
+		if other_x < x or (other_x == x and other.get_instance_id() < ship.get_instance_id()):
+			if ahead == null or other_x > ahead.global_position.x:
+				ahead = other
+		elif behind == null or other_x < behind.global_position.x:
+			behind = other
+	return [ahead, behind]

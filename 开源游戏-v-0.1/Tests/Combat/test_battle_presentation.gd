@@ -230,6 +230,17 @@ func _test_spray_pool(sea: Node, lane: int, water_y: float) -> void:
 
 func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(not tower.visible, "An empty sea has no watchtower marker")
+	var fortress := battle.get_node("Fortress") as Fortress
+	var bastion_front := fortress.target_x(0)
+	var gate_front := fortress.target_x(2)
+	var bastion_ship: EnemyShip = battle.spawn_enemy(0, HEAVY, bastion_front + 340.0)
+	var gate_ship: EnemyShip = battle.spawn_enemy(2, HEAVY, gate_front + 360.0)
+	tower.refresh_target()
+	_check(bastion_ship.position.x > gate_ship.position.x and tower.target == bastion_ship,
+		"The watchtower compares distance from the fort face on each lane")
+	bastion_ship.free()
+	gate_ship.free()
+	tower.refresh_target()
 	var heavy: EnemyShip = battle.spawn_enemy(0, HEAVY, 725.0)
 	var fast: EnemyShip = battle.spawn_enemy(1, FAST, 690.0)
 	heavy.horizontal_speed = -10.0
@@ -253,10 +264,12 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(is_equal_approx(before - fast.combat.parts.hp(hull), 1.5 * combat_config.shell_damage[0]),
 		"The player's projectile gets 50 percent more hull damage while the sail is marked")
 	fast.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 100.0)
-	await process_frame
-	await process_frame
-	_check(tower.target == fast and tower.marker_color == Color.BLACK,
-		"The destroyed sail turns the marker black without breaking the lock")
+	_check(tower.target == heavy and tower.target_part == ShipParts.Part.CANNON
+		and fast.combat.hit_damage_multiplier == 1.0 and heavy.combat.hit_damage_multiplier == 1.5,
+		"Destroying the marked sail immediately transfers the full-ship damage bonus")
+	_check(tower.marker_color == Color.BLACK, "A broken marked part flashes the marker black")
+	tower._process(0.3)
+	_check(tower.marker_color != Color.BLACK, "The marker returns to its normal colors after the transition")
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	player.position.x = 960.0
 	var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
@@ -265,10 +278,10 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	_check(boarding.try_engage(boarder, 0.0, false), "The ordinary boarding entry connects to the watchtower")
 	var mark: Transform2D = tower.global_transform
 	var wave_clock: float = battle.get_node("Lanes").sea._clock
-	fast.global_position.x += 40.0
+	heavy.global_position.x += 40.0
 	fast.combat.receive_hit(hull, ShipParts.Ammo.SOLID, 100.0)
 	await create_timer(0.12, true, false, true).timeout
-	_check(tower.target == fast and tower.global_transform == mark, "A boarding lock holds its last visual pose")
+	_check(tower.target == heavy and tower.global_transform == mark, "A boarding lock holds its last visual pose")
 	var wave_elapsed: float = battle.get_node("Lanes").sea._clock - wave_clock
 	_check(wave_elapsed > 0.0 and wave_elapsed < 0.025 and boarding.get_node("Interface/Overlay").visible,
 		"The wave slows with the world while the boarding interface is active")
@@ -303,6 +316,19 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	await physics_frame
 	await process_frame
 	_check(tower.target == boarder and tower.visible, "The tower retargets after retreat even at a ruined fortress")
+	var broken_backup: EnemyShip = battle.spawn_enemy(1, HEAVY, 950.0)
+	var cannon := ShipParts.Part.CANNON
+	broken_backup.combat.parts.set_hp(cannon, 0.0)
+	tower.set_frozen(true)
+	boarder.combat.parts.set_hp(cannon, 0.0)
+	_check(tower.target == boarder, "A marked part destroyed during boarding keeps the lock frozen")
+	tower.set_frozen(false)
+	_check(tower.target == broken_backup, "When all parts are broken the fallback excludes the ship that lost its part")
+	tower.refresh_target()
+	_check(tower.target == broken_backup, "Repeated updates do not cycle among broken fallback targets")
+	broken_backup.free()
+	tower.refresh_target()
+	_check(tower.target == boarder, "The last remaining ship can be marked with a broken part")
 	boarder.free()
 	await physics_frame
 	await process_frame

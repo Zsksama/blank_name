@@ -34,9 +34,9 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 @export_group("碉堡")
 @export var turret_lanes: Array[int] = [0, 1, 3, 4]
 @export var water_gate_lane: int = 2
-@export var max_fortress_hp: int = 400
+@export var max_fortress_hp: int = 200
 @export var turret_fire_interval: float = 3.0
-@export var turret_fire_range: float = 400.0
+@export var turret_fire_range: float = 450.0
 @export var turret_shell_speed: float = 180.0
 @export var turret_damage: float = 6.0
 @export_range(0.0, 12.0, 0.1) var turret_weave_spread_deg := 6.0
@@ -130,7 +130,7 @@ func _ready() -> void:
 	_resize_day_sky()
 	_prepare_spawning()
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, _battle_start.ship_level)
-	_turret_root.watchtower.track(_enemies)
+	_turret_root.watchtower.track(_enemies, _turret_root.target_x)
 	_boarding.active_changed.connect(_on_boarding_active_changed)
 	_boarding.finished.connect(_on_boarding_finished)
 	_boarding.morale_changed.connect(_on_boarding_morale_changed)
@@ -255,10 +255,8 @@ func _update_spawn(delta: float) -> void:
 	var suspended := _boarding.active or _boarding_spawn_suspended or get_tree().paused
 	for arrival in _spawner.advance(delta, counts, suspended):
 		var x := maxf(spawn_x, get_viewport_rect().end.x + 50.0) + arrival.offset_x
-		if arrival.keep_entry_spacing:
-			for ship in _live_enemies():
-				if ship.lane_index == arrival.lane:
-					x = maxf(x, ship.global_position.x + arrival.config.min_gap)
+		var gap := arrival.config.min_gap if arrival.keep_entry_spacing else EnemyShip.MIN_FRIENDLY_GAP
+		x = _enemy_entry_x(arrival.lane, x, gap)
 		arrival.ship = spawn_enemy(arrival.lane, arrival.config, x, arrival.leads_snake)
 		if arrival.ship != null and arrival.predecessor != null and is_instance_valid(arrival.predecessor.ship):
 			arrival.ship.formation_predecessor = arrival.predecessor.ship
@@ -271,6 +269,13 @@ func _live_enemies() -> Array[EnemyShip]:
 		if ship != null and ship.combat.targetable and not ship.is_queued_for_deletion():
 			live.append(ship)
 	return live
+
+
+func _enemy_entry_x(lane: int, x: float, gap: float) -> float:
+	for ship in _live_enemies():
+		if ship.lane_index == lane:
+			x = maxf(x, ship.global_position.x + gap)
+	return x
 
 
 func spawn_enemy(
@@ -289,7 +294,7 @@ func spawn_enemy(
 	ship.speed_cap = _player.move_speed
 	ship.formation_leader = leads_snake
 	ship.lane_index = index
-	var x := spawn_x if is_nan(entry_x) else entry_x
+	var x := _enemy_entry_x(index, spawn_x, ship.config.min_gap) if is_nan(entry_x) else entry_x
 	ship.position = _enemies.to_local(Vector2(x, _lanes.lane_bottom_y(index)))
 	ship.sunk.connect(_on_enemy_sunk)
 	ship.retreated.connect(_on_enemy_retreated)
@@ -657,6 +662,7 @@ func _apply_battle_start() -> void:
 		_weapon.ammo[index] = _battle_start.ammo[AMMO_KEYS[index]]
 	var parts := _player.combat.parts
 	var base_caps := ManagementRules.ship_caps(1)
+	_player.ship_level = _battle_start.ship_level
 	var caps := ManagementRules.ship_caps(_battle_start.ship_level)
 	for part: ShipParts.Part in PART_KEYS:
 		var key: String = PART_KEYS[part]

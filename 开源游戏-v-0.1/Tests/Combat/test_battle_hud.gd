@@ -74,6 +74,10 @@ func _run() -> void:
 	_test_morale(battle)
 	battle.free()
 
+	battle = _battle()
+	_test_reload_progress(battle)
+	battle.free()
+
 	battle = _battle(true)
 	_check(battle.has_node("Rain") and battle.get_node("Rain").visible, "The storm level starts with rain")
 	if battle.has_node("Rain"):
@@ -141,6 +145,28 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	_check(not paused and not hud.get_node("Grayscale/Screen").visible, "The same control resumes the battle")
 
 
+func _test_reload_progress(battle: Node2D) -> void:
+	var weapon := battle.get_node("PlayerShip/Combat/Weapon") as PlayerWeapon
+	var dial = battle.get_node("HUD/ReloadRing")
+	weapon.toggle_fire_mode()
+	weapon.try_fire()
+	weapon.select_ammo(1)
+	var duration: Array[float] = weapon.reload_left.duplicate()
+	_check(duration.size() == 2 and duration[0] > 0.0 and duration[1] > 0.0 and weapon.switch_lock > 0.0,
+		"A salvo starts both reload arcs and allows an ammo switch during reload")
+
+	var stable := true
+	# Start with a physics tick before the first draw, then read each tick several times.
+	for tick in range(24):
+		weapon._update_reload(1.0 / 60.0)
+		for frame in range(3):
+			dial._process(1.0 / 180.0)
+			for index in range(2):
+				var expected: float = 1.0 - weapon.reload_left[index] / duration[index]
+				stable = stable and is_equal_approx(weapon.reload_progress(index), expected)
+	_check(stable, "Both reload arcs use the full firing duration despite delayed or repeated HUD frames")
+
+
 func _test_morale(battle: Node2D) -> void:
 	var player: PlayerShip = battle.get_node("PlayerShip")
 	var bar: ProgressBar = battle.get_node("HUD/Morale/Bar")
@@ -148,8 +174,8 @@ func _test_morale(battle: Node2D) -> void:
 	var count: Label = battle.get_node("HUD/EnemyCount")
 	battle.enemies_defeated = 8
 	battle._refresh_status()
-	battle._on_boarding_morale_changed(-25.0)
-	_check(is_equal_approx(bar.value, battle.enemy_morale) and percent.text == "22%",
+	battle._on_boarding_morale_changed(-10.0)
+	_check(is_equal_approx(bar.value, battle.enemy_morale) and percent.text == "37%",
 		"The morale HUD immediately reflects the boarding penalty")
 	var sunk: EnemyShip = battle.spawn_enemy(0, null, 810.0)
 	var survivor: EnemyShip = battle.spawn_enemy(1, null, 900.0)

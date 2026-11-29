@@ -276,7 +276,7 @@ func _finish(result: Result) -> void:
 	_end_fight(stun_time)
 	match result:
 		Result.WIN:
-			morale_changed.emit(-25.0)
+			morale_changed.emit(-10.0)
 		Result.FLEE:
 			_player.move_and_collide(Vector2.LEFT * flee_distance)
 			for part: ShipParts.Part in [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM, ShipParts.Part.HULL]:
@@ -371,7 +371,8 @@ func _add_hull_bar(id: String, x: float, color: Color) -> ProgressBar:
 	fill.bg_color = color
 	bar.add_theme_stylebox_override(&"background", empty)
 	bar.add_theme_stylebox_override(&"fill", fill)
-	_place(bar, _overlay, Vector2(0.5, 0.0), Rect2(x, 54, 240, 12))
+	# 血条避开上方弹药和部位圈，左右保留灯火的空间。
+	_place(bar, _overlay, Vector2(0.5, 0.0), Rect2(x, 132, 240, 12))
 	_caption(bar, Vector2(0.0, 0.0), Rect2(0, -30, 240, 28), 20).name = "Readout"
 	return bar
 

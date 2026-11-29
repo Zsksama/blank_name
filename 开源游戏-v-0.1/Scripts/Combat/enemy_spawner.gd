@@ -155,9 +155,10 @@ func is_exhausted() -> bool:
 
 func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 	_formation = EnemySpawnLevel.Formation.NONE
+	var empty: Array[Arrival] = []
 	var room := _room(occupied)
 	if room <= 0:
-		return []
+		return empty
 	var slots: Array[int] = []
 	var open_lanes: Array[int] = []
 	var empty_lanes: Array[int] = []
@@ -169,7 +170,7 @@ func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 		if occupied[lane] == 0:
 			empty_lanes.append(lane)
 	if slots.is_empty():
-		return []
+		return empty
 
 	var snake_limit := mini(MAX_PER_BATCH, mini(room, _pool_size()))
 	var can_queue_snake := snake_limit >= MIN_SNAKE_SIZE and not empty_lanes.is_empty()
@@ -178,7 +179,9 @@ func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 		# 为预留的头尾留足中间船，随机抽取结束后仍可成阵。
 		available -= MIN_SNAKE_SIZE - _snake_escorts.size()
 		if available == 0:
-			return _snake(empty_lanes, snake_limit) if can_queue_snake else []
+			if can_queue_snake:
+				return _snake(empty_lanes, snake_limit)
+			return empty
 
 	if not _level.formation_pool.is_empty() and _rng.randf() < _level.formation_chance:
 		var pattern := _level.formation_pool[_rng.randi_range(0, _level.formation_pool.size() - 1)]
