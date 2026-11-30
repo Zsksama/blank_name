@@ -25,7 +25,6 @@ const RAM_WEAR := 0.2
 @export var lane_overlap_damage := 5.0
 @export var player_tonnage := 1.0
 @export var player_power := 100.0
-@export var player_power_per_level := 10.0
 @export_range(0.0, 1.0, 0.01) var damage_scale := 0.3
 @export_range(0.1, 5.0, 0.1) var flee_hold := 1.0
 @export var flee_distance := 200.0
@@ -45,7 +44,7 @@ var _exchange_rounds := 0
 var _saved_time_scale := 1.0
 var _get_lamp: Callable
 var _get_morale: Callable
-var _ship_level := 1
+var _player_power_bonus := 0.0
 var _exchange_timer: Timer
 var _decay_timer: Timer
 var _flee_timer: Timer
@@ -94,10 +93,10 @@ func _ready() -> void:
 	set_process_input(false)
 
 
-func configure(read_lamp: Callable, read_morale: Callable, ship_level: int) -> void:
+func configure(read_lamp: Callable, read_morale: Callable, player_power_bonus: float) -> void:
 	_get_lamp = read_lamp
 	_get_morale = read_morale
-	_ship_level = ship_level
+	_player_power_bonus = player_power_bonus
 
 
 func can_engage(enemy: EnemyShip) -> bool:
@@ -110,7 +109,7 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 		return false
 	var player_combat := _player.combat
 	var enemy_combat := enemy.combat
-	var upgraded_power := player_power + player_power_per_level * (_ship_level - 1)
+	var upgraded_power := player_power + _player_power_bonus
 	# 预留给战后结算和修复。目前供联调复现。
 	entry_snapshot = {
 		"player": _snapshot(player_combat.parts, upgraded_power),

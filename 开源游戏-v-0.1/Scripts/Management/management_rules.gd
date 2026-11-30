@@ -1,18 +1,23 @@
 extends RefCounted
 
-enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE }
+enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED }
+
+const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
+const CAMPAIGN_BATTLES := 5
 
 const STAGE_IDS := ["story", "regular", "repair", "forge", "upgrade"]
 const STAGE_TITLES := ["剧情展示", "经营", "修理", "铸造", "升级"]
 const AMMO_NAMES := {"round": "实心弹", "chain": "破帆弹", "grape": "爆炸弹"}
-const PART_NAMES := {"hull": "舰体", "rigging": "帆索", "guns": "火炮"}
+const PART_NAMES := {"hull": "舰体", "rigging": "帆索", "guns": "火炮", "rudder": "舵", "ram": "撞角"}
+const PART_SHORT_NAMES := {"hull": "舰", "rigging": "帆", "guns": "炮", "rudder": "舵", "ram": "撞"}
 
 # 策划占位数值，供后续统一调参。
 const INITIAL_AMMO := {"round": 20, "chain": 30, "grape": 10}
 const INITIAL_STOCK := {"materials": 4, "research": 1, "ammo": INITIAL_AMMO}
 const REPAIR_COST := 1
-const REPAIR_FRACTION := 0.05
+const REPAIR_PERCENT := 5
 const FORGE_COST := 1
+const FORGE_BATCH_LIMIT := 1
 const FORGE_BASE_AMMO := {"round": 8, "chain": 12, "grape": 4}
 const FORGE_ONE_WAY_SECONDS := 0.6
 const FORGE_GREEN_WIDTH := 0.12
@@ -67,34 +72,23 @@ const OPTIONS := {
 			"bonus": {"materials": 2},
 		},
 	],
-	"upgrade": [
-		{
-			"id": "upgrade_ship", "title": "升级战船", "description": "加固肋骨与帆桁，提高各部位耐久上限。",
-			"asset": "ship", "costs": {"research": 4},
-		},
-		{
-			"id": "upgrade_fort", "title": "升级碉堡", "description": "增设炮位，重砌外墙，提高碉堡耐久上限。",
-			"asset": "fort", "costs": {"research": 5},
-		},
-		{"id": "skip", "title": "暂缓升级", "description": "留存研究点，继续使用现有图样。"},
-	],
 }
 
 const LIGHT_TIERS := [
-	{"id": "faint", "title": "渺茫", "minimum": 0, "recommendation": "mobilize"},
-	{"id": "warm", "title": "温和", "minimum": 35, "recommendation": "rest"},
-	{"id": "bright", "title": "明亮", "minimum": 70, "recommendation": "trade"},
+	{"id": "faint", "title": "渺茫", "minimum": 0, "recommendation": "mobilize",
+		"income": {"materials": 4, "research": 2, "ammo": {"round": 1, "chain": 1}}},
+	{"id": "warm", "title": "温和", "minimum": 35, "recommendation": "rest",
+		"income": {"materials": 7, "research": 3, "ammo": {"round": 2, "chain": 1, "grape": 1}}},
+	{"id": "bright", "title": "明亮", "minimum": 70, "recommendation": "trade",
+		"income": {"materials": 10, "research": 4, "ammo": {"round": 3, "chain": 2, "grape": 1}}},
 ]
 const DIFFICULTIES := {
-	"easy": {"light": 75, "defeats_left": 3, "fort_auto_repair": 16},
-	"normal": {"light": 60, "defeats_left": 2, "fort_auto_repair": 12},
-	"hard": {"light": 45, "defeats_left": 1, "fort_auto_repair": 8},
+	"easy": {"light": 75, "defeats_left": 3, "fort_auto_repair": 32},
+	"normal": {"light": 60, "defeats_left": 2, "fort_auto_repair": 24},
+	"hard": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
 }
-const SHIP_BASE_HP := {"hull": 100, "rigging": 80, "guns": 60}
-const SHIP_HP_PER_LEVEL := 10
-const FORT_BASE_HP := 100
-const FORT_HP_PER_LEVEL := 20
-const MAX_LEVEL := 3
+const SHIP_BASE_HP := {"hull": 100, "rigging": 60, "guns": 60, "rudder": 40, "ram": 40}
+const FORT_BASE_HP := 200
 const FORT_AUTO_REPAIR_BY_BATTLE: Dictionary[int, int] = {}
 const BALANCES := ["materials", "research"]
 const CHANGING_SCALARS := [
@@ -114,14 +108,15 @@ static func season_for(battle_id: int) -> Dictionary:
 
 
 static func ship_caps(level: int) -> Dictionary:
-	var caps := {}
+	var caps := SHIP_BASE_HP.duplicate()
+	var added: int = Upgrades.rank_effects("B1", level - 1).get("ship_hp", 0)
 	for part in SHIP_BASE_HP:
-		caps[part] = SHIP_BASE_HP[part] + (level - 1) * SHIP_HP_PER_LEVEL
+		caps[part] += added
 	return caps
 
 
 static func fort_cap(level: int) -> int:
-	return FORT_BASE_HP + (level - 1) * FORT_HP_PER_LEVEL
+	return FORT_BASE_HP + Upgrades.rank_effects("A1", level - 1).get("fort_hp", 0)
 
 
 static func auto_fort_repair(state: Dictionary, battle_id: int) -> int:
@@ -137,13 +132,12 @@ static func option(event: String, choice: String) -> Dictionary:
 	return {}
 
 
-static func option_available(event: String, choice: String, state: Dictionary) -> bool:
-	var selected := option(event, choice)
-	if selected.is_empty():
-		return false
-	if event == "upgrade" and choice != "skip":
-		return state[selected.asset + "_level"] < MAX_LEVEL and state.research >= selected.costs.research
-	return true
+static func port_income(state: Dictionary) -> Dictionary:
+	var income: Dictionary = light_tier(state.light).income.duplicate()
+	var market := Upgrades.rank_effects("C1", state.upgrade_ranks.get("C1", 0))
+	income.materials += market.get("entry_materials", 0)
+	income.light = market.get("entry_light", 0)
+	return income
 
 
 static func apply_regular(state: Dictionary, selected: Dictionary) -> Dictionary:
@@ -157,23 +151,38 @@ static func apply_regular(state: Dictionary, selected: Dictionary) -> Dictionary
 
 
 static func repair_delta(state: Dictionary, target: String) -> Dictionary:
+	var rate := repair_percent(state) / 100.0
 	match target:
 		"ship":
 			var caps := ship_caps(state.ship_level)
 			var gains := {}
 			for part in caps:
-				var healed := _repair_amount(state.ship_hp[part], caps[part])
+				var healed := _repair_amount(state.ship_hp[part], caps[part], rate)
 				if healed > 0:
 					gains[part] = healed
 			return {} if gains.is_empty() else {"ship_hp": gains}
 		"fort":
-			var healed := _repair_amount(state.fort_hp, fort_cap(state.fort_level))
+			var healed := _repair_amount(state.fort_hp, fort_cap(state.fort_level), rate)
 			return {"fort_hp": healed} if healed > 0 else {}
 	return {}
 
 
-static func _repair_amount(current: int, cap: int) -> int:
-	return mini(cap - current, roundi(cap * REPAIR_FRACTION))
+static func repair_percent(state: Dictionary) -> int:
+	return REPAIR_PERCENT + Upgrades.rank_effects("C4", state.upgrade_ranks.get("C4", 0)).get("repair_pct", 0)
+
+
+static func _repair_amount(current: int, cap: int, rate: float) -> int:
+	return mini(cap - current, roundi(cap * rate))
+
+
+static func forge_limit(state: Dictionary) -> int:
+	return FORGE_BATCH_LIMIT + Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_batches", 0)
+
+
+static func forge_yield(state: Dictionary, kind: String, bonus_percent: int = 0) -> int:
+	var output: int = Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_yield_pct", 0)
+	@warning_ignore("integer_division")
+	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) / 10000
 
 
 static func forge_bonus_percent(position: float) -> int:
@@ -186,17 +195,19 @@ static func forge_bonus_percent(position: float) -> int:
 	return 0
 
 
-static func apply_upgrade(state: Dictionary, selected: Dictionary) -> void:
-	if selected.id == "skip":
-		return
-	state.research -= selected.costs.research
-	if selected.asset == "fort":
-		state.fort_level += 1
-		state.fort_hp += FORT_HP_PER_LEVEL
-	else:
-		state.ship_level += 1
+static func apply_upgrade(state: Dictionary, branch: String, rank: int, upgrade: Dictionary) -> void:
+	state[Upgrades.currency(branch)] -= upgrade.cost
+	state.research += upgrade.get("research", 0)
+	state.upgrade_ranks[branch] = rank
+	var effects: Dictionary = upgrade.get("effects", {})
+	state.defeats_left += effects.get("defeats_left", 0)
+	if branch == "A1":
+		state.fort_level = rank + 1
+		state.fort_hp += effects.fort_hp
+	elif branch == "B1":
+		state.ship_level = rank + 1
 		for part in state.ship_hp:
-			state.ship_hp[part] += SHIP_HP_PER_LEVEL
+			state.ship_hp[part] += effects.ship_hp
 
 
 static func add_resources(state: Dictionary, gains: Dictionary) -> void:

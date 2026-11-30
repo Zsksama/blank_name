@@ -14,9 +14,11 @@ const ENEMY_SCENE := preload("res://Scenes/enemy_ship.tscn")
 const TURRET_SCENE := preload("res://Scenes/turret.tscn")
 const ManagementSession := preload("res://Scripts/Management/management_session.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
+const ManagementUpgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const AMMO_KEYS := ["round", "chain", "grape"]
 const PART_KEYS := {
 	ShipParts.Part.HULL: "hull", ShipParts.Part.SAIL: "rigging", ShipParts.Part.CANNON: "guns",
+	ShipParts.Part.RUDDER: "rudder", ShipParts.Part.RAM: "ram",
 }
 const FORT_LIGHT_LOSS := [8, 12, 25]
 const MAX_TURRETS := 6
@@ -142,8 +144,6 @@ func _ready() -> void:
 	_hud.bind(_player, _weapon)
 	_prepare_spawning()
 	GameAudio.play_music(&"bgm_battle")
-	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, _battle_start.ship_level)
-	_turret_root.watchtower.track(_enemies, _turret_root.target_x)
 	_boarding.active_changed.connect(_on_boarding_active_changed)
 	_boarding.finished.connect(_on_boarding_finished)
 	_boarding.morale_changed.connect(_on_boarding_morale_changed)
@@ -669,18 +669,23 @@ func _finish(won: bool) -> void:
 		_freeze_combat()
 	if not won:
 		defeats_left = maxi(0, defeats_left - 1)
-	var reached_ending := not won and defeats_left == 0
-	_banner.text = "守住了！" if won else ("堡已破 · 乡兵尽没" if reached_ending else "堡已破 · 乡兵击退了倭寇")
-	_banner.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45) if won else Color(0.72, 0.3, 0.28))
-	_refresh_status()
 	if not management_session.enter_rest(_build_result(won)):
 		push_error("经营会话拒绝战果，无法继续结算")
 		return
-	GameAudio.duck_music(-11.0, 2.6)
+	var reached_ending := management_session.is_finished()
 	if won:
-		GameAudio.play(&"ui_battle_win")
-	elif reached_ending:
+		_banner.text = "战役结束 · 守住了！" if reached_ending else "守住了！"
+	elif defeats_left == 0:
+		_banner.text = "堡已破 · 乡兵尽没"
+	else:
+		_banner.text = "战役结束 · 堡已破" if reached_ending else "堡已破 · 乡兵击退了倭寇"
+	_banner.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45) if won else Color(0.72, 0.3, 0.28))
+	_refresh_status()
+	GameAudio.duck_music(-11.0, 2.6)
+	if reached_ending:
 		GameAudio.play(&"ui_ending")
+	elif won:
+		GameAudio.play(&"ui_battle_win")
 	else:
 		GameAudio.play(&"ui_battle_loss")
 	on_battle_finished.emit(won, not won)
@@ -725,23 +730,31 @@ func _apply_battle_start() -> void:
 	var fort_hp_scale := float(max_fortress_hp) / ManagementRules.fort_cap(1)
 	fortress_hp_cap = fort_hp_scale * ManagementRules.fort_cap(fort_level)
 	fortress_hp = fort_hp_scale * _battle_start.fort_hp
-	if fort_level >= 2 and not turret_lanes.has(water_gate_lane):
-		turret_lanes.append(water_gate_lane)
-	if fort_level >= 3:
-		for lane in turret_lanes:
-			if lane != water_gate_lane and turret_lanes.count(lane) == 1:
+	var upgrades := ManagementUpgrades.battle_effects(_battle_start.get("upgrade_ranks", {}))
+	if upgrades.get("outer_cannons", 0) > 0:
+		for lane in [0, _lanes.lane_count - 1]:
+			if lane != water_gate_lane and turret_lanes.count(lane) < 2:
 				turret_lanes.append(lane)
-				break
+	turret_damage *= 1.0 + upgrades.get("fort_damage_pct", 0) / 100.0
+	turret_fire_range *= 1.0 + upgrades.get("fort_range_pct", 0) / 100.0
+	turret_fire_interval *= (1.0 - upgrades.get("fort_cooldown_pct", 0) / 100.0) \
+		* (1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0)
+	_player.move_speed += upgrades.get("ship_speed", 0)
+	_player.lane_switch_time -= upgrades.get("lane_switch_ms", 0) / 1000.0
+	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, upgrades.get("boarding_power", 0))
+	var tower := _turret_root.watchtower
+	tower.damage_multiplier += upgrades.get("watchtower_damage_pct", 0) / 100.0
+	tower.track(_enemies, _turret_root.target_x, 1 + upgrades.get("watchtower_targets", 0))
 	for index in range(AMMO_KEYS.size()):
 		_weapon.ammo[index] = _battle_start.ammo[AMMO_KEYS[index]]
 	var parts := _player.combat.parts
-	var base_caps := ManagementRules.ship_caps(1)
-	_player.ship_level = _battle_start.ship_level
 	var caps := ManagementRules.ship_caps(_battle_start.ship_level)
+	var durability_bonus: float = upgrades.get("ship_hp", 0)
 	for part: ShipParts.Part in PART_KEYS:
 		var key: String = PART_KEYS[part]
-		var hp_scale := parts.max_hp(part) / float(base_caps[key])
-		parts.set_hp(part, hp_scale * _battle_start.ship_hp[key], hp_scale * caps[key])
+		var maximum := parts.max_hp(part) + durability_bonus
+		var remaining := float(_battle_start.ship_hp[key]) / float(caps[key])
+		parts.set_hp(part, maximum * remaining, maximum)
 
 
 func _ammo_snapshot() -> Dictionary:

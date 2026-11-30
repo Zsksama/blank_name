@@ -13,7 +13,7 @@ const LEFT_PARTS := [
 ]
 const PART_GLYPHS := ["撞", "炮", "舰", "帆", "舵"]
 const PART_COLORS := [Color("#7be1a7"), Color("#ffd070"), Color("#ff7675")]
-const LEVEL_MARKS := ["Ⅰ", "Ⅱ", "Ⅲ"]
+const LEVEL_MARKS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
 const PANEL := Color("#172631ed")
 const EDGE := Color("#6c8d9b")
 const INK := Color("#f1f5e8")

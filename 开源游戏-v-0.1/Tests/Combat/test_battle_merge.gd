@@ -370,7 +370,12 @@ func _test_fortress_fire_and_ending() -> void:
 
 func _test_next_battle_upgrades() -> void:
 	var session := ManagementSession.new("easy")
-	for upgrade in ["upgrade_fort", "upgrade_ship"]:
+	var orders := [
+		[["A1", 1], ["A2", 1]], [["A2", 2], ["A3", 1]],
+		[["A3", 2], ["B1", 1]], [["C2", 1], ["C2", 2], ["C2", 3], ["C2", 4], ["C2", 5],
+			["A3", 3], ["B2", 1], ["B2", 2], ["B3", 1]],
+	]
+	for order in orders:
 		var start := session.retry_battle()
 		_expect(session.enter_rest({
 			"battle_id": start.battle_id, "won": true, "light": start.light,
@@ -380,33 +385,81 @@ func _test_next_battle_upgrades() -> void:
 		session.select("regular", "rest")
 		for stage in 3:
 			session.advance_stage()
-		_expect(session.select("upgrade", upgrade) and session.advance_stage(),
-			"The selected upgrade settles in the current rest")
+		for item in order:
+			_expect(session.has_method("purchase_upgrade") and session.call("purchase_upgrade", item[0], item[1]),
+				"Rank %s/%d can be purchased in the current rest" % item)
+		session.advance_stage()
 		if session.start_battle().is_empty():
 			_expect(false, "The next battle accepts an affordable upgrade order")
 			return
+		if start.battle_id == 1:
+			var first_upgrade = _spawn_upgraded_battle(session)
+			_expect(first_upgrade._turrets.map(func(cannon): return cannon.lane_index) == [0, 1, 3, 4, 0, 4],
+				"First cannon rank adds a real mount in each outer lane")
+			_expect(is_equal_approx(first_upgrade.turret_fire_interval, 3.0), "First cannon rank keeps the original cooldown")
+			first_upgrade.free()
+		elif start.battle_id == 2:
+			var second_upgrade = _spawn_upgraded_battle(session)
+			_expect(second_upgrade._turrets.size() == 6 and is_equal_approx(second_upgrade.turret_fire_interval, 2.1),
+				"The second cannon rank keeps six mounts and cuts their cooldown by thirty percent")
+			second_upgrade.free()
 
+	var battle = _spawn_upgraded_battle(session)
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var slots: Array = battle._turrets.map(func(cannon): return cannon.lane_index)
+	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4],
+		"Two cannon ranks keep six mounts independent of fortress durability")
+	_expect(is_equal_approx(battle.turret_fire_interval, 1.89) and is_equal_approx(battle.turret_damage, 7.8)
+		and is_equal_approx(battle.turret_fire_range, 540.0),
+		"Cannon damage, range and the two cooldown upgrades compose at battle start")
+	if slots.size() == 6:
+		var muzzles: Array = battle._turrets.map(func(cannon): return cannon.muzzle_position())
+		_expect(muzzles[0] != muzzles[4] and muzzles[3] != muzzles[5],
+			"The outer-lane cannons fire from distinct mounts")
+		var lanes := battle.get_node("Lanes") as Lanes
+		for lane in [0, 1, 3, 4]:
+			battle.spawn_enemy(lane, null, lanes.sea_left + 500.0)
+		battle._turret_timers.fill(0.0)
+		battle._update_turrets(0.0)
+		_expect(battle.get_node("Projectiles").get_child_count() == 6
+			and battle._turret_timers.all(func(timer): return is_equal_approx(timer, 1.89)),
+			"All six guns use their expanded range and reload after a real volley")
+		player.position.x = 800.0
+		var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
+		var boarding := battle.get_node("Boarding") as BoardingFight
+		_expect(boarding.try_engage(boarder, 0.0, false) and boarding.entry_snapshot.player.power == 110.0,
+			"Militia training upgrades the power used to start boarding")
+		boarding.cancel()
+	_expect(player.combat.parts.max_hp(ShipParts.Part.HULL) == 110.0
+		and player.combat.parts.max_hp(ShipParts.Part.SAIL) == 70.0
+		and player.combat.parts.max_hp(ShipParts.Part.CANNON) == 70.0
+		and player.combat.parts.max_hp(ShipParts.Part.RUDDER) == 50.0
+		and player.combat.parts.max_hp(ShipParts.Part.RAM) == 50.0,
+		"A ship upgrade adds exactly ten durability to all five parts in actual combat")
+	_expect(is_equal_approx(player.move_speed, 29.0) and player.try_change_lane(player.lane_index - 1)
+		and is_equal_approx(player._switch_duration, 0.6), "Two mobility ranks independently increase speed and shorten lane change")
+	battle._on_fortress_hit(20.0)
+	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 8.0)
+	player.combat.parts.set_hp(ShipParts.Part.RUDDER, 32.0)
+	player.combat.parts.set_hp(ShipParts.Part.RAM, 37.0)
+	var result: Dictionary = battle._build_result(true)
+	_expect(result.ship_hp.hull == 102 and result.fort_hp == 220
+		and result.ship_hp.get("rudder") == 32 and result.ship_hp.get("ram") == 37,
+		"Returning a battle result preserves the units used for upgraded durability")
+	var ending := [0]
+	battle.ending_reached.connect(func(): ending[0] += 1)
+	battle._finish(true)
+	_expect(ending[0] == 1 and not session.is_resting() and session.retry_battle().is_empty(),
+		"The fifth actual battle signals the ending and never opens a fifth rest")
+	battle.free()
+
+
+func _spawn_upgraded_battle(session: ManagementSession) -> Node:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
 	battle.management_session = session
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
-	var player: PlayerShip = battle.get_node("PlayerShip")
-	_expect(battle.fortress_hp_cap == 240.0 and battle.turret_lanes.has(battle.water_gate_lane),
-		"A fortress upgrade adds durability and a cannon in the water-gate lane")
-	var gate_cannon: FortCannon = battle._turrets[4]
-	_expect(gate_cannon.lane_index == battle.water_gate_lane
-		and gate_cannon.muzzle_position() == Vector2(200.0, 294.0),
-		"The gate lane upgrade fires from the lower part of the second marked face")
-	_expect(player.combat.parts.max_hp(ShipParts.Part.HULL) == 110.0,
-		"A ship upgrade increases durability in actual combat")
-	_expect(player.try_change_lane(player.lane_index - 1) and is_equal_approx(player._switch_duration, 0.6),
-		"A ship upgrade restores the 0.6-second lane change")
-	battle._on_fortress_hit(20.0)
-	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 8.0)
-	var result: Dictionary = battle._build_result(true)
-	_expect(result.ship_hp.hull == 102 and result.fort_hp == 110,
-		"Returning a battle result preserves the units used for upgraded durability")
-	battle.free()
+	return battle
 
 
 func _test_nested_fort_hits() -> void:

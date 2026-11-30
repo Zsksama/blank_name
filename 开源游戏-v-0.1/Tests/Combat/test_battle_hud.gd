@@ -39,6 +39,8 @@ func _run() -> void:
 	var ammunition := hud.get_node_or_null("AmmoAndParts/Ammo")
 	_check(ammunition != null and hud.has_node("Lamp") and hud.has_node("ReloadRing"),
 		"The battle starts with the new anchored HUD")
+	hud.set_battle_status("Test", 0, 1, 0, 60, 4, 1.0)
+	_check(hud._fort_level.text == "Ⅳ", "The HUD shows the fourth fortress level at maximum durability rank")
 	_test_lamp_art(battle)
 	if ammunition != null:
 		await process_frame

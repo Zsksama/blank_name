@@ -10,7 +10,6 @@ signal lane_change_finished
 @export var move_speed: float = 25.0
 @export var lanes_path: NodePath = ^"../Lanes"
 @export var lane_switch_time: float = 0.8
-@export var upgraded_lane_switch_time: float = 0.6
 
 @export_group("船体")
 @export_range(0.1, 2.0, 0.01) var ship_scale: float = 0.25
@@ -39,7 +38,6 @@ var lane_index: int:
 	get:
 		return combat.lane_index
 var lane_change_fail_reason := ""
-var ship_level := 1
 var lane_offset_y := 0.0
 var controls_locked := false
 var _lanes: Lanes
@@ -175,8 +173,7 @@ func try_change_lane(index: int) -> bool:
 		lane_change_fail_reason = "舵已破坏"
 		return false
 	_switch_from = _lanes.lane_bottom_y(lane_index) - _lanes.lane_bottom_y(index)
-	var base_duration := upgraded_lane_switch_time if ship_level > 1 else lane_switch_time
-	_switch_duration = maxf(base_duration * multiplier, 0.01)
+	_switch_duration = maxf(lane_switch_time * multiplier, 0.01)
 	_switch_remaining = _switch_duration
 	combat.previous_lane = lane_index
 	combat.lane_index = index

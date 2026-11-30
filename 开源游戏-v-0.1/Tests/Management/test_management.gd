@@ -13,6 +13,10 @@ func _initialize() -> void:
 	_check_story_and_regular()
 	_check_repair()
 	_check_forge_and_departure()
+	_check_upgrade_exchange()
+	_check_upgrade_workshops()
+	_check_militia_reserve()
+	_check_campaign_end()
 	_check_battle_result_validation()
 	print("Management checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
@@ -22,22 +26,23 @@ func _check_story_and_regular() -> void:
 	var session := Session.new()
 	_check(session.enter_rest(_result()), "Opening result is accepted")
 	var initial: Dictionary = session.get_state()
-	_check(initial.day == 1 and initial.materials == 4 and initial.research == 1,
-		"Returning from battle opens the day without posting a second fixed yield")
+	_check(initial.day == 1 and initial.materials == 11 and initial.research == 4
+		and initial.ammo == {"round": 10, "chain": 5, "grape": 3},
+		"Entering port grants warm lantern income before the player continues")
 	_check(session.get_stage() == 0 and session.start_battle().is_empty()
 		and not session.select("regular", "rest"), "Only story can be completed when rest opens")
 	_check(session.advance_stage() and session.get_stage() == 1, "Story advances to management")
-	_check(session.get_state().materials == 6 and _items(session).size() == 1
-		and _items(session)[0].delta == {"materials": 2}, "Continuing claims and immediately records today's free reward")
+	_check(session.get_state().materials == 13 and _items(session).size() == 2
+		and _items(session).back().delta == {"materials": 2}, "Continuing claims and immediately records today's free reward")
 	_check(not session.advance_stage(), "Management requires the player to choose one option")
 	var story_state: Dictionary = session.get_state()
 	_check(session.select("regular", "trade") and session.select("regular", "rest")
-		and session.get_state() == story_state and _items(session).size() == 1, "Single selection stays editable")
+		and session.get_state() == story_state and _items(session).size() == 2, "Single selection stays editable")
 	_check(session.advance_stage() and session.get_stage() == 2, "Confirming management advances to repair")
 	var managed: Dictionary = session.get_state()
-	_check(managed.materials == 11 and managed.research == 7 and managed.light == 70
-		and managed.ammo == {"round": 11, "chain": 9, "grape": 3}, "Warm recommendation applies base yield and bonus immediately")
-	_check(_items(session).size() == 2 and _items(session)[1].bonus_delta == {"research": 1},
+	_check(managed.materials == 18 and managed.research == 10 and managed.light == 70
+		and managed.ammo == {"round": 13, "chain": 10, "grape": 4}, "Warm recommendation applies base yield and bonus immediately")
+	_check(_items(session).size() == 3 and _items(session).back().get("bonus_delta") == {"research": 1},
 		"Recommendation records the additional yield separately")
 
 	var cases := [
@@ -54,33 +59,39 @@ func _check_story_and_regular() -> void:
 		tier_session.advance_stage()
 		tier_session.select("regular", fixture.id)
 		tier_session.advance_stage()
-		_check(_items(tier_session)[1].delta == fixture.delta, "Recommendation and lamp yield at %d" % fixture.light)
+		_check(_items(tier_session).back().delta == fixture.delta, "Recommendation at %d" % fixture.light)
 
-	var card_rewards := [{"materials": 2}, {"light": 5}, {"ammo": {"round": 3}}, {"materials": 2}, {"light": 5}]
-	for battle_id in range(2, 6):
+	var card_rewards := [{"materials": 2}, {"light": 5}, {"ammo": {"round": 3}}, {"materials": 2}]
+	for battle_id in range(2, 5):
 		var card_session := Session.new("normal", battle_id)
 		card_session.enter_rest(_result(battle_id))
 		card_session.advance_stage()
-		_check(_items(card_session)[0].delta == card_rewards[battle_id - 1], "Seasonal reward in battle %d" % battle_id)
+		_check(_items(card_session).back().delta == card_rewards[battle_id - 1], "Seasonal reward in battle %d" % battle_id)
 
 
 func _check_repair() -> void:
 	var session := Session.new()
 	var result := _result()
 	result.ship_hp.hull = 98
+	result.ship_hp.guns = 0
 	_enter_repair(session, result)
 	_check(not session.repair("unknown"), "Invalid repair target cannot consume materials")
-	_check(session.repair("ship") and session.get_state().ship_hp == {"hull": 100, "rigging": 56, "guns": 52},
+	_check(session.repair("ship") and session.get_state().ship_hp == {
+		"hull": 100, "rigging": 45, "guns": 3, "rudder": 23, "ram": 37,
+	},
 		"Ship gains five percent per damaged part and stops at each cap")
-	_check(session.repair("fort") and session.get_state().fort_hp == 73
-		and session.get_state().materials == 9, "Each repair costs exactly one material")
-	_check(_items(session).size() == 4 and _items(session)[2].delta.ship_hp == {"hull": 2, "rigging": 4, "guns": 3}
-		and _items(session)[3].delta == {"materials": -1, "fort_hp": 5}, "Each repair has an immediate ledger entry")
+	_check(session.repair("fort") and session.get_state().fort_hp == 146
+		and session.get_state().materials == 16, "Each repair costs exactly one material")
+	var repairs := _items(session).filter(func(entry: Dictionary) -> bool: return entry.stage == "repair")
+	_check(repairs.size() == 2 and repairs[0].delta.ship_hp == {
+		"hull": 2, "rigging": 3, "guns": 3, "rudder": 2, "ram": 2,
+	}
+		and repairs[1].delta == {"materials": -1, "fort_hp": 10}, "Each repair has an immediate ledger entry")
 	for click in 6:
 		_check(session.repair("fort"), "Fort can be repaired repeatedly")
-	_check(session.get_state().fort_hp == 100 and not session.repair("fort")
-		and session.get_state().materials == 3, "Repair is capped and full fort cannot be charged")
-	for click in 3:
+	_check(session.get_state().fort_hp == 200 and not session.repair("fort")
+		and session.get_state().materials == 10, "Repair is capped and full fort cannot be charged")
+	for click in 10:
 		_check(session.repair("ship"), "Ship remains repairable while materials last")
 	_check(not session.repair("ship") and session.get_state().materials == 0, "An empty warehouse blocks repairs")
 	var count := _items(session).size()
@@ -88,13 +99,14 @@ func _check_repair() -> void:
 	_check(not session.begin_forge(["round"]) and session.advance_stage(), "Zero materials blocks forging and allows skipping")
 	_check(_items(session).back().stage == "forge" and _items(session).back().delta.is_empty(),
 		"Skipping a stage with no activity records one line")
+	_check(not _buy(session, "C2", 1), "Artisan exchange cannot spend materials the player doesn't have")
 
 
 func _check_forge_and_departure() -> void:
 	var session := Session.new()
 	_enter_repair(session, _result())
 	session.advance_stage()
-	_check(session.get_stage() == 3 and _items(session)[2].stage == "repair", "Optional repair is skippable")
+	_check(session.get_stage() == 3 and _items(session).back().stage == "repair", "Optional repair is skippable")
 	_check(not session.begin_forge([]) and not session.begin_forge(["round", "round"])
 		and not session.begin_forge(["invalid"]), "Empty, duplicate and unknown ammunition choices are rejected")
 	var kinds: Array[String] = ["round", "chain", "grape"]
@@ -103,24 +115,35 @@ func _check_forge_and_departure() -> void:
 	kinds.clear()
 	_check(not session.finish_forge(NAN) and session.finish_forge(0.5)
 		and not session.finish_forge(0.5), "A valid stop settles the locked batch exactly once")
-	_check(session.get_state().ammo == {"round": 23, "chain": 27, "grape": 9}
-		and session.get_state().materials == 8, "Green grants 50 percent to all three selected types")
-	_check(_items(session).size() == 4 and _items(session)[3].bonus_percent == 50, "The batch posts one ledger entry")
-	_check(session.begin_forge(["chain"]) and session.finish_forge(0.36)
-		and session.get_state().ammo.chain == 42, "Yellow grants 25 percent in a subsequent batch")
-	_check(session.begin_forge(["grape"]) and session.finish_forge(0.9)
-		and session.get_state().ammo.grape == 13, "White grants the base amount")
+	_check(session.get_state().ammo == {"round": 25, "chain": 28, "grape": 10}
+		and session.get_state().materials == 15, "Green grants 50 percent to all three selected types")
+	_check(_items(session).size() == 5 and _items(session).back().bonus_percent == 50, "The batch posts one ledger entry")
+	_check(not session.begin_forge(["chain"]) and session.get_state().materials == 15,
+		"One batch exhausts the default limit even when materials remain")
+	var grades := [Vector2(0.36, 15), Vector2(0.9, 12)]
+	for grade in grades:
+		var new_session := Session.new()
+		_enter_repair(new_session, _result())
+		new_session.advance_stage()
+		_check(new_session.begin_forge(["chain"]) and new_session.finish_forge(grade.x)
+			and new_session.get_state().ammo.chain == 10 + int(grade.y),
+			"Each QTE grade grants the expected ammunition")
 	_check(session.advance_stage() and session.get_stage() == 4 and session.start_battle().is_empty(),
 		"Departure waits for the final upgrade confirmation")
-	_check(session.select("upgrade", "upgrade_fort") and session.get_state().fort_level == 1,
-		"Upgrade selection does not spend research until confirmed")
-	_check(session.advance_stage() and _items(session).back().delta == {
-		"research": -5, "fort_level": 1, "fort_hp": 20,
-	}, "Upgrade price and durability are applied before departure")
+	_check(_buy(session, "A1", 1) and _items(session).back().delta == {
+		"research": -3, "fort_level": 1, "fort_hp": 40,
+	}, "A fortress node immediately spends research and adds forty durability")
+	_check(_buy(session, "B1", 1) and session.get_state().ship_hp == {
+		"hull": 86, "rigging": 52, "guns": 59, "rudder": 31, "ram": 45,
+	},
+		"One opportunity can purchase another branch while preserving existing damage")
+	_check(session.advance_stage(), "Management can settle after multiple purchases")
 	var start: Dictionary = session.start_battle()
-	_check(start.get("battle_id") == 2 and start.get("fort_hp") == 100 and start.get("fort_level") == 2
-		and start.get("ammo") == {"round": 23, "chain": 42, "grape": 13} and start.get("light") == 70,
+	_check(start.get("battle_id") == 2 and start.get("fort_hp") == 200 and start.get("fort_level") == 2
+		and start.get("ammo") == {"round": 25, "chain": 28, "grape": 10} and start.get("light") == 70,
 		"BattleStart carries immediately settled resources and one automatic fort repair")
+	if start.is_empty():
+		return
 	var retry_point := start.duplicate(true)
 	start.ammo.round = 0
 	_check(session.start_battle().is_empty() and session.retry_battle() == retry_point,
@@ -128,41 +151,173 @@ func _check_forge_and_departure() -> void:
 	var next_result := _result(2)
 	next_result.light = 32
 	_check(session.enter_rest(next_result) and session.get_stage() == 0 and session.get_state().light == 32
-		and session.get_state().materials == 6, "The next rest applies only the battle result and opens a fresh story")
+		and session.get_state().materials == 19, "The next rest grants the income of the new lantern tier")
 	var days: Array = session.get_ledger()
-	_check(days.size() == 2 and days[0].items.size() == 7 and days[1].items.is_empty()
-		and days[1].auto_fort_repair == 12, "Phase receipts stay in their own day without replay")
+	_check(days.size() == 2 and days[0].items.size() == 7 and days[1].items.size() == 1
+		and days[1].auto_fort_repair == 24, "Phase receipts stay in their own day without replay")
+	session.advance_stage()
+	session.select("regular", "trade")
+	session.advance_stage()
+	session.advance_stage()
+	_check(session.begin_forge(["chain"]) and session.finish_forge(0.9), "A new rest restores the forge allowance")
+
+
+func _check_upgrade_exchange() -> void:
+	var session := Session.new("easy")
+	var first := _result()
+	first.light = 75
+	session.enter_rest(first)
+	_check(not _buy(session, "C2", 1), "Research exchange only opens during the upgrade stage")
+	_to_upgrade(session, "trade")
+	var before := session.get_state()
+	_check(not _buy(session, "C2", 2) and not _buy(session, "C5", 1)
+		and not _buy(session, "C2", 0) and session.get_state() == before,
+		"Missing prerequisites and unknown tiers cannot spend stock")
+	_check(_buy(session, "C2", 1) and _buy(session, "C2", 2) and _buy(session, "C2", 3)
+		and session.get_state().materials == 19 and session.get_state().research == 14,
+		"Three sequential exchanges charge the stated materials and yield research")
+	_check(_buy(session, "C1", 1) and _buy(session, "C1", 2) and _buy(session, "C1", 3)
+		and session.get_state().light == 75 and session.get_state().materials == 19,
+		"Market ranks stack without paying their income early")
+	session.advance_stage()
+	var start := session.start_battle()
+	_check(start.get("upgrade_ranks", {}) == {"C1": 3, "C2": 3}, "The purchased ranks travel in the next battle snapshot")
+	var second := _result(2)
+	second.light = 34
+	_check(session.enter_rest(second) and session.get_state().materials == 32
+		and session.get_state().light == 36 and session.get_state().research == 4
+		and session.get_state().ammo == {"round": 9, "chain": 5, "grape": 2},
+		"Market bonuses stack on the entering tier's income before changing lantern level")
+	_to_upgrade(session)
+	var unspent := session.get_state()
+	_check(not _buy(session, "C2", 3) and session.get_state() == unspent,
+		"A previously bought exchange cannot be bought again in a later rest")
+
+
+func _check_upgrade_workshops() -> void:
+	var session := Session.new("easy")
+	for battle_id in range(1, 3):
+		var result := _result(battle_id)
+		result.light = 75
+		session.enter_rest(result)
+		_to_upgrade(session)
+		if battle_id == 1:
+			_check(_buy(session, "C3", 1) and _buy(session, "C3", 2) and not _buy(session, "C3", 3),
+				"Unaffordable research purchases are rejected")
+		else:
+			_check(_buy(session, "C3", 3) and _buy(session, "C4", 1), "Forge and repair upgrades can share the same opportunity")
+		session.advance_stage()
+		session.start_battle()
+	var third := _result(3)
+	third.light = 75
+	session.enter_rest(third)
+	_enter_regular(session)
+	_check(session.repair("ship") and session.get_state().ship_hp == {
+		"hull": 83, "rigging": 46, "guns": 53, "rudder": 24, "ram": 38,
+	},
+		"The first repair rank cures seven percent of each part")
+	session.advance_stage()
+	var before: Dictionary = session.get_state().ammo
+	_check(session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
+		and session.begin_forge(["chain"]) and session.finish_forge(0.9) and not session.begin_forge(["round"])
+		and session.get_state().ammo == {"round": before.round + 15, "chain": before.chain + 38, "grape": before.grape + 7},
+		"Rank three adds a second batch and applies cumulative output before QTE rounding")
+	session.advance_stage()
+	_check(_buy(session, "C4", 2), "The second repair rank can be purchased in the next opportunity")
+	session.advance_stage()
+	session.start_battle()
+	_enter_repair(session, _result(4))
+	_check(session.repair("ship") and session.get_state().ship_hp == {
+		"hull": 85, "rigging": 47, "guns": 54, "rudder": 25, "ram": 39,
+	},
+		"Both repair ranks together restore nine percent")
+
+
+func _check_militia_reserve() -> void:
+	var session := Session.new()
+	session.enter_rest(_result())
+	_to_upgrade(session)
+	_check(_buy(session, "B3", 1) and _buy(session, "B3", 2)
+		and session.get_state().defeats_left == 2, "Early militia ranks do not grant extra defeats")
+	session.advance_stage()
+	session.start_battle()
+	session.enter_rest(_result(2))
+	_to_upgrade(session)
+	_check(_buy(session, "B3", 3) and not _buy(session, "B3", 3) and session.get_state().defeats_left == 3,
+		"The final militia rank grants exactly one extra defeat reserve")
+	session.advance_stage()
+	var start := session.start_battle()
+	_check(start.get("defeats_left") == 3 and session.retry_battle() == start,
+		"BattleStart and retry carry the same extra reserve")
+
+
+func _check_campaign_end() -> void:
+	var session := Session.new()
+	for battle_id in range(1, 5):
+		_check(session.enter_rest(_result(battle_id)), "Each of the first four results opens one rest")
+		_to_upgrade(session)
+		_check(session.advance_stage() and session.start_battle().get("battle_id") == battle_id + 1,
+			"Each upgrade opportunity can advance to the next battle")
+	var before := session.get_state()
+	_check(session.enter_rest(_result(5)) and not session.is_resting()
+		and session.retry_battle().is_empty() and session.start_battle().is_empty()
+		and not _buy(session, "A1", 1) and session.get_state().materials == before.materials,
+		"Battle five closes the campaign without issuing a fifth upgrade or port income")
 
 
 func _check_battle_result_validation() -> void:
-	var session := Session.new("hard", 7)
+	var session := Session.new("hard", 3)
 	var opening: Dictionary = session.retry_battle()
-	_check(opening.battle_id == 7 and opening.difficulty == "hard", "Opening ID and difficulty are supplied")
-	_check(not session.enter_rest(_result(8)), "Future result cannot skip a battle")
-	var malformed := _result(7)
+	_check(opening.battle_id == 3 and opening.difficulty == "hard", "Opening ID and difficulty are supplied")
+	_check(not session.enter_rest(_result(4)), "Future result cannot skip a battle")
+	var malformed := _result(3)
 	malformed.ammo.round = -1
 	_check(not session.enter_rest(malformed), "Negative ammunition result is rejected")
-	malformed = _result(7)
+	malformed = _result(3)
 	malformed.ship_hp.guns = 900
 	_check(not session.enter_rest(malformed), "Unrepresentable durability is rejected")
-	malformed = _result(7)
+	malformed = _result(3)
+	malformed.ship_hp.erase("rudder")
+	_check(not session.enter_rest(malformed), "A partially populated five-part result is rejected")
+	malformed = _result(3)
 	malformed.won = "true"
 	_check(not session.enter_rest(malformed), "Non-boolean victory is rejected")
 	_check(session.retry_battle() == opening and session.get_ledger().is_empty(), "Invalid inputs leave the battle retryable")
-	_check(session.enter_rest(_result(7)) and not session.enter_rest(_result(7)), "The expected result is accepted only once")
+	_check(session.enter_rest(_result(3)) and not session.enter_rest(_result(3)), "The expected result is accepted only once")
 	session.advance_stage()
 	var state_copy: Dictionary = session.get_state()
 	state_copy.ammo.round = 0
 	var ledger_copy: Array = session.get_ledger()
 	ledger_copy[0].items.clear()
-	_check(session.get_state().ammo.round == 8 and _items(session).size() == 1, "Snapshots cannot mutate stock or ledger")
+	_check(session.get_state().ammo.round == 13 and _items(session).size() == 2, "Snapshots cannot mutate stock or ledger")
+	var legacy_session := Session.new()
+	var legacy := _result()
+	legacy.fort_hp = 68
+	legacy.ship_hp = {"hull": 76, "rigging": 52, "guns": 49}
+	_check(legacy_session.enter_rest(legacy) and legacy_session.get_state().fort_hp == 136
+		and legacy_session.get_state().ship_hp == {"hull": 76, "rigging": 39, "guns": 49, "rudder": 40, "ram": 40},
+		"Legacy three-part results keep the old fortress and sail ratios and preserve untouched parts")
 
 
 func _enter_repair(session: Session, result: Dictionary) -> void:
 	session.enter_rest(result)
+	_enter_regular(session)
+
+
+func _enter_regular(session: Session, choice: String = "rest") -> void:
 	session.advance_stage()
-	session.select("regular", "rest")
+	session.select("regular", choice)
 	session.advance_stage()
+
+
+func _to_upgrade(session: Session, choice: String = "rest") -> void:
+	_enter_regular(session, choice)
+	session.advance_stage()
+	session.advance_stage()
+
+
+func _buy(session: Session, branch: String, rank: int) -> bool:
+	return session.has_method("purchase_upgrade") and bool(session.call("purchase_upgrade", branch, rank))
 
 
 func _items(session: Session) -> Array:
@@ -173,7 +328,7 @@ func _result(battle_id: int = 1) -> Dictionary:
 	return {
 		"battle_id": battle_id, "won": true, "light": 60, "defeats_left": 2,
 		"ammo": {"round": 8, "chain": 4, "grape": 2},
-		"ship_hp": {"hull": 76, "rigging": 52, "guns": 49}, "fort_hp": 68,
+		"ship_hp": {"hull": 76, "rigging": 42, "guns": 49, "rudder": 21, "ram": 35}, "fort_hp": 136,
 	}
 
 

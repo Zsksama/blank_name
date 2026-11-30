@@ -321,8 +321,8 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.current_bgm == &"bgm_management", "Management scene switches to management BGM")
 	_check(audio.count_of(&"ui_management_open") == 1, "Entering management plays ui_management_open")
 
-	mgmt._move_choice(-1)
-	_check(audio.count_of(&"ui_management_page") == 0, "No available selection leaves the page cue silent")
+	mgmt._move_event(-1)
+	_check(audio.count_of(&"ui_management_page") == 0, "The first stage has no previous page cue")
 	mgmt._advance()
 	_check(audio.count_of(&"ui_management_page") == 1, "Advancing to the next management stage plays ui_management_page")
 
@@ -332,10 +332,10 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	mgmt._choose("rest")
 	_check(audio.count_of(&"ui_management_choice") == 1, "Re-selecting the same option does not re-trigger ui_management_choice")
 	audio._last_play_ms.erase(&"ui_management_page")
-	mgmt._move_choice(1)
-	_check(audio.count_of(&"ui_management_page") == 2, "Changing the displayed choice plays ui_management_page")
+	mgmt._move_event(1)
+	_check(audio.count_of(&"ui_management_page") == 2, "Changing the displayed event plays ui_management_page")
 
-	for step in 4:
+	for step in 3:
 		mgmt._advance()
 	_check(audio.count_of(&"ui_management_gong") == 1, "Confirming battle departure plays ui_management_gong")
 

@@ -29,11 +29,60 @@ func _run() -> void:
 	if tower != null:
 		await _test_watchtower(battle, tower)
 	battle.free()
+	_test_upgraded_watchtower()
 	await _test_part_break_replay()
 	await _test_last_ship_replay_queue()
 	_test_weather_profiles()
 	print("Battle presentation checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(0 if _failed == 0 else 1)
+
+
+func _test_upgraded_watchtower() -> void:
+	var session := ManagementSession.new("easy")
+	var orders := [
+		[["A4", 1], ["A5", 1]], [["A4", 2]],
+		[["A5", 2], ["C2", 1], ["C2", 2]], [["A4", 3], ["A5", 3]],
+	]
+	for order in orders:
+		var start := session.retry_battle()
+		session.enter_rest({
+			"battle_id": start.battle_id, "won": true, "light": start.light,
+			"defeats_left": start.defeats_left, "ammo": start.ammo,
+			"ship_hp": start.ship_hp, "fort_hp": start.fort_hp,
+		})
+		session.advance_stage()
+		session.select("regular", "rest")
+		for stage in 3:
+			session.advance_stage()
+		for item in order:
+			_check(session.has_method("purchase_upgrade") and session.call("purchase_upgrade", item[0], item[1]),
+				"Watchtower ranks purchase in order")
+		session.advance_stage()
+		session.start_battle()
+
+	var battle = BATTLE.instantiate()
+	battle.management_session = session
+	battle.gate_launch_time = 0.0
+	root.add_child(battle)
+	var tower := battle.get_node("Fortress/Watchtower") as Watchtower
+	var ships: Array[EnemyShip] = []
+	for lane in range(5):
+		ships.append(battle.spawn_enemy(lane, FAST, 425.0 + lane * 150.0))
+	tower.refresh_target()
+	_check(ships.slice(0, 4).all(func(ship): return ship.combat.hit_damage_multiplier == 2.0)
+		and ships[4].combat.hit_damage_multiplier == 1.0, "Four distinct locks each double damage to the target ship")
+	tower.set_frozen(true)
+	ships[0].combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	_check(ships[0].combat.hit_damage_multiplier == 2.0 and ships[4].combat.hit_damage_multiplier == 1.0,
+		"All marks hold during boarding")
+	tower.set_frozen(false)
+	_check(ships[0].combat.hit_damage_multiplier == 1.0
+		and ships.slice(1).all(func(ship): return ship.combat.hit_damage_multiplier == 2.0),
+		"Breaking a marked part frees that slot and preserves the other locks")
+	tower.free()
+	_check(ships.all(func(ship): return ship.combat.hit_damage_multiplier == 1.0),
+		"Removing the tower releases every damage multiplier")
+	battle.free()
 
 
 func _test_part_break_replay() -> void:

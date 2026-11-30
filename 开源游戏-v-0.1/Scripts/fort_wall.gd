@@ -4,7 +4,7 @@ extends Node2D
 
 const REFERENCE_SIZE := Vector2(112, 360)
 const GATE_SILL := Vector2(77, 222)
-# 原图上的海侧石壁坐标，中央航道的升级炮使用第二座敌台的下侧。
+# 原图上的海侧石壁坐标，按航道顺序从上到下排列。
 const CANNON_POINTS := [
 	Vector2(101, 86),
 	Vector2(103, 138),

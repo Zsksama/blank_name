@@ -29,7 +29,7 @@ func _ready() -> void:
 	_session.enter_rest({
 		"battle_id": opening.battle_id, "won": true,
 		"light": opening.light, "defeats_left": opening.defeats_left, "ammo": opening.ammo,
-		"ship_hp": {"hull": 76, "rigging": 52, "guns": 49}, "fort_hp": 68,
+		"ship_hp": {"hull": 76, "rigging": 39, "guns": 49, "rudder": 29, "ram": 31}, "fort_hp": 136,
 	})
 
 
@@ -87,9 +87,18 @@ func _return_from_battle(won: bool) -> void:
 			"hull": maxi(0, _snapshot.ship_hp.hull - (18 if won else 30)),
 			"rigging": maxi(0, _snapshot.ship_hp.rigging - 12),
 			"guns": maxi(0, _snapshot.ship_hp.guns - 8),
+			"rudder": maxi(0, _snapshot.ship_hp.rudder - 3),
+			"ram": maxi(0, _snapshot.ship_hp.ram - 4),
 		},
 		"fort_hp": maxi(0, _snapshot.fort_hp - (18 if won else 33)),
 	}
 	if _session.enter_rest(result):
 		_snapshot.clear()
+		if _session.is_finished():
+			_battle_title.text = "模拟战役结束"
+			_retry_status.text = "守住了港口" if won else "堡已破"
+			%MockWin.disabled = true
+			%MockLoss.disabled = true
+			%Retry.disabled = true
+			return
 		_battle_panel.hide()

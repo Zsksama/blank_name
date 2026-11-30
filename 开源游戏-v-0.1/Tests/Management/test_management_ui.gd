@@ -20,7 +20,7 @@ func _run() -> void:
 	session.enter_rest({
 		"battle_id": 1, "won": true, "light": 60, "defeats_left": 2,
 		"ammo": {"round": 20, "chain": 30, "grape": 10},
-		"ship_hp": {"hull": 76, "rigging": 52, "guns": 49}, "fort_hp": 68,
+		"ship_hp": {"hull": 76, "rigging": 42, "guns": 49, "rudder": 21, "ram": 35}, "fort_hp": 136,
 	})
 	view.bind_session(session)
 	root.add_child(view)
@@ -45,15 +45,49 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(session.get_stage() == 1 and start.disabled, "Continue advances once and management requires a choice")
 	var rest := _button(view, "rest")
 	await _click(rest)
-	_check(session.get_stage() == 1 and rest.button_pressed and session.get_state().materials == 6,
+	_check(session.get_stage() == 1 and rest.button_pressed and session.get_state().materials == 13,
 		"A real single click selects without settling")
-	await _click(_button(view, "NextChoice"))
-	_check(session.get_selection() == "trade" and _button(view, "trade").button_pressed, "Right arrow changes the selected option")
-	await _click(_button(view, "PreviousChoice"))
-	_check(session.get_selection() == "rest", "Left arrow changes selection back")
+	var previous := _button(view, "PreviousEvent")
+	var next := _button(view, "NextEvent")
+	var panel := view.find_child("StoryPanel", true, false) as Control
+	var calendar := view.find_child("Calendar", true, false) as Control
+	var steps := view.get_node("%StageList") as Control
+	_check(previous != null and next != null
+		and panel.get_global_rect().has_point(previous.get_global_rect().get_center())
+		and panel.get_global_rect().has_point(next.get_global_rect().get_center())
+		and previous.position.x < next.position.x and rest.size.x >= panel.size.x,
+		"Event arrows flank the story without reducing the option strip")
+	_check(steps.global_position.y > compass.get_global_rect().end.y
+		and calendar.size.x < 128 and calendar.get_global_rect().end.x <= steps.global_position.x,
+		"The smaller calendar and event list fit side by side at the bottom left")
+	var compass_rest := _button(view, "Compass_rest")
+	var compass_trade := _button(view, "Compass_trade")
+	_check(compass_rest != null and compass_trade != null and compass_rest.button_pressed
+		and compass_rest.global_position.y < compass_trade.global_position.y
+		and compass_trade.get_global_rect().end.y <= compass.global_position.y,
+		"The selected option appears in a vertical stack above the compass")
+	if previous != null and next != null and compass_trade != null:
+		_move_mouse(compass.get_global_rect().get_center())
+		_send_mouse_button(compass.get_global_rect().get_center(), true)
+		_move_mouse(compass_trade.get_global_rect().get_center(), MOUSE_BUTTON_MASK_LEFT)
+		_send_mouse_button(compass_trade.get_global_rect().get_center(), false)
+		await process_frame
+		_check(session.get_selection() == "trade", "Dragging the spoon upward selects the row it reaches")
+		await _click(compass_trade)
+		await _click(compass_trade)
+		_check(session.get_selection() == "trade" and _button(view, "trade").button_pressed and compass_trade.button_pressed,
+			"The option above the compass selects the matching strip and stays selected on a repeat click")
+		await _click(previous)
+		var read_story := _button(view, "ContinueStory")
+		_check(read_story != null and read_story.disabled and session.get_stage() == 1,
+			"The previous arrow opens the completed story for reading")
+		await _click(next)
+		rest = _button(view, "rest")
+		_check(session.get_selection() == "trade" and session.get_state().materials == 13,
+			"The next arrow returns to management without claiming the story reward twice")
 	await _click(rest)
 	await _click(rest, true)
-	_check(session.get_stage() == 2 and session.get_state().materials == 11, "A real double-click confirms and advances once")
+	_check(session.get_stage() == 2 and session.get_state().materials == 18, "A real double-click confirms and advances once")
 	_check(ledger == view.get_node("%LedgerBody") and supplies == view.get_node("%Supplies")
 		and compass.is_visible_in_tree() and ledger.text.contains("民意加成"), "Persistent UI remains and posts the bonus live")
 	_check(view.get_node("%Feedback").get_child_count() > 0, "Resource changes produce top-bar flytext")
@@ -64,19 +98,20 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(hammer != null and hammer.is_playing() and hammer.sprite_frames.get_frame_count(&"default") == 4,
 		"A click plays the four delivered hammer frames")
 	await _click(repair, true)
-	_check(session.get_stage() == 2 and session.get_state().ship_hp.hull == 86 and session.get_state().materials == 9,
+	_check(session.get_stage() == 2 and session.get_state().ship_hp.hull == 86 and session.get_state().materials == 16,
 		"A double click repairs twice without advancing out of repair")
 	await _click(_button(view, "RepairFort"))
-	_check(session.get_state().fort_hp == 73 and session.get_state().materials == 8,
+	_check(session.get_state().fort_hp == 146 and session.get_state().materials == 15,
 		"The other silhouette repairs the fort")
 
-	await _click(start)
+	await _click(next if next != null else start)
 	_check(session.get_stage() == 3 and compass.is_visible_in_tree(), "Forge opens with the compass still visible")
 	for kind in ["round", "chain", "grape"]:
 		await _click(_button(view, "Forge_" + kind))
 	var before: Dictionary = session.get_state()
 	await _click(_button(view, "ForgeButton"))
-	_check(session.is_forging() and start.disabled and view.get_node("%ForgeQte").visible,
+	_check(session.is_forging() and start.disabled and (previous == null or previous.disabled)
+		and view.get_node("%ForgeQte").visible,
 		"Opening a batch shows one timing bar and locks phase advancement")
 	_press_space()
 	await process_frame
@@ -89,12 +124,9 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(receipts.filter(func(entry: Dictionary) -> bool: return entry.stage == "forge").size() == 1,
 		"One timing stop writes one batch receipt")
 
-	await _click(_button(view, "Forge_chain"))
-	await _click(_button(view, "ForgeButton"))
-	_push_click(view.get_node("%ForgeQte").get_global_rect().get_center())
-	await process_frame
-	_check(not session.is_forging() and session.get_state().materials == before.materials - 4,
-		"A left click stops a later batch without repeating the first")
+	_check(_button(view, "ForgeButton").disabled and _button(view, "Forge_chain").disabled
+		and (view.get_node("%ForgeGuide") as Label).text.contains("次数已用尽"),
+		"The forge displays its exhausted limit and greys out batch controls")
 	await _click(start)
 	await _click(start, true)
 	_check(session.get_stage() == 4 and start.text == "经营结算" and not start.disabled,
@@ -102,12 +134,33 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	if session.get_stage() != 4:
 		await create_timer(0.9).timeout
 		return
-	var ship := _button(view, "upgrade_ship")
+	var ship := _button(view, "Upgrade_B1_1")
+	var fort := _button(view, "Upgrade_A1_1")
+	var next_ship := _button(view, "Upgrade_B1_2")
+	var top_ship := _button(view, "Upgrade_B1_3")
+	var artisan := _button(view, "Upgrade_C2_1")
+	_check(ship != null and fort != null and next_ship != null and top_ship != null and artisan != null,
+		"The fortress, ship and management branches have real purchase buttons")
+	if ship == null or fort == null or next_ship == null or top_ship == null or artisan == null:
+		return
+	_check(ship.is_visible_in_tree() and not ship.disabled and next_ship.disabled and top_ship.disabled,
+		"An unbought branch offers only its first rank")
+	_check(ship.tooltip_text.contains("+10") and next_ship.tooltip_text.contains("前置"),
+		"Hover text exposes numerical gains and the missing prerequisite")
 	await _click(ship)
-	_check(session.get_state().ship_level == 1 and departures.is_empty(), "Selecting an upgrade previews it")
-	await _click(ship, true)
-	_check(session.get_state().ship_level == 2 and ledger.text.contains("升级战船"),
-		"Double-clicking the upgrade applies it and writes the final ledger entry")
+	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2
+		and ledger.text.contains("船体") and departures.is_empty(), "A purchase applies instantly and opens the next rank without leaving")
+	await _click(fort)
+	_check(session.get_state().fort_level == 2 and session.get_state().research == 4,
+		"The player can buy on the other branch in the same opportunity")
+	await _click(artisan)
+	_check(session.get_state().research == 5 and session.get_state().materials == 10,
+		"An artisan node spends materials and makes research immediately available")
+	await _click(previous)
+	_check(session.get_stage() == 4 and not _button(view, "ForgeButton").is_visible_in_tree()
+		and (view.get_node("%Story") as Label).text.contains("账本"), "Revisiting forge shows the history without offering another batch")
+	await _click(next)
+	await _click(start)
 	await create_timer(0.95).timeout
 	_check(departures.size() == 1 and departures[0].ship_level == 2 and not view.visible, "Settlement automatically leaves for battle once")
 
@@ -123,18 +176,27 @@ func _click(button: Button, double_click: bool = false) -> void:
 
 
 func _push_click(point: Vector2, double_click: bool = false) -> void:
+	_move_mouse(point)
+	_send_mouse_button(point, true, double_click)
+	_send_mouse_button(point, false)
+
+
+func _move_mouse(point: Vector2, buttons: int = 0) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
 	motion.global_position = point
+	motion.button_mask = buttons
 	root.push_input(motion, true)
-	for pressed in [true, false]:
-		var click := InputEventMouseButton.new()
-		click.position = point
-		click.global_position = point
-		click.button_index = MOUSE_BUTTON_LEFT
-		click.pressed = pressed
-		click.double_click = pressed and double_click
-		root.push_input(click, true)
+
+
+func _send_mouse_button(point: Vector2, pressed: bool, double_click: bool = false) -> void:
+	var click := InputEventMouseButton.new()
+	click.position = point
+	click.global_position = point
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = pressed
+	click.double_click = double_click
+	root.push_input(click, true)
 
 
 func _press_space() -> void:
