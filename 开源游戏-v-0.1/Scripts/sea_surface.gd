@@ -171,7 +171,7 @@ func _remove_reflection(id: int) -> void:
 	_sources.erase(id)
 
 
-func impact(lane: int, x: float, boarding_impact: bool) -> void:
+func impact(lane: int, x: float, boarding_impact: bool, strength := 1.0, surface_offset := 0.0) -> void:
 	if not waves_enabled or x < _lanes.sea_left or x > _lanes.sea_right or lane < 0 or lane >= _lanes.lane_count:
 		return
 	var row := lane + 1
@@ -180,7 +180,9 @@ func impact(lane: int, x: float, boarding_impact: bool) -> void:
 	ripple.row = row
 	ripple.x = x
 	ripple.age = 0.0
-	_rows[row].spray.splash(Vector2(x, surface_y(lane, x)), 13 if boarding_impact else 8, 1.3 if boarding_impact else 1.0, boarding_impact)
+	var amount := 13 if boarding_impact or strength > 1.0 else 8
+	var velocity_scale := 1.3 if boarding_impact else strength
+	_rows[row].spray.splash(Vector2(x, surface_y(lane, x) + surface_offset), amount, velocity_scale, boarding_impact)
 
 
 func ship_hit(lane: int, world_point: Vector2, part: ShipParts.Part) -> void:

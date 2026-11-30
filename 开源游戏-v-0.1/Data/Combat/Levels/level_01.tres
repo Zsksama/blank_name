@@ -5,7 +5,7 @@
 [resource]
 script = ExtResource("1")
 level_id = 1
-display_name = "1558-05-01"
+display_name = "第 1 次来犯"
 time_of_day = "day"
 weather = "clear"
 budget = 30

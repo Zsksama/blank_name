@@ -5,11 +5,12 @@ signal part_changed(part: Part, hp: float, condition: Condition)
 signal parts_destroyed_by_player(parts: Array[Part])
 
 ## CANNON 保留为现有资源与脚本中的技术字段，显示名为「火器与弓手」。
-enum Part { SAIL, HULL, CANNON, RUDDER, RAM }
+enum Part { SAIL, HULL, CANNON, RUDDER, RAM, SECOND_SAIL }
 enum Condition { NORMAL, DAMAGED, DESTROYED }
 enum Ammo { SOLID, ANTI_SAIL, EXPLOSIVE }
 
-const PART_NAMES := ["帆", "舰体", "火器与弓手", "舵", "撞角"]
+const PART_NAMES := ["帆", "舰体", "火器与弓手", "舵", "撞角", "后帆"]
+const STANDARD_PARTS := [Part.SAIL, Part.HULL, Part.CANNON, Part.RUDDER, Part.RAM]
 const DAMAGE_THRESHOLD := 0.75
 const DESTROYED_THRESHOLD := 0.10
 const SPEED_MULTIPLIERS := [1.0, 0.7, 0.4]
@@ -31,6 +32,14 @@ func _init(profile: ShipDamageProfile) -> void:
 
 func hp(part: Part) -> float:
 	return _hp[part]
+
+
+func has_part(part: Part) -> bool:
+	return part >= 0 and part < _hp.size()
+
+
+static func is_sail(part: Part) -> bool:
+	return part == Part.SAIL or part == Part.SECOND_SAIL
 
 
 func max_hp(part: Part) -> float:
@@ -73,7 +82,10 @@ func is_sunk() -> bool:
 
 
 func speed_multiplier() -> float:
-	return SPEED_MULTIPLIERS[condition(Part.SAIL)]
+	var primary: float = SPEED_MULTIPLIERS[condition(Part.SAIL)]
+	if not has_part(Part.SECOND_SAIL):
+		return primary
+	return (primary + SPEED_MULTIPLIERS[condition(Part.SECOND_SAIL)]) * 0.5
 
 
 func can_fire() -> bool:
@@ -102,7 +114,7 @@ func apply_hit(part: Part, ammo: Ammo, damage: float, from_player := false) -> b
 
 	var previous_hp := _hp.duplicate()
 	match part:
-		Part.SAIL:
+		Part.SAIL, Part.SECOND_SAIL:
 			_damage(part, damage * _profile.sail_multipliers[ammo])
 		Part.HULL:
 			var impact := damage * _profile.hull_multipliers[ammo]

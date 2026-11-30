@@ -15,6 +15,8 @@ const TURRET_SCENE := preload("res://Scenes/turret.tscn")
 const ManagementSession := preload("res://Scripts/Management/management_session.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const ManagementUpgrades := preload("res://Scripts/Management/management_upgrades.gd")
+const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
+const CampaignDialogue := preload("res://Scripts/ui/campaign_dialogue.gd")
 const AMMO_KEYS := ["round", "chain", "grape"]
 const PART_KEYS := {
 	ShipParts.Part.HULL: "hull", ShipParts.Part.SAIL: "rigging", ShipParts.Part.CANNON: "guns",
@@ -24,6 +26,9 @@ const FORT_LIGHT_LOSS := [8, 12, 25]
 const MAX_TURRETS := 6
 const MORALE_DROP_TIME := 2.0
 const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
+const BARRAGE_SHIP_REACH := 16.0
+const BARRAGE_WALL_REACH := 64.0
+const BARRAGE_SPLASH_STRENGTH := 2.5
 
 @export_group("敌船")
 @export var enemy_config: EnemyShipConfig = preload("res://Data/Combat/enemy_e01.tres")
@@ -38,7 +43,7 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 @export var water_gate_lane: int = 2
 @export var max_fortress_hp: int = 200
 @export var turret_fire_interval: float = 3.0
-@export var turret_fire_range: float = 450.0
+@export var turret_fire_range: float = ManagementUpgrades.FORT_BASE_RANGE
 @export var turret_shell_speed: float = 180.0
 @export var turret_damage: float = 6.0
 @export_range(0.0, 12.0, 0.1) var turret_weave_spread_deg := 6.0
@@ -73,6 +78,9 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 @export_enum("easy", "normal", "hard") var difficulty := "normal"
 @export var end_delay: float = 3.0
 @export var management_scene: String = "res://Scenes/Management/management.tscn"
+
+@export_group("调试")
+@export var debug_instant_win := false
 
 @onready var _lanes: Lanes = $Lanes
 @onready var _config: CombatConfig = $CombatConfig
@@ -109,9 +117,13 @@ var lamp_value: int = 0
 var defeats_left: int = 0
 var is_over: bool = false
 var management_session: ManagementSession
+var show_opening_dialogue := true
+var _dialogue: CampaignDialogue
+var _intro_paused := false
 var _victory_pending := false
 var _settled := false
 var _breach_started := false
+var _fort_reduction := Vector2i.ZERO
 var _battle_start: Dictionary
 var _worst_fort_tier := 0
 var _fort_attack_announced := false
@@ -153,11 +165,22 @@ func _ready() -> void:
 	build_turrets()
 	if fortress_hp <= 0.0:
 		_start_gate_breach.call_deferred()
+	elif show_opening_dialogue:
+		_player.lock_controls()
+		_player.combat.targetable = false
+		_player.global_position = _gate_berth(_player.combat.size.x)
+		_crosshair.hide()
+		_intro_paused = true
+		_open_dialogue()
+		_dialogue.open_intro(CampaignStory.briefing(_battle_start.battle_id, _battle_start.upgrade_ranks))
+		get_tree().paused = true
 	else:
 		_launch_player_from_gate()
 
 
 func _exit_tree() -> void:
+	if _intro_paused:
+		get_tree().paused = false
 	var audio := GameAudio.shared()
 	if audio != null:
 		audio.stop_battle_ambience(0.35)
@@ -203,6 +226,15 @@ func build_turrets() -> void:
 func _process(_delta: float) -> void:
 	_crosshair.global_position = get_global_mouse_position()
 	_crosshair.visible = not is_over and not _boarding.active and not _hud.pointer_on_hud()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_over or _victory_pending or not debug_instant_win or not OS.is_debug_build():
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_KP_MULTIPLY:
+		get_viewport().set_input_as_handled()
+		_spawner.resolve_unspawned()
+		_finish(true)
 
 
 func _physics_process(delta: float) -> void:
@@ -315,6 +347,7 @@ func spawn_enemy(
 	ship.sunk.connect(_on_enemy_sunk)
 	ship.retreated.connect(_on_enemy_retreated)
 	ship.fired.connect(_on_enemy_fired.bind(ship))
+	ship.barrage_fired.connect(_on_boss_barrage)
 	_enemies.add_child(ship)
 	_part_replay.watch(ship)
 	return ship
@@ -365,9 +398,32 @@ func _on_enemy_fired(origin: Vector2, velocity: Vector2, lane: int, damage: floa
 		ship.config.projectile_gravity, ship.config.attack_style)
 
 
+func _on_boss_barrage(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual) -> void:
+	GameAudio.play(&"enemy_arrow_fire" if visual == Projectile.Visual.ARROW else &"enemy_matchlock_fire")
+	for landing in landings:
+		var heading := Projectile.velocity_for_time(origin, landing.point, BossBarrage.FLIGHT_TIME, BossBarrage.GRAVITY)
+		var shell := launch_projectile(origin, heading, lane, ShipCombat.Team.ENEMY, landing.damage,
+			ShipParts.Ammo.SOLID, BossBarrage.GRAVITY, visual)
+		shell.land_at(landing.point, BossBarrage.FLIGHT_TIME)
+		shell.barrage_landed.connect(_on_boss_impact)
+
+
+func _on_boss_impact(lane: int, point: Vector2, damage: float) -> void:
+	var landing := _lanes.to_local(point)
+	_lanes.splash_at(lane, landing.x, false, false, BARRAGE_SPLASH_STRENGTH, landing.y - _lanes.lane_bottom_y(lane))
+	var hull := _player.combat.hitbox(ShipParts.Part.HULL).grow(BARRAGE_SHIP_REACH)
+	if _player.combat.occupies_lane(lane) and hull.has_point(point):
+		_player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, damage)
+	elif landing.x <= _lanes.sea_left + BARRAGE_WALL_REACH:
+		_on_fortress_hit(damage)
+
+
 func _on_fortress_hit(damage: float) -> void:
 	if is_over or _victory_pending or damage <= 0.0:
 		return
+	if _fort_reduction.x > 0:
+		damage -= minf(float(_rng.randi_range(_fort_reduction.x, _fort_reduction.y)),
+			damage * ManagementUpgrades.FORT_REDUCTION_CAP)
 	var previous_hp := fortress_hp
 	fortress_hp = maxf(0.0, fortress_hp - damage)
 	if fortress_hp < previous_hp:
@@ -655,6 +711,8 @@ func _freeze_combat() -> void:
 	_weapon.set_physics_process(false)
 	_weapon.set_process_input(false)
 	_weapon.set_process_unhandled_input(false)
+	for ship in _live_enemies():
+		ship.cancel_barrage()
 	for child in _projectiles.get_children():
 		if child is Projectile:
 			child.set_physics_process(false)
@@ -665,6 +723,7 @@ func _finish(won: bool) -> void:
 	if _settled:
 		return
 	_settled = true
+	_end_intro_pause()
 	if not is_over:
 		_freeze_combat()
 	if not won:
@@ -673,23 +732,19 @@ func _finish(won: bool) -> void:
 		push_error("经营会话拒绝战果，无法继续结算")
 		return
 	var reached_ending := management_session.is_finished()
-	if won:
-		_banner.text = "战役结束 · 守住了！" if reached_ending else "守住了！"
-	elif defeats_left == 0:
-		_banner.text = "堡已破 · 乡兵尽没"
-	else:
-		_banner.text = "战役结束 · 堡已破" if reached_ending else "堡已破 · 乡兵击退了倭寇"
+	_banner.text = "" if reached_ending else "守住了！"
 	_banner.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45) if won else Color(0.72, 0.3, 0.28))
 	_refresh_status()
 	GameAudio.duck_music(-11.0, 2.6)
 	if reached_ending:
 		GameAudio.play(&"ui_ending")
-	elif won:
-		GameAudio.play(&"ui_battle_win")
 	else:
-		GameAudio.play(&"ui_battle_loss")
+		GameAudio.play(&"ui_battle_win")
 	on_battle_finished.emit(won, not won)
 	if reached_ending:
+		var ending := CampaignStory.ending(management_session.get_ending())
+		_open_dialogue()
+		_dialogue.open_ending(ending.title, ending.pages, management_session.can_retry_defeat())
 		ending_reached.emit()
 		return
 	if won and not _player.combat.parts.is_sunk():
@@ -697,6 +752,46 @@ func _finish(won: bool) -> void:
 		_player.sail_back_to_gate(water_gate_lane, _gate_approach(width), _gate_passage(),
 			_gate_berth(width), minf(end_delay, gate_launch_time))
 	refresh_after_end(won)
+
+
+func _open_dialogue() -> void:
+	if _dialogue != null:
+		return
+	_dialogue = CampaignDialogue.new()
+	_dialogue.name = "CampaignDialogue"
+	_dialogue.intro_finished.connect(_on_briefing_finished)
+	_dialogue.restart_requested.connect(_restart_campaign.bind(false))
+	_dialogue.retry_requested.connect(_restart_campaign.bind(true))
+	add_child(_dialogue)
+
+
+func _end_intro_pause() -> void:
+	if _intro_paused:
+		_intro_paused = false
+		_dialogue.hide()
+		get_tree().paused = false
+
+
+func _on_briefing_finished() -> void:
+	_end_intro_pause()
+	if not is_over:
+		_launch_player_from_gate()
+
+
+func _restart_campaign(retry: bool) -> void:
+	var packed := load(scene_file_path) as PackedScene
+	if packed == null:
+		return
+	var next := packed.instantiate()
+	next.difficulty = _battle_start.difficulty
+	if retry:
+		if management_session.retry_defeat().is_empty():
+			next.free()
+			return
+		next.management_session = management_session
+	if get_tree().change_scene_to_node(next) != OK:
+		next.free()
+		push_error("无法重新进入战斗场景")
 
 
 func refresh_after_end(won: bool) -> void:
@@ -731,6 +826,7 @@ func _apply_battle_start() -> void:
 	fortress_hp_cap = fort_hp_scale * ManagementRules.fort_cap(fort_level)
 	fortress_hp = fort_hp_scale * _battle_start.fort_hp
 	var upgrades := ManagementUpgrades.battle_effects(_battle_start.get("upgrade_ranks", {}))
+	_fort_reduction = ManagementUpgrades.fort_reduction_range(fort_level - 1)
 	if upgrades.get("outer_cannons", 0) > 0:
 		for lane in [0, _lanes.lane_count - 1]:
 			if lane != water_gate_lane and turret_lanes.count(lane) < 2:

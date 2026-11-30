@@ -15,6 +15,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	root.add_child(battle)
@@ -61,6 +62,7 @@ func _test_upgraded_watchtower() -> void:
 		session.start_battle()
 
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.management_session = session
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
@@ -87,6 +89,7 @@ func _test_upgraded_watchtower() -> void:
 
 func _test_part_break_replay() -> void:
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
 	battle.set_physics_process(false)
@@ -141,6 +144,7 @@ func _test_last_ship_replay_queue() -> void:
 	level.budget = 0
 	level.must_spawn[EnemyShipConfig.Type.FAST] = 1
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_levels.assign([level])
 	battle.gate_launch_time = 0.0
 	battle.end_delay = 0.2
@@ -173,18 +177,19 @@ func _test_last_ship_replay_queue() -> void:
 
 
 func _test_weather_profiles() -> void:
-	for level_id in range(1, 6):
+	for level_id in range(1, 8):
 		var battle = BATTLE.instantiate()
+		battle.show_opening_dialogue = false
 		battle.management_session = ManagementSession.new("easy", level_id)
 		root.add_child(battle)
 		var sky := battle.get_node("DaySky") as TextureRect
 		var clouds := battle.get_node_or_null("Weather/Clouds") as ColorRect
 		var fort := battle.get_node("Fortress/FortVisual") as Node2D
 		var rain := battle.get_node("Rain") as CanvasLayer
-		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 5)
-		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 2),
+		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 7)
+		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 3),
 			"Level %d applies its sky, clouds, fortress tint and rain through the battle entry" % level_id)
-		if level_id == 5 and matchup:
+		if level_id == 7 and matchup:
 			var lanes := battle.get_node("Lanes") as Lanes
 			var old_waterline := lanes.lane_bottom_y(0)
 			battle.weather_visuals_enabled = false
@@ -261,7 +266,7 @@ func _test_water(battle: Node, sea: Node) -> void:
 		"The hull locally reduces the swell on its active lane")
 	player.global_position = position_before
 	sea._process(0.0)
-	var weather := EnemySpawner.LEVELS[4]
+	var weather := EnemySpawner.LEVELS[6]
 	sea.set_weather(weather.wave_amplitude_scale(), weather.wave_speed_scale())
 	sea._process(0.0)
 	_check(is_equal_approx(1.8 * absf(before_pressure - base), absf(sea.surface_y(lane, 600.0) - base)),

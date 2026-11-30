@@ -131,7 +131,7 @@ func _check_forge_and_departure() -> void:
 	_check(session.advance_stage() and session.get_stage() == 4 and session.start_battle().is_empty(),
 		"Departure waits for the final upgrade confirmation")
 	_check(_buy(session, "A1", 1) and _items(session).back().delta == {
-		"research": -3, "fort_level": 1, "fort_hp": 40,
+		"research": -1, "fort_level": 1, "fort_hp": 40,
 	}, "A fortress node immediately spends research and adds forty durability")
 	_check(_buy(session, "B1", 1) and session.get_state().ship_hp == {
 		"hull": 86, "rigging": 52, "guns": 59, "rudder": 31, "ram": 45,
@@ -185,7 +185,7 @@ func _check_upgrade_exchange() -> void:
 	var second := _result(2)
 	second.light = 34
 	_check(session.enter_rest(second) and session.get_state().materials == 32
-		and session.get_state().light == 36 and session.get_state().research == 4
+		and session.get_state().light == 36 and session.get_state().research == 11
 		and session.get_state().ammo == {"round": 9, "chain": 5, "grape": 2},
 		"Market bonuses stack on the entering tier's income before changing lantern level")
 	_to_upgrade(session)
@@ -202,7 +202,8 @@ func _check_upgrade_workshops() -> void:
 		session.enter_rest(result)
 		_to_upgrade(session)
 		if battle_id == 1:
-			_check(_buy(session, "C3", 1) and _buy(session, "C3", 2) and not _buy(session, "C3", 3),
+			_check(_buy(session, "A5", 1) and _buy(session, "A5", 2)
+				and _buy(session, "C3", 1) and _buy(session, "C3", 2) and not _buy(session, "C3", 3),
 				"Unaffordable research purchases are rejected")
 		else:
 			_check(_buy(session, "C3", 3) and _buy(session, "C4", 1), "Forge and repair upgrades can share the same opportunity")
@@ -253,16 +254,16 @@ func _check_militia_reserve() -> void:
 
 func _check_campaign_end() -> void:
 	var session := Session.new()
-	for battle_id in range(1, 5):
-		_check(session.enter_rest(_result(battle_id)), "Each of the first four results opens one rest")
+	for battle_id in range(1, 7):
+		_check(session.enter_rest(_result(battle_id)), "Each of the first six results opens one rest")
 		_to_upgrade(session)
 		_check(session.advance_stage() and session.start_battle().get("battle_id") == battle_id + 1,
 			"Each upgrade opportunity can advance to the next battle")
 	var before := session.get_state()
-	_check(session.enter_rest(_result(5)) and not session.is_resting()
+	_check(session.enter_rest(_result(7)) and not session.is_resting()
 		and session.retry_battle().is_empty() and session.start_battle().is_empty()
 		and not _buy(session, "A1", 1) and session.get_state().materials == before.materials,
-		"Battle five closes the campaign without issuing a fifth upgrade or port income")
+		"Battle seven closes the campaign without issuing a seventh upgrade or port income")
 
 
 func _check_battle_result_validation() -> void:

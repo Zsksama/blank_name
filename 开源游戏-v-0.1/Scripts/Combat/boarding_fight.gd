@@ -248,8 +248,12 @@ func _exchange() -> void:
 
 func _apply_exchange_damage(combat: ShipCombat, amount: float) -> float:
 	var hull_damage := minf(combat.parts.hp(ShipParts.Part.HULL), amount)
-	for part: ShipParts.Part in [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM]:
-		combat.apply_raw_damage(part, hull_damage * DAMAGE_SPLASH)
+	var splash := hull_damage * DAMAGE_SPLASH
+	for part in ShipParts.STANDARD_PARTS:
+		if part != ShipParts.Part.HULL:
+			combat.apply_raw_damage(part, splash)
+	if combat.parts.has_part(ShipParts.Part.SECOND_SAIL):
+		combat.apply_raw_damage(ShipParts.Part.SECOND_SAIL, splash)
 	combat.apply_raw_damage(ShipParts.Part.HULL, hull_damage)
 	return hull_damage
 

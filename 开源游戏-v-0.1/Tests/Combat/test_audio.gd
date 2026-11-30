@@ -21,6 +21,7 @@ func _check(ok: bool, message: String) -> void:
 
 func _make_battle(level_index: int = 0) -> Node2D:
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999, 9999)
 	var levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[level_index]]
@@ -217,7 +218,7 @@ func _test_battle_player_enemy_fort(audio: GameAudio) -> void:
 		"Exiting battle stops battle ambience")
 
 	# Level 5 storm rain ambience
-	var storm_battle := _make_battle(4)
+	var storm_battle := _make_battle(6)
 	_check(audio.is_ambient_active(&"ambient_storm_rain"), "Storm level enables ambient_storm_rain")
 	storm_battle.rain_enabled = false
 	_check(not audio.is_ambient_active(&"ambient_storm_rain"), "Disabling rain stops ambient_storm_rain")
@@ -287,16 +288,17 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.count_of(&"ui_battle_win") == 1, "Battle win plays ui_battle_win")
 	b_win.free()
 
-	# Battle normal loss SFX
+	# The first fortress breach now opens an ending even with a retry available.
 	audio.reset_stats()
 	var b_loss := _make_battle(0)
 	b_loss.defeats_left = 2
 	b_loss._finish(false)
-	_check(audio.count_of(&"ui_battle_loss") == 1 and audio.count_of(&"ui_ending") == 0,
-		"Non-final battle loss plays ui_battle_loss")
+	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 1,
+		"An early fortress breach plays the ending cue")
 	b_loss.free()
 
 	# Final defeat -> ending SFX takes priority over battle_loss
+	audio.stop_all()
 	audio.reset_stats()
 	var b_end := _make_battle(0)
 	b_end.defeats_left = 1

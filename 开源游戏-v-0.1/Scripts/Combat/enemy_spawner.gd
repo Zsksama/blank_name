@@ -14,6 +14,9 @@ const TYPES: Dictionary[EnemyShipConfig.Type, EnemyShipConfig] = {
 	EnemyShipConfig.Type.FAST: preload("res://Data/Combat/enemy_fast.tres"),
 	EnemyShipConfig.Type.NORMAL: preload("res://Data/Combat/enemy_e01.tres"),
 	EnemyShipConfig.Type.HEAVY: preload("res://Data/Combat/enemy_heavy.tres"),
+	EnemyShipConfig.Type.FIREPOWER_1: preload("res://Data/Combat/enemy_firepower_1.tres"),
+	EnemyShipConfig.Type.FIREPOWER_2: preload("res://Data/Combat/enemy_firepower_2.tres"),
+	EnemyShipConfig.Type.BOSS: preload("res://Data/Combat/enemy_boss.tres"),
 }
 const LEVELS: Array[EnemySpawnLevel] = [
 	preload("res://Data/Combat/Levels/level_01.tres"),
@@ -21,6 +24,8 @@ const LEVELS: Array[EnemySpawnLevel] = [
 	preload("res://Data/Combat/Levels/level_03.tres"),
 	preload("res://Data/Combat/Levels/level_04.tres"),
 	preload("res://Data/Combat/Levels/level_05.tres"),
+	preload("res://Data/Combat/Levels/level_06.tres"),
+	preload("res://Data/Combat/Levels/level_07.tres"),
 ]
 
 
@@ -30,6 +35,7 @@ class Arrival:
 	var offset_x: float
 	var leads_snake := false
 	var keep_entry_spacing := true
+	var opens_battle := false
 	var predecessor: Arrival
 	var ship: EnemyShip
 
@@ -49,6 +55,8 @@ var _interval: Vector2
 var _time_to_batch := 0.0
 var _time_to_entry := 0.0
 var _opening_count := 0
+var _opening_ships: Array[EnemyShipConfig] = []
+var _opening_snake_pending := false
 var _remaining: Array[EnemyShipConfig] = []
 var _snake_escorts: Array[EnemyShipConfig] = []
 var _announced: Array[Arrival] = []
@@ -77,18 +85,34 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 	var multiplier: float = DIFFICULTY_MULTIPLIERS.get(difficulty, 1.5)
 	var budget := maxf(0.0, level.budget * multiplier)
 	var money := budget
+	_opening_ships.clear()
 	required.clear()
+	var free_ships: Array[EnemyShipConfig] = []
 	for type in level.must_spawn:
-		if TYPES.has(type):
-			for i in range(level.must_spawn[type]):
-				required.append(TYPES[type])
+		var config: EnemyShipConfig = TYPES.get(type)
+		if config == null:
+			continue
+		var destination := _opening_ships if type == EnemyShipConfig.Type.BOSS else free_ships
+		for i in range(level.must_spawn[type]):
+			required.append(config)
+			destination.append(config)
 
 	purchased.clear()
 	var affordable: Array[EnemyShipConfig] = []
 	for type in level.allowed_types:
 		var config: EnemyShipConfig = TYPES.get(type)
-		if config != null and config.cost > 0 and not affordable.has(config):
+		if config != null and type != EnemyShipConfig.Type.BOSS and config.cost > 0 and not affordable.has(config):
 			affordable.append(config)
+	for type in level.opening_types:
+		var config: EnemyShipConfig = TYPES.get(type)
+		var required_index := free_ships.find(config)
+		if required_index >= 0:
+			_opening_ships.append(free_ships.pop_at(required_index))
+		elif affordable.has(config) and config.cost <= money:
+			purchased.append(config)
+			_opening_ships.append(config)
+			money -= config.cost
+	var opening_purchases := purchased.size()
 	while not affordable.is_empty():
 		# 等价于重抽买不起的类型，直接从买得起的类型里均匀抽取。
 		affordable = affordable.filter(func(config: EnemyShipConfig) -> bool: return config.cost <= money)
@@ -100,14 +124,16 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 
 	enemy_total = required.size() + purchased.size()
 	_opening_count = ceili(enemy_total * OPENING_FRACTION)
-	_remaining.assign(purchased)
+	_remaining.assign(purchased.slice(opening_purchases))
 	_snake_escorts.clear()
 	if level.reserve_required_for_snake and level.formation_pool.has(EnemySpawnLevel.Formation.SNAKE) \
-		and required.size() >= 2 and enemy_total >= MIN_SNAKE_SIZE and level.max_alive >= MIN_SNAKE_SIZE:
-		_snake_escorts.assign(required.slice(0, 2))
-		_remaining.append_array(required.slice(2))
-	else:
-		_remaining.append_array(required)
+		and free_ships.size() >= 2 and enemy_total - _opening_ships.size() >= MIN_SNAKE_SIZE \
+		and level.max_alive >= MIN_SNAKE_SIZE:
+		_snake_escorts.assign(free_ships.slice(0, 2))
+	_remaining.append_array(free_ships.slice(_snake_escorts.size()))
+	_opening_snake_pending = level.open_with_snake and level.formation_pool.has(EnemySpawnLevel.Formation.SNAKE) \
+		and level.max_alive >= MIN_SNAKE_SIZE and _remaining.size() + _snake_escorts.size() >= MIN_SNAKE_SIZE \
+		and _remaining.has(TYPES[EnemyShipConfig.Type.FIREPOWER_1])
 	_announced.clear()
 	_time_to_entry = 0.0
 	_time_to_batch = _next_interval()
@@ -132,6 +158,8 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 			for arrival in _announced:
 				if is_snake or _can_enter(arrival.lane, occupied):
 					_enter(arrival, occupied, entering)
+				elif arrival.opens_battle:
+					_opening_ships.push_front(arrival.config)
 				else:
 					_remaining.append(arrival.config)
 			_announced.clear()
@@ -160,6 +188,7 @@ func resolve_unspawned() -> int:
 	var announced := _announced.size()
 	if reserve + announced == 0:
 		return 0
+	_opening_ships.clear()
 	_remaining.clear()
 	_snake_escorts.clear()
 	_announced.clear()
@@ -188,16 +217,29 @@ func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 			empty_lanes.append(lane)
 	if slots.is_empty():
 		return empty
+	# 首次亮相的船单独入场，首领也不会被编入任何阵型。
+	if not _opening_ships.is_empty():
+		var lane := open_lanes[_rng.randi_range(0, open_lanes.size() - 1)]
+		var arrival := Arrival.new(_opening_ships.pop_front(), lane, _rng.randf_range(-28.0, 0.0))
+		arrival.opens_battle = true
+		return [arrival]
 
 	var snake_limit := mini(MAX_PER_BATCH, mini(room, _pool_size()))
-	var can_queue_snake := snake_limit >= MIN_SNAKE_SIZE and not empty_lanes.is_empty()
+	var center_index := _remaining.find(TYPES[EnemyShipConfig.Type.FIREPOWER_1])
+	var can_queue_snake := snake_limit >= MIN_SNAKE_SIZE and not empty_lanes.is_empty() \
+		and (center_index >= 0 or not _snake_escorts.is_empty())
+	if _opening_snake_pending:
+		if can_queue_snake:
+			_opening_snake_pending = false
+			return _snake(empty_lanes, snake_limit, center_index)
+		return empty
 	var available := _remaining.size()
 	if not _snake_escorts.is_empty():
 		# 为预留的头尾留足中间船，随机抽取结束后仍可成阵。
 		available -= MIN_SNAKE_SIZE - _snake_escorts.size()
 		if available == 0:
 			if can_queue_snake:
-				return _snake(empty_lanes, snake_limit)
+				return _snake(empty_lanes, snake_limit, center_index)
 			return empty
 
 	if not _level.formation_pool.is_empty() and _rng.randf() < _level.formation_chance:
@@ -205,7 +247,7 @@ func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 		match pattern:
 			EnemySpawnLevel.Formation.SNAKE:
 				if not _in_opening() and can_queue_snake:
-					return _snake(empty_lanes, snake_limit)
+					return _snake(empty_lanes, snake_limit, center_index)
 			EnemySpawnLevel.Formation.BUTTERFLY:
 				var count := mini(occupied.size(), MAX_PER_BATCH)
 				if count >= 2 and mini(room, mini(available, open_lanes.size())) >= count:
@@ -226,16 +268,19 @@ func _spread(slots: Array[int], count: int, keep_entry_spacing: bool = true) -> 
 	return batch
 
 
-func _snake(empty_lanes: Array[int], max_count: int) -> Array[Arrival]:
+func _snake(empty_lanes: Array[int], max_count: int, center_index: int) -> Array[Arrival]:
 	_formation = EnemySpawnLevel.Formation.SNAKE
 	var lane := empty_lanes[_rng.randi_range(0, empty_lanes.size() - 1)]
 	var count := _rng.randi_range(MIN_SNAKE_SIZE, max_count)
+	var center_slot := floori(count * 0.5)
+	var center: EnemyShipConfig = _remaining.pop_at(center_index) if center_index >= 0 else null
 	var head := Arrival.new(_take_snake_end(), lane, -20.0)
 	head.leads_snake = true
 	var tail := Arrival.new(_take_snake_end(), lane)
 	var column: Array[Arrival] = [head]
-	for i in range(count - 2):
-		var member := Arrival.new(_take(true, false), lane)
+	for i in range(1, count - 1):
+		var config := center if center != null and i == center_slot else _take(true, false)
+		var member := Arrival.new(config, lane)
 		member.predecessor = column.back()
 		column.append(member)
 	tail.predecessor = column.back()
@@ -263,7 +308,7 @@ func _in_opening() -> bool:
 
 
 func _pool_size() -> int:
-	return _remaining.size() + _snake_escorts.size()
+	return _opening_ships.size() + _remaining.size() + _snake_escorts.size()
 
 
 func _next_interval() -> float:

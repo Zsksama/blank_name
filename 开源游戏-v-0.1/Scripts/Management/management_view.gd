@@ -51,7 +51,7 @@ var _flytext: Dictionary[String, Label] = {}
 @onready var _calendar_day: Label = %CalendarDay
 @onready var _stage_list: VBoxContainer = %StageList
 @onready var _compass: Compass = %Compass
-@onready var _compass_choices: VBoxContainer = %CompassChoices
+@onready var _compass_choices: HBoxContainer = %CompassChoices
 @onready var _compass_hint: RichTextLabel = %CompassHint
 @onready var _story_panel: PanelContainer = %StoryPanel
 @onready var _harbor: TextureRect = %Harbor
@@ -83,7 +83,6 @@ func _ready() -> void:
 	_create_status_cells()
 	_create_activity_controls()
 	_create_compass_choices()
-	_compass_choices.sort_children.connect(_compass.queue_redraw)
 	for title in Rules.STAGE_TITLES:
 		_stage_list.add_child(_label(title, &"Muted"))
 	_previous_event.pressed.connect(_move_event.bind(-1))
@@ -260,13 +259,14 @@ func _create_compass_choices() -> void:
 	for option in Rules.OPTIONS.regular:
 		var button := Button.new()
 		button.name = "Compass_" + option.id
-		button.text = option.title
-		button.custom_minimum_size.y = 32
+		button.text = "\n".join(option.title.split(""))
+		button.accessibility_name = option.title
+		button.size_flags_horizontal = SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.pressed.connect(_choose.bind(option.id))
 		button.gui_input.connect(_on_choice_input.bind(button, option.id))
-		button.item_rect_changed.connect(_compass.queue_redraw)
+		button.item_rect_changed.connect(_compass.update_pointer)
 		_compass_choices.add_child(button)
 		_compass_buttons[option.id] = button
 

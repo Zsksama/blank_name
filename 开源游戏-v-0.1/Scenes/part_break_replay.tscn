@@ -43,6 +43,8 @@ color = Color(0.15, 0.29, 0.34, 1)
 
 [node name="Sail" type="Sprite2D" parent="Trace/Ship"]
 
+[node name="SecondSail" type="Sprite2D" parent="Trace/Ship"]
+
 [node name="Hull" type="Sprite2D" parent="Trace/Ship"]
 
 [node name="Crack" type="Line2D" parent="Trace"]

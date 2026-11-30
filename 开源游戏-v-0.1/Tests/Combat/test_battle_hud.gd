@@ -19,12 +19,13 @@ func _check(ok: bool, message: String) -> void:
 
 func _battle(storm := false, level: EnemySpawnLevel = null) -> Node2D:
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999, 9999)
 	if level != null:
 		battle.spawn_levels.assign([level])
 	elif storm:
-		var storm_levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[4]]
+		var storm_levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[6]]
 		battle.spawn_levels = storm_levels
 	root.add_child(battle)
 	battle.set_physics_process(false)

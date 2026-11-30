@@ -4,6 +4,7 @@ extends Area2D
 signal sunk(ship: EnemyShip)
 signal retreated(ship: EnemyShip)
 signal fired(origin: Vector2, velocity: Vector2, lane: int, damage: float)
+signal barrage_fired(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual)
 
 enum Action { SINK, FLEE, ATTACK_PLAYER, ATTACK_FORTRESS, ADVANCE, HOLD, ENTER_GATE }
 enum Target { NONE, PLAYER, FORTRESS }
@@ -15,6 +16,7 @@ const MIN_FRIENDLY_GAP := 90.0
 const STOP_OFFSET := 60.0
 const PATROL_RADIUS := 50.0
 const PATROL_PAUSE := 0.18
+const VOLLEY_SPREAD := 0.032
 
 
 class WeaponDeck extends Node2D:
@@ -76,7 +78,8 @@ var _patrol_goal_x := 0.0
 var _patrol_speed := 0.0
 var _deck: WeaponDeck
 var _flag: CentipedeFlag
-var _sail_destroyed := false
+var _destroyed_sails := 0
+var _barrage: BossBarrage
 
 @onready var combat: ShipCombat = $Combat
 
@@ -104,8 +107,13 @@ func _ready() -> void:
 	_deck.size = (weapon_box.shape as RectangleShape2D).size
 	_deck.parts = combat.parts
 	combat.set_part_art(ShipParts.Part.CANNON, _deck)
-	_sail_destroyed = combat.parts.condition(ShipParts.Part.SAIL) == ShipParts.Condition.DESTROYED
 	combat.parts.part_changed.connect(_on_part_changed)
+	if config.enemy_type == EnemyShipConfig.Type.BOSS and lanes != null:
+		_barrage = BossBarrage.new()
+		_barrage.name = "BossBarrage"
+		_barrage.configure(combat, lanes, config.attack_range)
+		_barrage.fired.connect(barrage_fired.emit)
+		add_child(_barrage)
 	if formation_leader:
 		_flag = CentipedeFlag.new()
 		_flag.name = "CentipedeFlag"
@@ -125,9 +133,15 @@ func set_morale(value: float, threshold: float) -> void:
 func step(delta: float, player: ShipCombat, fortress_front: float, fortress_alive: bool, battle_morale: float = INF) -> void:
 	horizontal_speed = 0.0
 	weave_strength = 0.0
-	if not combat.targetable or boarding_locked:
+	if not combat.targetable:
 		return
-	if action == Action.FLEE or battle_morale < RETREAT_MORALE_THRESHOLD or morale <= retreat_threshold:
+	if _barrage != null:
+		_barrage.advance_cooldown(delta)
+	if boarding_locked:
+		return
+	var can_retreat := _barrage == null or not combat.parts.can_fire()
+	if can_retreat and (action == Action.FLEE or battle_morale < RETREAT_MORALE_THRESHOLD or morale <= retreat_threshold):
+		cancel_barrage()
 		_flee(delta)
 		return
 
@@ -168,6 +182,8 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 		_select_target(Target.NONE)
 		combat.face(-1.0)
 		action = Action.ADVANCE if _navigate(delta, stop_x, allow_sway) else Action.HOLD
+	if _barrage != null:
+		_barrage.step(delta, player, fortress_front, fortress_alive)
 
 
 func finish_boarding(stun_seconds: float) -> void:
@@ -278,7 +294,7 @@ func _flee(delta: float) -> void:
 	combat.face(1.0)
 	var screen_right := maxf(lanes.sea_right, get_viewport_rect().end.x)
 	var half_width := config.size.x * 0.5
-	var sail_damaged := combat.parts.condition(ShipParts.Part.SAIL) != ShipParts.Condition.NORMAL
+	var sail_damaged := combat.parts.speed_multiplier() < 1.0
 	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER
 	if sail_damaged:
 		var hull_hp := combat.parts.hp(ShipParts.Part.HULL)
@@ -336,7 +352,7 @@ func sail_into_gate(lane: int, approach: Vector2, passage: Vector2, berth: Vecto
 func _aim_and_fire(point: Vector2) -> void:
 	var heading := -1.0 if point.x < global_position.x else 1.0
 	combat.face(heading)
-	if _target_delay > 0.0 or _reload > 0.0 or not combat.parts.can_fire():
+	if _barrage != null or _target_delay > 0.0 or _reload > 0.0 or not combat.parts.can_fire():
 		return
 	var origin := combat.muzzle_position(heading)
 	var launch_velocity := Projectile.velocity_for_speed(origin, point, config.projectile_speed, config.projectile_gravity)
@@ -345,23 +361,37 @@ func _aim_and_fire(point: Vector2) -> void:
 	_reload = config.attack_interval
 	if config.attack_style != Projectile.Visual.ARROW:
 		combat.recoil(heading, origin)
-	fired.emit(origin, launch_velocity, lane_index, config.attack_damage)
+	var volley_center := float(config.volley_size - 1) * 0.5
+	for index in range(config.volley_size):
+		var velocity := launch_velocity.rotated((float(index) - volley_center) * VOLLEY_SPREAD)
+		fired.emit(origin, velocity, lane_index, config.attack_damage)
 
 
 func _on_part_changed(part: ShipParts.Part, hp: float, condition: ShipParts.Condition) -> void:
-	if part == ShipParts.Part.SAIL:
-		var now_destroyed := condition == ShipParts.Condition.DESTROYED
-		if now_destroyed and not _sail_destroyed:
-			GameAudio.play(&"enemy_sail_break")
-		_sail_destroyed = now_destroyed
+	if ShipParts.is_sail(part):
+		var bit := 1 << part
+		if condition == ShipParts.Condition.DESTROYED:
+			if (_destroyed_sails & bit) == 0:
+				GameAudio.play(&"enemy_sail_break")
+			_destroyed_sails |= bit
+		else:
+			_destroyed_sails &= ~bit
 	if part == ShipParts.Part.HULL and hp <= 0.0:
 		combat.finish_if_sunk()
 	elif part == ShipParts.Part.CANNON:
 		_deck.queue_redraw()
+		if condition == ShipParts.Condition.DESTROYED:
+			cancel_barrage()
+
+
+func cancel_barrage() -> void:
+	if _barrage != null:
+		_barrage.cancel()
 
 
 func _on_sunk() -> void:
 	action = Action.SINK
+	cancel_barrage()
 	_deck.hide()
 	if _flag != null:
 		_flag.hide()

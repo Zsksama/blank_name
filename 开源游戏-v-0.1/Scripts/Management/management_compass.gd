@@ -3,12 +3,21 @@ extends Control
 signal choice_requested(id: String)
 
 const BOARD := preload("res://Assets/Art/UI/Management/sinandi.png")
-const SPOON := preload("res://Assets/Art/UI/Management/sinanshao.png")
-const POINTER_INK := Color("#9f3025")
+# 贴图以勺腹为轴，勺柄末端指向当前选项。
+const SPOON_PIVOT := Vector2(67.5, 61.0)
+const SPOON_HANDLE_TIP := Vector2(13.5, 62.5)
 
 var _choices: Dictionary[String, Button] = {}
 var _selection := ""
 var _dragging := false
+
+@onready var _spoon: Sprite2D = $Spoon
+
+
+func _ready() -> void:
+	_spoon.offset = -SPOON_PIVOT
+	item_rect_changed.connect(update_pointer)
+	update_pointer()
 
 
 func show_choices(choices: Dictionary[String, Button], interactive: bool) -> void:
@@ -17,11 +26,23 @@ func show_choices(choices: Dictionary[String, Button], interactive: bool) -> voi
 	_dragging = false
 	mouse_filter = MOUSE_FILTER_STOP if interactive else MOUSE_FILTER_IGNORE
 	mouse_default_cursor_shape = CURSOR_DRAG if interactive else CURSOR_ARROW
-	queue_redraw()
+	update_pointer()
 
 
 func set_selection(selection: String) -> void:
 	_selection = selection
+	update_pointer()
+
+
+func update_pointer() -> void:
+	_spoon.position = size * 0.5
+	_spoon.scale = Vector2.ONE * (minf(size.x, size.y) / BOARD.get_width())
+	var direction := Vector2.UP
+	var selected := _choices.get(_selection) as Button
+	if is_instance_valid(selected):
+		var target := get_global_transform().affine_inverse() * selected.get_global_rect().get_center()
+		direction = target - _spoon.position
+	_spoon.rotation = (SPOON_HANDLE_TIP - SPOON_PIVOT).angle_to(direction)
 	queue_redraw()
 
 
@@ -47,23 +68,5 @@ func _choose_point(point: Vector2) -> void:
 
 
 func _draw() -> void:
-	var side := minf(size.x, size.y)
-	var square := Vector2.ONE * side
+	var square := Vector2.ONE * minf(size.x, size.y)
 	draw_texture_rect(BOARD, Rect2((size - square) * 0.5, square), false)
-	# 勺柄原图朝左。固定朝上，用线条连到对应的选项。
-	draw_set_transform(size * 0.5, PI * 0.5)
-	draw_texture_rect(SPOON, Rect2(-square * 0.5, square), false, Color(1.5, 1.5, 1.5))
-	draw_set_transform(Vector2.ZERO)
-	var selected := _choices.get(_selection) as Button
-	if not is_instance_valid(selected):
-		return
-	var row := selected.get_global_rect()
-	var tip := Vector2(row.end.x + 4.0, row.get_center().y) - global_position
-	if tip.y >= 0.0:
-		return
-	var rail_x := tip.x + 9.0
-	draw_polyline(PackedVector2Array([
-		Vector2(size.x * 0.5, 3.0), Vector2(size.x * 0.5, -5.0),
-		Vector2(rail_x, -5.0), Vector2(rail_x, tip.y), tip,
-	]), POINTER_INK, 1.5, true)
-	draw_circle(tip, 2.5, POINTER_INK, true, -1.0, true)

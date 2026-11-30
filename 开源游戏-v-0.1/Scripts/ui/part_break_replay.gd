@@ -24,6 +24,8 @@ class ShipPose:
 	var hidden_sail: Vector4
 	var sail_texture: Texture2D
 	var sail_transform: Transform2D
+	var second_sail_texture: Texture2D
+	var second_sail_transform: Transform2D
 	var hull_transform: Transform2D
 	var hull_alpha := 0.0
 
@@ -39,6 +41,10 @@ class ShipPose:
 		if sail != null and sail.visible:
 			sail_texture = sail.texture
 			sail_transform = sail.transform
+		var second_sail := art.get_node_or_null("SecondSail") as Sprite2D
+		if second_sail != null and second_sail.visible:
+			second_sail_texture = second_sail.texture
+			second_sail_transform = second_sail.transform
 		var hull := art.get_node_or_null("HullOverlay") as Sprite2D
 		if hull != null and hull.visible:
 			hull_transform = hull.transform
@@ -87,7 +93,7 @@ class Clip:
 		var art_size := texture.get_size() * art.scale
 		zoom = minf(128.0 / art_size.x, 66.0 / art_size.y)
 		art_scale = art.scale * zoom
-		var visible_part := part if part <= ShipParts.Part.CANNON else ShipParts.Part.HULL
+		var visible_part := part if part in ship.combat.hittable_parts else ShipParts.Part.HULL
 		focus = art.to_local(ship.combat.visible_part_position(visible_part))
 
 
@@ -104,6 +110,7 @@ var _suspended := false
 @onready var _trace: ColorRect = $Trace
 @onready var _art: Sprite2D = $Trace/Ship
 @onready var _sail: Sprite2D = $Trace/Ship/Sail
+@onready var _second_sail: Sprite2D = $Trace/Ship/SecondSail
 @onready var _hull: Sprite2D = $Trace/Ship/Hull
 @onready var _crack: Line2D = $Trace/Crack
 @onready var _black: ColorRect = $Trace/Black
@@ -244,6 +251,10 @@ func _draw_pose(progress: float) -> void:
 	if pose.sail_texture != null:
 		_sail.transform = pose.sail_transform
 		_sail.flip_h = pose.flip
+	_second_sail.texture = pose.second_sail_texture
+	if pose.second_sail_texture != null:
+		_second_sail.transform = pose.second_sail_transform
+		_second_sail.flip_h = pose.flip
 	_hull.visible = pose.hull_alpha > 0.0
 	if _hull.visible:
 		_hull.transform = pose.hull_transform
@@ -255,6 +266,6 @@ func _freeze_pose() -> void:
 	_crack.position = _art.transform * _current.focus
 	_crack.show()
 	_caption.text = "%s：被破坏！" % ShipParts.PART_NAMES[_current.part]
-	var variant := 0 if _current.part == ShipParts.Part.SAIL else (
+	var variant := 0 if ShipParts.is_sail(_current.part) else (
 		2 if _current.part in [ShipParts.Part.CANNON, ShipParts.Part.RAM] else 1)
 	GameAudio.play(&"ui_part_replay_break", variant)

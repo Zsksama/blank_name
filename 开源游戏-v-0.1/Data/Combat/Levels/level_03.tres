@@ -5,9 +5,11 @@
 [resource]
 script = ExtResource("1")
 level_id = 3
-display_name = "1558-05-03"
-time_of_day = "night"
+display_name = "第 3 次来犯"
+time_of_day = "day"
 weather = "clear"
 budget = 55
-allowed_types = Array[int]([0, 1])
-formation_pool = Array[int]([2, 1])
+allowed_types = Array[int]([0, 4, 3])
+must_spawn = Dictionary[int, int]({3: 1})
+formation_pool = Array[int]([1])
+open_with_snake = true

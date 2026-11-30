@@ -348,6 +348,7 @@ func _test_last_enemy() -> void:
 
 func _battle(level: EnemySpawnLevel = null):
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.player_respawn_delay = 0.05
 	battle.turret_lanes.clear()

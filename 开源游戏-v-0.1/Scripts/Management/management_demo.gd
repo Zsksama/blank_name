@@ -41,7 +41,11 @@ func _show_battle(snapshot: Dictionary) -> void:
 
 
 func _retry() -> void:
-	_snapshot = _session.retry_battle()
+	_snapshot = _session.retry_defeat() if _session.is_finished() else _session.retry_battle()
+	if _snapshot.is_empty():
+		return
+	%MockWin.disabled = false
+	%MockLoss.disabled = false
 	_retry_count += 1
 	_render_snapshot()
 
@@ -90,7 +94,7 @@ func _return_from_battle(won: bool) -> void:
 			"rudder": maxi(0, _snapshot.ship_hp.rudder - 3),
 			"ram": maxi(0, _snapshot.ship_hp.ram - 4),
 		},
-		"fort_hp": maxi(0, _snapshot.fort_hp - (18 if won else 33)),
+		"fort_hp": maxi(0, _snapshot.fort_hp - 18) if won else 0,
 	}
 	if _session.enter_rest(result):
 		_snapshot.clear()
@@ -99,6 +103,6 @@ func _return_from_battle(won: bool) -> void:
 			_retry_status.text = "守住了港口" if won else "堡已破"
 			%MockWin.disabled = true
 			%MockLoss.disabled = true
-			%Retry.disabled = true
+			%Retry.disabled = not _session.can_retry_defeat()
 			return
 		_battle_panel.hide()

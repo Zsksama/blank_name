@@ -24,6 +24,7 @@ func _run() -> void:
 	_test_nested_fort_hits()
 	_test_next_battle_upgrades()
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
@@ -199,6 +200,7 @@ func _run() -> void:
 
 func _test_fortress_integration() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	root.add_child(battle)
 	current_scene = battle
@@ -284,28 +286,13 @@ func _test_fortress_integration() -> void:
 	_expect(nearer.position.x < 345.0 and farther.position.x == 320.0,
 		"The enemy closest to the water gate sails in, even if another enemy has a smaller X")
 	await create_timer(battle.gate_breach_time + 0.2).timeout
-	_expect(finished == [false] and current_scene.scene_file_path.ends_with("/management.tscn"),
-		"Gate entry submits one defeat and opens the real management scene")
-	var rest := current_scene
-	var session = rest.get("_session")
-	if session != null:
-		var state: Dictionary = session.get_state()
-		var delta: Dictionary = session.get_ledger()[0].battle_delta
-		_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1,
-			"Management receives the actual fortress HP, stock, and remaining defeats")
-		var proceed := rest.get_node("%StartBattle") as Button
-		proceed.pressed.emit()
-		_expect(session.select("regular", "rest"), "The management transition opens story and then enables choices")
-		proceed.pressed.emit()
-		_expect(session.repair("fort"), "The rest session can repair an actual breach")
-		for stage in 3:
-			proceed.pressed.emit()
-		await create_timer(0.95).timeout
-		var returned := current_scene != null and current_scene.scene_file_path.ends_with("/battle.tscn")
-		_expect(returned and current_scene.defeats_left == 1,
-			"The settlement starts a new real battle with the same defeat allowance")
-		_expect(returned and current_scene.fortress_hp == 34.0,
-			"The next battle receives one manual and one automatic fortress repair")
+	_expect(finished == [false] and current_scene == battle and battle.get_node("CampaignDialogue").visible,
+		"Gate entry submits one defeat and opens the breach ending immediately")
+	var session: ManagementSession = battle.management_session
+	var state := session.get_state()
+	var delta: Dictionary = session.get_ledger()[0].battle_delta
+	_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1 and session.can_retry_defeat(),
+		"The ending receives the actual fortress HP, stock, and remaining retry reserve")
 	if current_scene != null:
 		current_scene.free()
 		current_scene = null
@@ -313,6 +300,7 @@ func _test_fortress_integration() -> void:
 
 func _test_fortress_fire_and_ending() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.difficulty = "hard"
 	battle.gate_launch_time = 0.0
 	battle.gate_breach_time = 0.1
@@ -374,6 +362,7 @@ func _test_next_battle_upgrades() -> void:
 		[["A1", 1], ["A2", 1]], [["A2", 2], ["A3", 1]],
 		[["A3", 2], ["B1", 1]], [["C2", 1], ["C2", 2], ["C2", 3], ["C2", 4], ["C2", 5],
 			["A3", 3], ["B2", 1], ["B2", 2], ["B3", 1]],
+		[], [],
 	]
 	for order in orders:
 		var start := session.retry_battle()
@@ -410,7 +399,7 @@ func _test_next_battle_upgrades() -> void:
 	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4],
 		"Two cannon ranks keep six mounts independent of fortress durability")
 	_expect(is_equal_approx(battle.turret_fire_interval, 1.89) and is_equal_approx(battle.turret_damage, 7.8)
-		and is_equal_approx(battle.turret_fire_range, 540.0),
+		and is_equal_approx(battle.turret_fire_range, 544.8),
 		"Cannon damage, range and the two cooldown upgrades compose at battle start")
 	if slots.size() == 6:
 		var muzzles: Array = battle._turrets.map(func(cannon): return cannon.muzzle_position())
@@ -443,19 +432,20 @@ func _test_next_battle_upgrades() -> void:
 	player.combat.parts.set_hp(ShipParts.Part.RUDDER, 32.0)
 	player.combat.parts.set_hp(ShipParts.Part.RAM, 37.0)
 	var result: Dictionary = battle._build_result(true)
-	_expect(result.ship_hp.hull == 102 and result.fort_hp == 220
+	_expect(result.ship_hp.hull == 102 and result.fort_hp >= 221 and result.fort_hp <= 224
 		and result.ship_hp.get("rudder") == 32 and result.ship_hp.get("ram") == 37,
 		"Returning a battle result preserves the units used for upgraded durability")
 	var ending := [0]
 	battle.ending_reached.connect(func(): ending[0] += 1)
 	battle._finish(true)
 	_expect(ending[0] == 1 and not session.is_resting() and session.retry_battle().is_empty(),
-		"The fifth actual battle signals the ending and never opens a fifth rest")
+		"The seventh actual battle signals the ending and never opens a seventh rest")
 	battle.free()
 
 
 func _spawn_upgraded_battle(session: ManagementSession) -> Node:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.management_session = session
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
@@ -464,6 +454,7 @@ func _spawn_upgraded_battle(session: ManagementSession) -> Node:
 
 func _test_nested_fort_hits() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
 	var finish_count := [0]

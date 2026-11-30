@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://Scripts/Management/management_forge_qte.gd" id="5_forge"]
 [ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/rili.png" id="6_calendar"]
 [ext_resource type="Script" path="res://Scripts/Management/management_upgrade_tree.gd" id="7_upgrades"]
+[ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/sinanshao.png" id="8_spoon"]
 
 [node name="Management" type="Control" unique_id=93119527]
 texture_filter = 1
@@ -135,7 +136,7 @@ layout_mode = 2
 theme_override_constants/margin_left = 24
 theme_override_constants/margin_right = 24
 
-[node name="CompassChoices" type="VBoxContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout/ChoiceInset"]
+[node name="CompassChoices" type="HBoxContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout/ChoiceInset"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -147,6 +148,11 @@ custom_minimum_size = Vector2(0, 130)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("3_compass")
+
+[node name="Spoon" type="Sprite2D" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout/Compass"]
+self_modulate = Color(1.5, 1.5, 1.5, 1)
+texture = ExtResource("8_spoon")
+centered = false
 
 [node name="PreviewPanel" type="PanelContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn"]
 layout_mode = 2

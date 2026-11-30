@@ -16,6 +16,7 @@ var _stage_had_activity := false
 var _forge_batch: Array[String] = []
 var _forge_batches_used := 0
 var _battle_start: Dictionary
+var _defeat_checkpoint: Dictionary
 var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
 
@@ -45,6 +46,14 @@ func is_resting() -> bool:
 
 func is_finished() -> bool:
 	return _stage == Rules.Stage.FINISHED
+
+
+func get_ending() -> String:
+	if not is_finished():
+		return ""
+	if not _ledger.back().won:
+		return "breach"
+	return "vigil" if Rules.light_tier(_state.light).id == "bright" else "dim"
 
 
 func get_stage() -> Rules.Stage:
@@ -207,12 +216,35 @@ func retry_battle() -> Dictionary:
 	return _battle_start.duplicate(true)
 
 
+func can_retry_defeat() -> bool:
+	return not _defeat_checkpoint.is_empty()
+
+
+## Replay the lost battle from its opening stock, retaining the spent reserve.
+func retry_defeat() -> Dictionary:
+	if not can_retry_defeat():
+		return {}
+	var remaining: int = _state.defeats_left
+	_state = _defeat_checkpoint.state
+	_state.defeats_left = remaining
+	_battle_start = _defeat_checkpoint.start
+	_battle_start.defeats_left = remaining
+	_auto_fort_repair = _defeat_checkpoint.auto_fort_repair
+	_defeat_checkpoint.clear()
+	_ledger.pop_back()
+	_stage = Rules.Stage.BATTLE
+	changed.emit()
+	return retry_battle()
+
+
 ## Accepts the confirmed result once and pays port income when there is another battle.
 func enter_rest(result: Dictionary) -> bool:
 	if not _is_valid_result(result):
 		return false
 
 	var before := _state.duplicate(true)
+	if not result.won and result.defeats_left > 0:
+		_defeat_checkpoint = {"state": before, "start": _battle_start, "auto_fort_repair": _auto_fort_repair}
 	_apply_battle_result(result)
 	_state.battle_id = result.battle_id
 	_state.day += 1
@@ -222,8 +254,8 @@ func enter_rest(result: Dictionary) -> bool:
 		"items": [],
 	})
 	_auto_fort_repair = 0
-	_battle_start.clear()
-	if result.battle_id >= Rules.CAMPAIGN_BATTLES or (not result.won and result.defeats_left == 0):
+	_battle_start = {}
+	if not result.won or result.battle_id >= Rules.CAMPAIGN_BATTLES:
 		_stage = Rules.Stage.FINISHED
 		changed.emit()
 		return true

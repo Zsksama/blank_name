@@ -105,9 +105,16 @@ func render(state: Dictionary, active: bool) -> void:
 			var tier := Upgrades.tier(branch, rank)
 			button.text = "%s %d\n%d %s\n%s" % [mark, rank, tier.cost, currency, Upgrades.caption(branch, rank)]
 			var reason: String = ["", "前置未满足", "已升级", "材料不足" if costs_materials else "研究点不足"][status]
-			button.tooltip_text = "%s\n%s%s" % [
-				button.accessibility_name, Upgrades.description(branch, rank), "\n" + reason if not reason.is_empty() else "",
-			]
+			var prerequisite := "无" if rank == 1 else "%s 第 %d 档" % [Upgrades.BRANCHES[branch].title, rank - 1]
+			var details := PackedStringArray([
+				button.accessibility_name,
+				"花费 %d %s" % [tier.cost, "材料" if costs_materials else "研究点"],
+				_description(branch, rank),
+				"前置  %s" % prerequisite,
+			])
+			if not reason.is_empty():
+				details.append(reason)
+			button.tooltip_text = "\n".join(details)
 			button.accessibility_description = button.tooltip_text
 			if purchased:
 				button.add_theme_stylebox_override("disabled", _purchased_style)
@@ -115,6 +122,86 @@ func render(state: Dictionary, active: bool) -> void:
 			else:
 				button.add_theme_stylebox_override("disabled", _card_styles.disabled)
 				button.remove_theme_color_override("font_disabled_color")
+
+
+func _description(branch: String, rank: int) -> String:
+	var before := Upgrades.rank_effects(branch, rank - 1)
+	var after := Upgrades.rank_effects(branch, rank)
+	match branch:
+		"A1":
+			var previous := Upgrades.fort_reduction_range(rank - 1)
+			var reduced := Upgrades.fort_reduction_range(rank)
+			var previous_text := "0" if previous == Vector2i.ZERO else "%d–%d" % [previous.x, previous.y]
+			return "堡体耐久上限 %d → %d\n每次受击随机减免 %s → %d–%d 点\n最多抵扣本次伤害的 %d%%" % [
+				Rules.fort_cap(rank), Rules.fort_cap(rank + 1), previous_text, reduced.x, reduced.y,
+				roundi(Upgrades.FORT_REDUCTION_CAP * 100),
+			]
+		"A2":
+			return ("炮位 4 → 6 门\n最外侧两条航道各添 1 门" if rank == 1
+				else "增加炮位\n堡炮火力由 6 门提高到约 9 门的水平")
+		"A3":
+			return _fort_gun_description(before, after, rank)
+		"A4":
+			return "望楼同时锁定 %d → %d 艘" % [1 + before.get("watchtower_targets", 0), 1 + after.watchtower_targets]
+		"A5":
+			return "标记船只全船承伤 +%d%% → +%d%%" % [
+				50 + before.get("watchtower_damage_pct", 0), 50 + after.watchtower_damage_pct,
+			]
+		"B1":
+			var previous := Rules.ship_caps(rank)
+			var caps := Rules.ship_caps(rank + 1)
+			var parts := PackedStringArray(["各部位耐久上限"])
+			for part in Rules.PART_NAMES:
+				parts.append("%s %d → %d" % [Rules.PART_NAMES[part], previous[part], caps[part]])
+			return "\n".join(parts)
+		"B2":
+			return "完好船速 %d → %d px/s\n换道 %.1f → %.1f 秒" % [
+				25 + before.get("ship_speed", 0), 25 + after.ship_speed,
+				0.8 - before.get("lane_switch_ms", 0) / 1000.0, 0.8 - after.lane_switch_ms / 1000.0,
+			]
+		"B3":
+			var details := "基础乡兵战力 %d → %d" % [100 + before.get("boarding_power", 0), 100 + after.boarding_power]
+			if after.has("defeats_left"):
+				details += "\n重守余量 +0 → +%d 次" % after.defeats_left
+			return details
+		"C1":
+			var details := "每次入港额外材料 +%d → +%d" % [before.get("entry_materials", 0), after.entry_materials]
+			if after.has("entry_light"):
+				details += "\n每次入港额外灯火 +%d → +%d" % [before.get("entry_light", 0), after.entry_light]
+			return details
+		"C2":
+			return "兑换立即增加 %d 研究点\n每档全战役可购买 1 次" % Upgrades.tier(branch, rank).research
+		"C3":
+			return _forge_description(before, after, rank)
+		"C4":
+			return "单次维修恢复耐久上限的 %d%% → %d%%" % [
+				Rules.repair_percent({"upgrade_ranks": {"C4": rank - 1}}),
+				Rules.repair_percent({"upgrade_ranks": {"C4": rank}}),
+			]
+	return ""
+
+
+func _fort_gun_description(before: Dictionary, after: Dictionary, rank: int) -> String:
+	var details := "单发伤害为基础值的 %d%% → %d%%" % [100 + before.get("fort_damage_pct", 0), 100 + after.fort_damage_pct]
+	if rank >= 2:
+		details += "\n射程 %.1f → %.1f px" % [
+			Upgrades.FORT_BASE_RANGE * (1.0 + before.get("fort_range_pct", 0) / 100.0),
+			Upgrades.FORT_BASE_RANGE * (1.0 + after.fort_range_pct / 100.0),
+		]
+	if after.has("fort_cooldown_pct"):
+		details += "\n射击间隔缩为升级前的 %d%%" % (100 - after.fort_cooldown_pct)
+	return details
+
+
+func _forge_description(before: Dictionary, after: Dictionary, rank: int) -> String:
+	var previous_state := {"upgrade_ranks": {"C3": rank - 1}}
+	var next_state := {"upgrade_ranks": {"C3": rank}}
+	var details := "产量加成 %d%% → %d%%\n未获时机奖励时每批产量" % [before.get("forge_yield_pct", 0), after.forge_yield_pct]
+	for kind in Rules.AMMO_NAMES:
+		details += "\n%s %d → %d" % [Rules.AMMO_NAMES[kind], Rules.forge_yield(previous_state, kind), Rules.forge_yield(next_state, kind)]
+	if after.has("forge_batches"):
+		details += "\n每轮最多铸造 %d → %d 次" % [Rules.forge_limit(previous_state), Rules.forge_limit(next_state)]
+	return details
 
 
 func _heading(content: String, font_size: int) -> Label:

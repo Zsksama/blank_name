@@ -3,7 +3,7 @@ extends RefCounted
 enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED }
 
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
-const CAMPAIGN_BATTLES := 5
+const CAMPAIGN_BATTLES := 7
 
 const STAGE_IDS := ["story", "regular", "repair", "forge", "upgrade"]
 const STAGE_TITLES := ["剧情展示", "经营", "修理", "铸造", "升级"]
@@ -38,19 +38,24 @@ const SEASON_CARDS := [
 		"reward": {"light": 5},
 	},
 	{
+		"date": "正月十五", "title": "上元试灯",
+		"story": "夜色渐深，乡邻沿着河岸挂起一盏一盏的灯。",
+		"reward": {"ammo": {"round": 3}},
+	},
+	{
 		"date": "三月初八", "title": "东瓯王庙官祭",
 		"story": "乡人聚在东瓯王庙前，等候礼官行祭。",
-		"reward": {"ammo": {"round": 3}},
+		"reward": {"materials": 2},
 	},
 	{
 		"date": "五月初五", "title": "端午竞渡",
 		"story": "龙舟循着鼓声出发，两岸聚满看竞渡的乡亲。",
-		"reward": {"materials": 2},
+		"reward": {"light": 5},
 	},
 	{
 		"date": "冬至", "title": "盐场迎神祭",
 		"story": "冬至海风紧，盐场灶户聚在一处迎神。",
-		"reward": {"light": 5},
+		"reward": {"ammo": {"round": 3}},
 	},
 ]
 

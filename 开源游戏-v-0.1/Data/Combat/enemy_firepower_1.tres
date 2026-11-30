@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
+
+[resource]
+script = ExtResource("1_config")
+id = &"E-04"
+display_name = "火力船 1"
+enemy_type = 3
+cost = 4
+size = Vector2(108, 50.4)
+tint = Color(1, 0.60, 0.24, 1)
+speed = 22.0
+stop_distance = 320.0
+attack_style = 2
+attack_range = 420.0
+attack_damage = 6.0
+attack_interval = 3.0
+boarding_power = 60.0
+part_hp = PackedFloat64Array(20, 25, 20, 10, 15)

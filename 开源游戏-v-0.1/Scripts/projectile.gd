@@ -2,14 +2,14 @@ class_name Projectile
 extends Area2D
 
 signal fortress_hit(damage: float)
+signal barrage_landed(lane: int, point: Vector2, damage: float)
 
 enum Visual { CANNONBALL, ARROW, MATCHLOCK }
 
 const Ballistics := preload("res://Scripts/ballistics.gd")
 
 ## 同时接触时先处理帆，再处理火器与弓手和舰体。
-const HIT_ORDER := [0, 2, 1]
-const BLAST_PARTS := [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.HULL]
+const HIT_ORDER := [ShipParts.Part.SAIL, ShipParts.Part.SECOND_SAIL, ShipParts.Part.CANNON, ShipParts.Part.HULL]
 
 
 class Impact:
@@ -57,6 +57,8 @@ var _puff_timer := 0.0
 var _spent := false
 var _fortress_edge_x := INF
 var _hit_parts: Dictionary[int, int] = {}
+var _landing_point := Vector2.ZERO
+var _landing_time := 0.0
 
 @onready var _sprite: Sprite2D = $Sprite2D
 @onready var _radius: float = ($CollisionShape2D.shape as CircleShape2D).radius
@@ -85,6 +87,11 @@ func draw_over_fortress(edge_x: float, fort_z: int) -> void:
 	z_index = fort_z + 1
 
 
+func land_at(point: Vector2, flight_time: float) -> void:
+	_landing_point = point
+	_landing_time = flight_time
+
+
 func _draw() -> void:
 	if visual != Visual.ARROW:
 		return
@@ -100,23 +107,33 @@ func _physics_process(delta: float) -> void:
 	if _spent:
 		return
 	var start := global_position
-	var next_velocity := Ballistics.step_velocity(velocity, arc_gravity, drag_k, delta)
-	var end := Ballistics.step_position(start, velocity, next_velocity, delta)
+	var aimed_landing := _landing_time > 0.0
+	var step := minf(delta, _landing_time) if aimed_landing else delta
+	var next_velocity := Ballistics.step_velocity(velocity, arc_gravity, drag_k, step)
+	var end := Ballistics.step_position(start, velocity, next_velocity, step)
 	velocity = next_velocity
 
-	var water_y := INF if lanes == null else lanes.to_global(Vector2(0.0, lanes.lane_bottom_y(lane_index))).y
-	var water_fraction := Ballistics.water_fraction(start, end, water_y)
-	var submerged := start.y > water_y
-	if water_fraction <= 1.0:
-		end = Vector2(lerpf(start.x, end.x, water_fraction), water_y)
-	if not submerged and _resolve_hits(start, end):
-		return
-	if water_fraction <= 1.0:
-		_stop(end)
-		if not submerged:
-			_explode(end)
-			lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player)
-		return
+	if aimed_landing:
+		# A warning marks a surface area, so only the planned landing can inflict damage.
+		_landing_time -= step
+		if is_zero_approx(_landing_time):
+			_stop(_landing_point)
+			barrage_landed.emit(lane_index, _landing_point, damage)
+			return
+	else:
+		var water_y := INF if lanes == null else lanes.to_global(Vector2(0.0, lanes.lane_bottom_y(lane_index))).y
+		var water_fraction := Ballistics.water_fraction(start, end, water_y)
+		var submerged := start.y > water_y
+		if water_fraction <= 1.0:
+			end = Vector2(lerpf(start.x, end.x, water_fraction), water_y)
+		if not submerged and _resolve_hits(start, end):
+			return
+		if water_fraction <= 1.0:
+			_stop(end)
+			if not submerged:
+				_explode(end)
+				lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player)
+			return
 	global_position = end
 	if end.x >= _fortress_edge_x:
 		_fortress_edge_x = INF
@@ -167,15 +184,14 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 		var envelope := ship.hitbox_bounds().grow(_radius)
 		if _entry_fraction(from, motion, envelope) < 0.0:
 			continue
-		for index in range(3):
-			var part := index as ShipParts.Part
+		for part in ship.hittable_parts:
 			var entry := _entry_fraction(from, motion, ship.hitbox(part).grow(_radius))
 			if entry >= 0.0:
 				impacts.append(Impact.new(entry, ship, part))
 
 	impacts.sort_custom(func(a: Impact, b: Impact) -> bool:
 		if a.entry == b.entry:
-			return HIT_ORDER[a.part] < HIT_ORDER[b.part]
+			return HIT_ORDER.find(a.part) < HIT_ORDER.find(b.part)
 		return a.entry < b.entry
 	)
 
@@ -197,7 +213,7 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 			_explode(point)
 			return true
 		# 按命中前的状态判定，打坏火器的这一发仍会被挡下。
-		var penetrable := impact.part == ShipParts.Part.SAIL or (impact.part == ShipParts.Part.CANNON
+		var penetrable := ShipParts.is_sail(impact.part) or (impact.part == ShipParts.Part.CANNON
 			and ship.parts.condition(impact.part) == ShipParts.Condition.DESTROYED)
 		ship.receive_hit(impact.part, ammo, damage, point, from_player)
 		if not penetrable:
@@ -242,7 +258,7 @@ func _explode(point: Vector2) -> void:
 		var hull_distance := point.distance_to(point.clamp(bounds.position, bounds.end))
 		if hull_distance > explode_radius:
 			continue
-		for part in BLAST_PARTS:
+		for part in ship.hittable_parts:
 			var box := ship.hitbox(part)
 			var closest := point.clamp(box.position, box.end)
 			var distance := point.distance_to(closest)

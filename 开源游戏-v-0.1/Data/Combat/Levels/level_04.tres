@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("1")
 level_id = 4
-display_name = "1558-05-04"
+display_name = "第 4 次来犯"
 time_of_day = "night"
 weather = "clear"
-budget = 62
-allowed_types = Array[int]([0, 1, 2])
-must_spawn = Dictionary[int, int]({2: 1})
+budget = 68
+allowed_types = Array[int]([0, 4, 3, 1])
+opening_types = Array[int]([1])
 formation_pool = Array[int]([1, 2])

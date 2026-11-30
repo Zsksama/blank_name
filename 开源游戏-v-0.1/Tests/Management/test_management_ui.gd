@@ -2,6 +2,7 @@ extends SceneTree
 
 const MANAGEMENT := "res://Scenes/Management/management.tscn"
 const SESSION := "res://Scripts/Management/management_session.gd"
+const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 
 var _checks := 0
 var _failures := 0
@@ -12,6 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_check_upgrade_costs()
 	root.size = Vector2i(1280, 720)
 	var view := (load(MANAGEMENT) as PackedScene).instantiate() as Control
 	var session = (load(SESSION) as Script).new()
@@ -33,6 +35,25 @@ func _run() -> void:
 	view.free()
 	print("Management UI checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_upgrade_costs() -> void:
+	var prices := {
+		"A1": [1, 2, 2], "A2": [2, 3], "A3": [2, 2, 3], "A4": [2, 2, 3], "A5": [2, 2, 3],
+		"B1": [1, 2, 2], "B2": [2, 2], "B3": [2, 2, 3],
+		"C1": [1, 2, 2], "C2": [2, 4, 6, 7, 8], "C3": [2, 2, 3], "C4": [1, 2],
+	}
+	var research_total := 0
+	for branch in prices:
+		var costs := []
+		for index in range(prices[branch].size()):
+			var cost: int = Upgrades.tier(branch, index + 1).cost
+			costs.append(cost)
+			if Upgrades.currency(branch) == "research":
+				research_total += cost
+		_check(costs == prices[branch], "%s uses the approved costs for every rank" % branch)
+	_check(research_total == 62 and Upgrades.currency("C2") == "materials",
+		"The entire upgrade tree costs 62 research points with artisans paid in materials")
 
 
 func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary], story: Button) -> void:
@@ -60,19 +81,27 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(steps.global_position.y > compass.get_global_rect().end.y
 		and calendar.size.x < 128 and calendar.get_global_rect().end.x <= steps.global_position.x,
 		"The smaller calendar and event list fit side by side at the bottom left")
+	var compass_mobilize := _button(view, "Compass_mobilize")
 	var compass_rest := _button(view, "Compass_rest")
 	var compass_trade := _button(view, "Compass_trade")
-	_check(compass_rest != null and compass_trade != null and compass_rest.button_pressed
-		and compass_rest.global_position.y < compass_trade.global_position.y
+	_check(compass_mobilize.text == "积\n极\n备\n战" and compass_rest.text == "平\n安\n度\n日"
+		and compass_trade.text == "大\n力\n经\n营", "Compass options read top to bottom without rotating the glyphs")
+	_check(compass_rest.button_pressed and compass_mobilize.global_position.x < compass_rest.global_position.x
+		and compass_rest.global_position.x < compass_trade.global_position.x
+		and compass_mobilize.global_position.y == compass_trade.global_position.y
 		and compass_trade.get_global_rect().end.y <= compass.global_position.y,
-		"The selected option appears in a vertical stack above the compass")
+		"The selected option appears in a horizontal row of columns above the compass")
+	_check(_spoon_points_at(compass, compass_rest), "The center option aligns with the spoon handle")
 	if previous != null and next != null and compass_trade != null:
 		_move_mouse(compass.get_global_rect().get_center())
 		_send_mouse_button(compass.get_global_rect().get_center(), true)
 		_move_mouse(compass_trade.get_global_rect().get_center(), MOUSE_BUTTON_MASK_LEFT)
 		_send_mouse_button(compass_trade.get_global_rect().get_center(), false)
 		await process_frame
-		_check(session.get_selection() == "trade", "Dragging the spoon upward selects the row it reaches")
+		_check(session.get_selection() == "trade" and _spoon_points_at(compass, compass_trade),
+			"Dragging the spoon selects the right-hand column and turns the handle toward it")
+		await _click(compass_mobilize)
+		_check(_spoon_points_at(compass, compass_mobilize), "Clicking the left-hand column turns the spoon toward it")
 		await _click(compass_trade)
 		await _click(compass_trade)
 		_check(session.get_selection() == "trade" and _button(view, "trade").button_pressed and compass_trade.button_pressed,
@@ -145,16 +174,17 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		return
 	_check(ship.is_visible_in_tree() and not ship.disabled and next_ship.disabled and top_ship.disabled,
 		"An unbought branch offers only its first rank")
-	_check(ship.tooltip_text.contains("+10") and next_ship.tooltip_text.contains("前置"),
-		"Hover text exposes numerical gains and the missing prerequisite")
+	_check(ship.tooltip_text.contains("舰体 100 → 110") and next_ship.tooltip_text.contains("船体 第 1 档")
+		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("60%"),
+		"Hover text gives before and after durability, the reduction cap and the exact prerequisite")
 	await _click(ship)
 	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2
 		and ledger.text.contains("船体") and departures.is_empty(), "A purchase applies instantly and opens the next rank without leaving")
 	await _click(fort)
-	_check(session.get_state().fort_level == 2 and session.get_state().research == 4,
+	_check(session.get_state().fort_level == 2 and session.get_state().research == 8,
 		"The player can buy on the other branch in the same opportunity")
 	await _click(artisan)
-	_check(session.get_state().research == 5 and session.get_state().materials == 10,
+	_check(session.get_state().research == 9 and session.get_state().materials == 10,
 		"An artisan node spends materials and makes research immediately available")
 	await _click(previous)
 	_check(session.get_stage() == 4 and not _button(view, "ForgeButton").is_visible_in_tree()
@@ -167,6 +197,15 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 
 func _button(view: Control, node_name: String) -> Button:
 	return view.find_child(node_name, true, false) as Button
+
+
+func _spoon_points_at(compass: Control, choice: Button) -> bool:
+	var spoon := compass.get_node_or_null("Spoon") as Sprite2D
+	if spoon == null or not spoon.is_visible_in_tree():
+		return false
+	var target_direction := spoon.global_position.direction_to(choice.get_global_rect().get_center())
+	var handle_tip := spoon.to_global(spoon.offset + Vector2(13.5, 62.5))
+	return target_direction.dot(spoon.global_position.direction_to(handle_tip)) > 0.9999
 
 
 func _click(button: Button, double_click: bool = false) -> void:

@@ -92,7 +92,7 @@ func enable_part_break_audio() -> void:
 
 func _sync_part_conditions() -> void:
 	_part_conditions.clear()
-	for part in ShipParts.Part.values():
+	for part in ShipParts.STANDARD_PARTS:
 		_part_conditions.append(combat.parts.condition(part))
 
 
@@ -227,7 +227,7 @@ func _apply_lane_pose() -> void:
 
 
 func _update_repair(delta: float) -> void:
-	for part in ShipParts.Part.values():
+	for part in ShipParts.STANDARD_PARTS:
 		var full := combat.parts.max_hp(part)
 		var condition := combat.parts.condition(part)
 		if condition == ShipParts.Condition.NORMAL:
@@ -270,7 +270,7 @@ func sail_from_gate(lane: int, berth: Vector2, passage: Vector2, approach: Vecto
 	if _sink_tween != null:
 		_sink_tween.kill()
 	if combat.parts.is_sunk():
-		for part in ShipParts.Part.values():
+		for part in ShipParts.STANDARD_PARTS:
 			combat.parts.set_hp(part, combat.parts.max_hp(part))
 		_sync_part_conditions()
 		combat.reset_sinking_pose()
