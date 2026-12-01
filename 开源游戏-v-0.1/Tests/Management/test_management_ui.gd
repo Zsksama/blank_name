@@ -33,6 +33,7 @@ func _run() -> void:
 	if story != null:
 		await _play_rest(view, session, departures, story)
 	view.free()
+	await _check_seasonal_cards()
 	print("Management UI checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
 
@@ -56,11 +57,56 @@ func _check_upgrade_costs() -> void:
 		"The entire upgrade tree costs 62 research points with artisans paid in materials")
 
 
+func _check_seasonal_cards() -> void:
+	var scene := load(MANAGEMENT) as PackedScene
+	var session_script := load(SESSION) as Script
+	for battle_id in range(1, 7):
+		var session = session_script.new("normal", battle_id)
+		var result: Dictionary = session.retry_battle()
+		result.won = true
+		session.enter_rest(result)
+		var view := scene.instantiate() as Control
+		view.bind_session(session)
+		root.add_child(view)
+		await process_frame
+		await process_frame
+		var body := view.get_node("%Story") as Label
+		var hint := view.get_node("%CompassHint") as RichTextLabel
+		_check(body.text.count("\n") == 2 and body.get_line_count() == 3 and hint.text.contains("今日补给"),
+			"Seasonal card %d renders as three lines with its reward shown separately" % battle_id)
+		view.free()
+
+	var quiet_session = session_script.new()
+	quiet_session.story_enabled = false
+	var result: Dictionary = quiet_session.retry_battle()
+	result.won = true
+	quiet_session.enter_rest(result)
+	var quiet_view := scene.instantiate() as Control
+	quiet_view.bind_session(quiet_session)
+	root.add_child(quiet_view)
+	await process_frame
+	await process_frame
+	var title := quiet_view.get_node("%EventTitle") as Label
+	var reward := quiet_view.get_node("%Story") as Label
+	_check(title.text == "时令补给" and reward.text == "今日免费获得  材料 +2",
+		"Story-disabled management presents the seasonal reward without the story card")
+	var materials: int = quiet_session.get_state().materials
+	await _click(_button(quiet_view, "ContinueStory"))
+	_check(quiet_session.get_stage() == 1 and quiet_session.get_state().materials == materials + 2,
+		"Confirming the story-disabled stage grants the seasonal reward and advances")
+	quiet_view.free()
+
+
 func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary], story: Button) -> void:
 	var start := _button(view, "StartBattle")
 	var ledger := view.get_node("%LedgerBody") as RichTextLabel
 	var compass := view.get_node("%Compass") as Control
 	var supplies := view.get_node("%Supplies") as Control
+	var ammo_files := {"round": "solid.png", "chain": "anti_sail.png", "grape": "explosive.png"}
+	for kind in ammo_files:
+		var icon := supplies.find_child("Ammo_" + kind, true, false) as TextureRect
+		_check(icon != null and icon.texture != null and icon.texture.resource_path.get_file() == ammo_files[kind],
+			"Management supplies show the matching art next to %s stock" % kind)
 	_check(start.text == "下一阶段" and compass.is_visible_in_tree(), "The persistent UI is present on story")
 	await _click(story)
 	_check(session.get_stage() == 1 and start.disabled, "Continue advances once and management requires a choice")
@@ -135,8 +181,11 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 
 	await _click(next if next != null else start)
 	_check(session.get_stage() == 3 and compass.is_visible_in_tree(), "Forge opens with the compass still visible")
-	for kind in ["round", "chain", "grape"]:
-		await _click(_button(view, "Forge_" + kind))
+	for kind in ammo_files:
+		var option := _button(view, "Forge_" + kind)
+		_check(option.icon != null and option.icon.resource_path.get_file() == ammo_files[kind],
+			"Forge option shows the matching art for %s" % kind)
+		await _click(option)
 	var before: Dictionary = session.get_state()
 	await _click(_button(view, "ForgeButton"))
 	_check(session.is_forging() and start.disabled and (previous == null or previous.disabled)

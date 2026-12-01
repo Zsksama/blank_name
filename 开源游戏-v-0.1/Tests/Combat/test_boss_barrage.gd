@@ -3,6 +3,7 @@ extends SceneTree
 const BATTLE := preload("res://Scenes/battle.tscn")
 const BOSS := "res://Data/Combat/enemy_boss.tres"
 const FIREPOWER_2 := "res://Data/Combat/enemy_firepower_2.tres"
+const Session := preload("res://Scripts/Management/management_session.gd")
 
 var _checks := 0
 var _failures := 0
@@ -21,6 +22,8 @@ func _run() -> void:
 		_test_impacts(false, false)
 		_test_partial_dodge()
 		_test_boarding_splash()
+		await _test_boss_sequence()
+		await _test_boss_hints()
 	else:
 		_check(false, "The new enemy configs are present")
 	print("Boss barrage checks: %d/%d passed" % [_checks - _failures, _checks])
@@ -59,23 +62,23 @@ func _test_cancel() -> void:
 		return
 	var parts := boss.combat.parts
 	var second_sail := 5 as ShipParts.Part
-	_check(parts.max_hp(ShipParts.Part.SAIL) == 80.0 and parts.max_hp(second_sail) == 80.0
-		and parts.max_hp(ShipParts.Part.CANNON) == 300.0
+	_check(parts.max_hp(ShipParts.Part.SAIL) == 400.0 and parts.max_hp(second_sail) == 400.0
+		and parts.max_hp(ShipParts.Part.HULL) == 1300.0 and parts.max_hp(ShipParts.Part.CANNON) == 1500.0
 		and not boss.combat.hitbox(ShipParts.Part.SAIL).intersects(boss.combat.hitbox(second_sail)),
-		"Two independent sails and the 300-HP gun deck have separate hitboxes")
+		"The hull, both independent sails and the gun deck start at five times their old HP")
 	boss.step(0.01, player.combat, front, true)
 	boss.step(3.48, player.combat, front, true)
 	_check(not barrage.visible, "The first 3.5 seconds of charging have no red warning")
 	boss.step(0.03, player.combat, front, true)
 	_check(barrage.visible, "The red warning appears 2.5 seconds before firing")
-	boss.combat.receive_hit(second_sail, ShipParts.Ammo.ANTI_SAIL, 100.0)
-	_check(barrage.visible and parts.hp(ShipParts.Part.SAIL) == 80.0 and parts.hp(second_sail) == 0.0,
+	boss.combat.receive_hit(second_sail, ShipParts.Ammo.ANTI_SAIL, 500.0)
+	_check(barrage.visible and parts.hp(ShipParts.Part.SAIL) == 400.0 and parts.hp(second_sail) == 0.0,
 		"Destroying a sail leaves the other sail and the warning intact")
-	boss.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 355.0)
+	boss.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 1800.0)
 	boss.step(3.0, player.combat, front, true)
 	_check(not barrage.visible and battle.get_node("Projectiles").get_child_count() == 0,
 		"Destroying the charged gun deck clears the warning and prevents every shot")
-	parts.set_hp(ShipParts.Part.CANNON, 300.0)
+	parts.set_hp(ShipParts.Part.CANNON, 1500.0)
 	boss.step(10.8, player.combat, front, true)
 	boss.step(3.5, player.combat, front, true)
 	_check(not barrage.visible, "Cancellation starts a fresh 14-second cooldown before charging again")
@@ -163,18 +166,118 @@ func _test_boarding_splash() -> void:
 	var boarding := battle.get_node("Boarding") as BoardingFight
 	boarding._apply_exchange_damage(boss.combat, 20.0)
 	var parts := boss.combat.parts
-	_check(parts.hp(ShipParts.Part.HULL) == 240.0 and parts.hp(ShipParts.Part.SAIL) == 74.0
-		and parts.hp(ShipParts.Part.SECOND_SAIL) == 74.0,
+	_check(parts.hp(ShipParts.Part.HULL) == 1280.0 and parts.hp(ShipParts.Part.SAIL) == 394.0
+		and parts.hp(ShipParts.Part.SECOND_SAIL) == 394.0,
 		"Boarding applies the existing spill damage to both of the boss's sails")
 	battle.free()
 
 
-func _setup() -> Node2D:
+func _test_boss_sequence() -> void:
+	var battle := _setup(7, 1.0)
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var boss_count := 0
+	for wave in range(3):
+		var bosses := _live_bosses(battle)
+		for step in range(10):
+			if not bosses.is_empty():
+				break
+			battle._update_spawn(1.0)
+			bosses = _live_bosses(battle)
+		_check(bosses.size() == 1, "Boss %d arrives after its predecessor is sunk" % (wave + 1))
+		if bosses.size() != 1:
+			break
+		var boss := bosses[0]
+		boss_count += 1
+		var overlap := false
+		for step in range(6):
+			battle._update_spawn(1.0)
+			overlap = overlap or _live_bosses(battle).size() != 1
+		_check(not overlap, "A surviving boss holds the next boss in reserve")
+		if wave == 0:
+			battle.morale_bias = -1.0
+			battle._begin_retreat_if_needed()
+			boss.combat.parts.set_hp(ShipParts.Part.CANNON, 0.0)
+			boss.step(0.1, player.combat, _front(battle), true, battle.enemy_morale)
+			_check(boss.action != EnemyShip.Action.FLEE,
+				"Low morale cannot remove a boss whose gun deck has been destroyed")
+		boss.combat.apply_raw_damage(ShipParts.Part.HULL, 1300.0)
+		if wave < 2:
+			_check(not battle._victory_pending and not battle.is_over,
+				"The battle remains open while another boss is due")
+	_check(boss_count == 3 and _live_bosses(battle).is_empty(), "Exactly three bosses can be sunk in battle seven")
+	for escort: EnemyShip in battle._live_enemies():
+		escort.combat.apply_raw_damage(ShipParts.Part.HULL, 1000.0)
+	await process_frame
+	_check(battle.is_over and battle.management_session.get_ending() in ["dim", "vigil"],
+		"Sinking the third boss and clearing the escorts reaches the victory ending")
+	battle.free()
+
+
+func _live_bosses(battle: Node2D) -> Array[EnemyShip]:
+	var ships: Array[EnemyShip] = battle._live_enemies()
+	return ships.filter(func(ship: EnemyShip): return ship.config.enemy_type == EnemyShipConfig.Type.BOSS)
+
+
+func _test_boss_hints() -> void:
+	var battle := _setup(7)
+	var hint := battle.get_node_or_null("BossHint") as Control
+	_check(hint != null, "Battle seven has a non-modal boss hint panel")
+	if hint == null:
+		battle.free()
+		return
+	var line := hint.get_node("Text") as Label
+	var front := _front(battle)
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var boss: EnemyShip = battle.spawn_enemy(2, load(BOSS), 1600.0)
+	battle._process(0.0)
+	_check(not hint.visible, "The arrival hint waits until the boss enters the visible screen")
+	boss.position.x = front + 400.0
+	battle._process(0.0)
+	_check(hint.visible and line.text.contains("两张黑帆") and not paused,
+		"The visible boss shows its arrival line without pausing")
+	await process_frame
+	_check(hint.size.y <= 120.0 and hint.get_global_rect().encloses(line.get_global_rect()),
+		"The wrapping text fits inside a compact hint panel")
+	var previous_canvas := root.canvas_transform
+	root.canvas_transform = Transform2D(0.0, Vector2(2.6, 2.6), 0.0, Vector2(-500.0, -250.0))
+	battle._process(0.0)
+	var hint_transform := hint.get_global_transform_with_canvas()
+	_check(hint_transform.origin.is_equal_approx(Vector2(24.0, 90.0))
+		and hint_transform.get_scale().is_equal_approx(Vector2.ONE),
+		"The hint stays at normal size in the top-left during a boarding zoom")
+	root.canvas_transform = previous_canvas
+	battle._process(0.0)
+	var empty_notice := battle.get_node("HUD/AmmoAndParts/EmptyMessage") as Label
+	_check(not hint.get_global_rect().intersects(empty_notice.get_global_rect()),
+		"The hint does not cover the empty-ammo notice next to it")
+	boss.step(0.01, player.combat, front, true)
+	boss.step(3.51, player.combat, front, true)
+	_check(hint.visible and line.text.contains("海面亮红圈"), "The first red circle replaces the arrival line")
+	boss.combat.apply_raw_damage(ShipParts.Part.CANNON, 1500.0)
+	_check(hint.visible and line.text.contains("火器打哑了"), "An actual gun-deck interruption replaces the warning")
+	boss.combat.apply_raw_damage(ShipParts.Part.HULL, 1300.0)
+	var next_boss: EnemyShip = battle.spawn_enemy(2, load(BOSS), front + 400.0)
+	battle._process(0.0)
+	next_boss.step(0.01, player.combat, front, true)
+	next_boss.step(3.51, player.combat, front, true)
+	_check(line.text.contains("火器打哑了"), "Subsequent bosses do not repeat the arrival and first-circle hints")
+	next_boss.step(2.51, player.combat, front, true)
+	_check(line.text.contains("火器打哑了"), "The impact hint waits for the uncancelled shells to land")
+	for shell: Projectile in battle.get_node("Projectiles").get_children():
+		shell._physics_process(0.85)
+	_check(hint.visible and line.text.contains("好大的水花"), "Only a real barrage landing shows the impact hint")
+	await create_timer(2.2).timeout
+	_check(not hint.visible, "The current hint clears after about two seconds")
+	battle.free()
+
+
+func _setup(battle_id: int = 1, spawn_interval: float = 9999.0) -> Node2D:
 	var battle := BATTLE.instantiate()
 	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_seed = 20
-	battle.spawn_interval_range = Vector2(9999, 9999)
+	battle.spawn_interval_range = Vector2(spawn_interval, spawn_interval)
+	battle.management_session = Session.new("normal", battle_id)
 	root.add_child(battle)
 	battle.set_physics_process(false)
 	var player: PlayerShip = battle.get_node("PlayerShip")

@@ -45,6 +45,7 @@ func _run() -> void:
 	_test_lamp_art(battle)
 	if ammunition != null:
 		await process_frame
+		_test_ammo_art(battle, ammunition)
 		await _test_hud(battle, player, ammunition)
 
 	player.lock_controls()
@@ -105,6 +106,28 @@ func _test_lamp_art(battle: Node2D) -> void:
 			and frame.region.position.x == sample[1], "Battle uses the expected lantern frame at %d" % sample[0])
 
 
+func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:
+	var projectiles := battle.get_node("Projectiles")
+	var ammo_files := ["solid.png", "anti_sail.png", "explosive.png"]
+	var ammo_types := [ShipParts.Ammo.SOLID, ShipParts.Ammo.ANTI_SAIL, ShipParts.Ammo.EXPLOSIVE]
+	for index in range(ammo_files.size()):
+		var filename: String = ammo_files[index]
+		var button := ammunition.get_node("Ammo%d" % (index + 1)) as Button
+		_check(button.icon != null and button.icon.resource_path.get_file() == filename,
+			"Battle capsule uses the delivered ammo art for slot %d" % index)
+		battle._on_player_shot(Vector2(700, 220), Vector2(850, -100), 1, ammo_types[index])
+		var projectile := projectiles.get_child(-1) as Projectile
+		var sprite := projectile.get_node("Sprite2D") as Sprite2D
+		_check(sprite.texture.resource_path.get_file() == filename and sprite.texture.get_size() == Vector2(50, 50),
+			"The player's shot uses the matching 50px projectile texture for slot %d" % index)
+		projectile.free()
+	var fortress_shell: Projectile = battle.launch_projectile(Vector2(0, 220), Vector2(850, 0), 1,
+		ShipCombat.Team.ALLY, 1.0, ShipParts.Ammo.SOLID, 0.0)
+	var fortress_sprite := fortress_shell.get_node("Sprite2D") as Sprite2D
+	_check(fortress_sprite.texture.resource_path.get_file() == "cannonball.png", "Fortress shells retain their own art")
+	fortress_shell.free()
+
+
 func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	var hud = battle.get_node("HUD")
 	var weapon: PlayerWeapon = player.get_node("Combat/Weapon")
@@ -112,9 +135,12 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	var second := ammunition.get_node("Ammo2") as Button
 	var third := ammunition.get_node("Ammo3") as Button
 	var ring = hud.get_node("ReloadRing")
+	var lamp := hud.get_node("Lamp") as TextureRect
 	_check(ring.position.x > battle.get_node("Lanes").sea_left
 		and ammunition.get_global_rect().position.x > battle.get_node("Lanes").sea_left,
 		"The ammunition and reloading controls leave the whole fortress visible")
+	_check(third.get_global_rect().end.x <= lamp.get_global_rect().position.x,
+		"The loaded ammo capsules, including the rightmost count, fit before the lantern")
 	_check(first.text.contains(str(weapon.ammo[0])) and first.button_pressed, "Selected ammo has a count and highlight")
 	var original_ammo := weapon.ammo.duplicate()
 	await _click(second.get_global_rect().get_center())

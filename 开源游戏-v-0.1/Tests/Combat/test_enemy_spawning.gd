@@ -42,7 +42,7 @@ func _test_level_rosters() -> void:
 	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
 	var budgets := [30, 42, 55, 68, 80, 95, 110]
 	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
-	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5]]
+	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5, 5, 5]]
 	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
 	_check(EnemySpawner.LEVELS.size() == 7, "The production campaign has seven enemy rosters")
 	for index in range(mini(EnemySpawner.LEVELS.size(), budgets.size())):
@@ -196,7 +196,7 @@ func _test_new_enemy_stats() -> void:
 	var expected := [
 		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
 		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
-		[EnemyShipConfig.Type.BOSS, [80.0, 260.0, 300.0, 30.0, 40.0, 80.0], 8.0, 260.0, 450.0, 300.0, 2.5, 25],
+		[EnemyShipConfig.Type.BOSS, [400.0, 1300.0, 1500.0, 30.0, 40.0, 400.0], 8.0, 260.0, 450.0, 300.0, 2.5, 25],
 	]
 	for stats: Array in expected:
 		var config: EnemyShipConfig = types.get(stats[0])

@@ -5,6 +5,8 @@ signal sunk(ship: EnemyShip)
 signal retreated(ship: EnemyShip)
 signal fired(origin: Vector2, velocity: Vector2, lane: int, damage: float)
 signal barrage_fired(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual)
+signal barrage_warning_shown
+signal barrage_interrupted
 
 enum Action { SINK, FLEE, ATTACK_PLAYER, ATTACK_FORTRESS, ADVANCE, HOLD, ENTER_GATE }
 enum Target { NONE, PLAYER, FORTRESS }
@@ -113,6 +115,8 @@ func _ready() -> void:
 		_barrage.name = "BossBarrage"
 		_barrage.configure(combat, lanes, config.attack_range)
 		_barrage.fired.connect(barrage_fired.emit)
+		_barrage.warning_shown.connect(barrage_warning_shown.emit)
+		_barrage.interrupted.connect(barrage_interrupted.emit)
 		add_child(_barrage)
 	if formation_leader:
 		_flag = CentipedeFlag.new()
@@ -139,7 +143,7 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 		_barrage.advance_cooldown(delta)
 	if boarding_locked:
 		return
-	var can_retreat := _barrage == null or not combat.parts.can_fire()
+	var can_retreat := _barrage == null
 	if can_retreat and (action == Action.FLEE or battle_morale < RETREAT_MORALE_THRESHOLD or morale <= retreat_threshold):
 		cancel_barrage()
 		_flee(delta)
@@ -380,8 +384,8 @@ func _on_part_changed(part: ShipParts.Part, hp: float, condition: ShipParts.Cond
 		combat.finish_if_sunk()
 	elif part == ShipParts.Part.CANNON:
 		_deck.queue_redraw()
-		if condition == ShipParts.Condition.DESTROYED:
-			cancel_barrage()
+		if condition == ShipParts.Condition.DESTROYED and _barrage != null:
+			_barrage.interrupt()
 
 
 func cancel_barrage() -> void:

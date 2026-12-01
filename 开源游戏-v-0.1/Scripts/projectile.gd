@@ -7,6 +7,8 @@ signal barrage_landed(lane: int, point: Vector2, damage: float)
 enum Visual { CANNONBALL, ARROW, MATCHLOCK }
 
 const Ballistics := preload("res://Scripts/ballistics.gd")
+const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
+const PLAYER_AMMO_MATERIAL := preload("res://Assets/Art/Ammo/player_projectile_material.tres")
 
 ## 同时接触时先处理帆，再处理火器与弓手和舰体。
 const HIT_ORDER := [ShipParts.Part.SAIL, ShipParts.Part.SECOND_SAIL, ShipParts.Part.CANNON, ShipParts.Part.HULL]
@@ -70,6 +72,12 @@ func _ready() -> void:
 	if team == ShipCombat.Team.ENEMY:
 		_sprite.modulate = Color(1.0, 0.66, 0.49)
 	match visual:
+		Visual.CANNONBALL:
+			if from_player:
+				_sprite.texture = AmmoArt.BY_TYPE[ammo]
+				_sprite.scale = Vector2(0.4, 0.4)
+				_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				_sprite.material = PLAYER_AMMO_MATERIAL
 		Visual.ARROW:
 			_sprite.hide()
 			_radius = 1.0

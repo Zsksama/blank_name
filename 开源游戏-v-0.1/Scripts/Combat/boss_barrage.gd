@@ -2,6 +2,8 @@ class_name BossBarrage
 extends Node2D
 
 signal fired(origin: Vector2, landings: Array[Landing], lane: int, visual: Projectile.Visual)
+signal warning_shown
+signal interrupted
 
 const CHARGE_TIME := 6.0
 const WARNING_TIME := 2.5
@@ -50,8 +52,9 @@ func advance_cooldown(delta: float) -> void:
 func step(delta: float, player: ShipCombat, fortress_front: float, fortress_alive: bool) -> void:
 	if _charge_left > 0.0:
 		_charge_left = maxf(0.0, _charge_left - delta)
-		if _charge_left <= WARNING_TIME:
+		if _charge_left <= WARNING_TIME and not visible:
 			show()
+			warning_shown.emit()
 		if is_zero_approx(_charge_left):
 			_charge_left = 0.0
 			_launch()
@@ -80,6 +83,13 @@ func cancel() -> void:
 		_cooldown_left = COOLDOWN
 	_charge_left = 0.0
 	hide()
+
+
+func interrupt() -> void:
+	var was_charging := _charge_left > 0.0
+	cancel()
+	if was_charging:
+		interrupted.emit()
 
 
 func _launch() -> void:

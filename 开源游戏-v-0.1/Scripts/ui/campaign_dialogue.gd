@@ -38,16 +38,19 @@ func _ready() -> void:
 	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel = PanelContainer.new()
 	_panel.theme_type_variation = &"Story"
+	_panel.gui_input.connect(_on_panel_input)
 	screen.add_child(_panel)
 	_panel.anchor_left = 0.17
 	_panel.anchor_right = 0.83
 	var inset := MarginContainer.new()
+	inset.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inset.add_theme_constant_override(&"margin_left", 16)
 	inset.add_theme_constant_override(&"margin_right", 16)
 	inset.add_theme_constant_override(&"margin_top", 9)
 	inset.add_theme_constant_override(&"margin_bottom", 9)
 	_panel.add_child(inset)
 	var content := VBoxContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_theme_constant_override(&"separation", 10)
 	inset.add_child(content)
 
@@ -63,13 +66,15 @@ func _ready() -> void:
 	_body.add_theme_font_size_override(&"font_size", 19)
 	content.add_child(_body)
 	var buttons := HBoxContainer.new()
+	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	content.add_child(buttons)
-	_next = _button(buttons, "继续 · 空格", _advance)
+	_next = _button(buttons, "继续 · 任意键", _advance)
 	_skip = _button(buttons, "跳过 · Esc", _close_intro)
 	_retry = _button(buttons, "重守此战", retry_requested.emit)
 	_retry.name = "RetryBattle"
 	_restart = _button(buttons, "重新开始", restart_requested.emit)
+	_restart.name = "RestartCampaign"
 	hide()
 
 
@@ -77,8 +82,9 @@ func open_intro(pages: PackedStringArray) -> void:
 	_present("望楼 · 叶阿六", pages, true)
 
 
-func open_ending(title: String, pages: PackedStringArray, can_retry: bool) -> void:
+func open_ending(title: String, pages: PackedStringArray, can_retry: bool, won: bool) -> void:
 	_can_retry = can_retry
+	_restart.text = "再玩一次" if won else "重新开始"
 	_present(title, pages, false)
 
 
@@ -118,12 +124,18 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.keycode == KEY_SPACE and _next.visible:
-		get_viewport().set_input_as_handled()
-		_advance()
-	elif event.keycode == KEY_ESCAPE and _is_intro:
+	if event.keycode == KEY_ESCAPE and _is_intro:
 		get_viewport().set_input_as_handled()
 		_close_intro()
+	elif _next.visible:
+		get_viewport().set_input_as_handled()
+		_advance()
+
+
+func _on_panel_input(event: InputEvent) -> void:
+	if _next.visible and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_panel.accept_event()
+		_advance()
 
 
 func _advance() -> void:

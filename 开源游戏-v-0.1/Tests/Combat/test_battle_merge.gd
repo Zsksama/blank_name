@@ -88,7 +88,7 @@ func _run() -> void:
 		_expect(projectile.global_position.distance_to(muzzle) < 0.01 and absf(projectile.velocity.length() - weapon.config.shell_speed[0]) < 0.01,
 			"The weapon enters the shared sweeper at the actual muzzle with the solid velocity")
 		var sprite := projectile.get_node("Sprite2D") as Sprite2D
-		_expect(sprite.texture.resource_path.ends_with("/Effects/cannonball.png"), "A flying solid shell uses the delivered cannonball texture")
+		_expect(sprite.texture.resource_path.ends_with("/Ammo/solid.png"), "A flying player shell uses the delivered solid ammo texture")
 		_expect(weapon.ammo[0] == opening_ammo[0] - 1 and player.position.x < start.x and player.position.y > start.y and player.lane_index == 1,
 			"The shot spends ammo and translates the player in its current lane")
 		var offset_x := player.position.x
@@ -389,8 +389,8 @@ func _test_next_battle_upgrades() -> void:
 			first_upgrade.free()
 		elif start.battle_id == 2:
 			var second_upgrade = _spawn_upgraded_battle(session)
-			_expect(second_upgrade._turrets.size() == 6 and is_equal_approx(second_upgrade.turret_fire_interval, 2.1),
-				"The second cannon rank keeps six mounts and cuts their cooldown by thirty percent")
+			_expect(second_upgrade._turrets.size() == 6 and is_equal_approx(second_upgrade.turret_fire_interval, 2.55),
+				"The second cannon rank keeps six mounts and cuts lane cooldown by fifteen percent")
 			second_upgrade.free()
 
 	var battle = _spawn_upgraded_battle(session)
@@ -398,7 +398,7 @@ func _test_next_battle_upgrades() -> void:
 	var slots: Array = battle._turrets.map(func(cannon): return cannon.lane_index)
 	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4],
 		"Two cannon ranks keep six mounts independent of fortress durability")
-	_expect(is_equal_approx(battle.turret_fire_interval, 1.89) and is_equal_approx(battle.turret_damage, 7.8)
+	_expect(is_equal_approx(battle.turret_fire_interval, 2.295) and is_equal_approx(battle.turret_damage, 7.8)
 		and is_equal_approx(battle.turret_fire_range, 544.8),
 		"Cannon damage, range and the two cooldown upgrades compose at battle start")
 	if slots.size() == 6:
@@ -410,9 +410,18 @@ func _test_next_battle_upgrades() -> void:
 			battle.spawn_enemy(lane, null, lanes.sea_left + 500.0)
 		battle._turret_timers.fill(0.0)
 		battle._update_turrets(0.0)
-		_expect(battle.get_node("Projectiles").get_child_count() == 6
-			and battle._turret_timers.all(func(timer): return is_equal_approx(timer, 1.89)),
-			"All six guns use their expanded range and reload after a real volley")
+		var shots := battle.get_node("Projectiles") as Node2D
+		_expect(shots.get_child_count() == 4, "Only one cannon per occupied lane fires in the first volley")
+		if shots.get_child_count() == 4:
+			_expect(shots.get_child(0).global_position.is_equal_approx(muzzles[0])
+				and shots.get_child(3).global_position.is_equal_approx(muzzles[3]),
+				"The first outer-lane shots leave the original mounts")
+			battle._update_turrets(battle.turret_fire_interval - 0.01)
+			_expect(shots.get_child_count() == 4, "Neither gun can fire during its lane's shared cooldown")
+			battle._update_turrets(0.02)
+			_expect(shots.get_child_count() == 8 and shots.get_child(4).global_position.is_equal_approx(muzzles[4])
+				and shots.get_child(7).global_position.is_equal_approx(muzzles[5]),
+				"The next shot in each outer lane leaves the other mount")
 		player.position.x = 800.0
 		var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
 		var boarding := battle.get_node("Boarding") as BoardingFight

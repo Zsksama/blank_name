@@ -3,6 +3,7 @@ extends RefCounted
 enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED }
 
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
+const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
 const CAMPAIGN_BATTLES := 7
 
 const STAGE_IDS := ["story", "regular", "repair", "forge", "upgrade"]
@@ -25,38 +26,13 @@ const FORGE_YELLOW_WIDTH := 0.12 # 单侧
 const FORGE_GREEN_BONUS := 50
 const FORGE_YELLOW_BONUS := 25
 
-# 正式文案由文化考据组提供。
-const SEASON_CARDS := [
-	{
-		"date": "正月初一至初二", "title": "抬关老爷",
-		"story": "鼓声响过街口，乡人抬着关老爷巡街。",
-		"reward": {"materials": 2},
-	},
-	{
-		"date": "立春", "title": "煨春",
-		"story": "乡人烧起樟叶，煮好春茶，迎接新岁。",
-		"reward": {"light": 5},
-	},
-	{
-		"date": "正月十五", "title": "上元试灯",
-		"story": "夜色渐深，乡邻沿着河岸挂起一盏一盏的灯。",
-		"reward": {"ammo": {"round": 3}},
-	},
-	{
-		"date": "三月初八", "title": "东瓯王庙官祭",
-		"story": "乡人聚在东瓯王庙前，等候礼官行祭。",
-		"reward": {"materials": 2},
-	},
-	{
-		"date": "五月初五", "title": "端午竞渡",
-		"story": "龙舟循着鼓声出发，两岸聚满看竞渡的乡亲。",
-		"reward": {"light": 5},
-	},
-	{
-		"date": "冬至", "title": "盐场迎神祭",
-		"story": "冬至海风紧，盐场灶户聚在一处迎神。",
-		"reward": {"ammo": {"round": 3}},
-	},
+const SEASON_REWARDS := [
+	{"materials": 2},
+	{"light": 5},
+	{"ammo": {"chain": 3}},
+	{"materials": 2},
+	{"light": 5},
+	{"ammo": {"round": 3}},
 ]
 
 const OPTIONS := {
@@ -109,7 +85,9 @@ static func light_tier(light: int) -> Dictionary:
 
 
 static func season_for(battle_id: int) -> Dictionary:
-	return SEASON_CARDS[clampi(battle_id - 1, 0, SEASON_CARDS.size() - 1)]
+	var index := clampi(battle_id - 1, 0, SEASON_REWARDS.size() - 1)
+	var story := CampaignStory.seasonal_card(index + 1)
+	return {"date": story.date, "title": story.title, "story": story.text, "reward": SEASON_REWARDS[index]}
 
 
 static func ship_caps(level: int) -> Dictionary:

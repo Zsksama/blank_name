@@ -8,7 +8,9 @@ const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const LEGACY_FORT_HP_SCALE := 2
 const LEGACY_RIGGING_CAP_EXTRA := 20
+const REPORT_FIELDS := ["enemies_sunk", "parts_destroyed", "boarding_wins"]
 
+var story_enabled := true
 var _state: Dictionary
 var _stage := Rules.Stage.BATTLE
 var _selection := ""
@@ -19,6 +21,7 @@ var _battle_start: Dictionary
 var _defeat_checkpoint: Dictionary
 var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
+var _fort_breached_this_battle := false
 
 
 func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
@@ -72,6 +75,15 @@ func get_ledger() -> Array[Dictionary]:
 	return _ledger.duplicate(true)
 
 
+func get_battle_report() -> Dictionary:
+	var totals := {"enemies_sunk": 0, "parts_destroyed": 0, "boarding_wins": 0}
+	for entry in _ledger:
+		var report: Dictionary = entry.battle_report
+		for field in REPORT_FIELDS:
+			totals[field] += report.get(field, 0)
+	return totals
+
+
 func select(event: String, choice: String) -> bool:
 	if _stage != Rules.Stage.REGULAR or event != "regular":
 		return false
@@ -104,7 +116,7 @@ func advance_stage() -> bool:
 	match _stage:
 		Rules.Stage.STORY:
 			var card := Rules.season_for(_state.battle_id)
-			title = card.title
+			title = card.title if story_enabled else "时令补给"
 			Rules.add_resources(_state, card.reward)
 		Rules.Stage.REGULAR:
 			var option := Rules.option("regular", _selection)
@@ -205,6 +217,7 @@ func start_battle() -> Dictionary:
 	_auto_fort_repair = Rules.auto_fort_repair(_state, battle_id)
 	_state.fort_hp += _auto_fort_repair
 	_battle_start = _make_battle_start(battle_id)
+	_fort_breached_this_battle = false
 	_stage = Rules.Stage.BATTLE
 	var snapshot := _battle_start.duplicate(true)
 	changed.emit()
@@ -243,6 +256,7 @@ func enter_rest(result: Dictionary) -> bool:
 		return false
 
 	var before := _state.duplicate(true)
+	_fort_breached_this_battle = _fort_breached_this_battle or result.defeats_left < _battle_start.defeats_left
 	if not result.won and result.defeats_left > 0:
 		_defeat_checkpoint = {"state": before, "start": _battle_start, "auto_fort_repair": _auto_fort_repair}
 	_apply_battle_result(result)
@@ -251,7 +265,7 @@ func enter_rest(result: Dictionary) -> bool:
 	_ledger.append({
 		"battle_id": result.battle_id, "day": _state.day, "won": result.won,
 		"battle_delta": Rules.changes_between(before, _state), "auto_fort_repair": _auto_fort_repair,
-		"items": [],
+		"battle_report": result.get("battle_report", {}).duplicate(), "items": [],
 	})
 	_auto_fort_repair = 0
 	_battle_start = {}
@@ -298,7 +312,7 @@ func _make_battle_start(battle_id: int) -> Dictionary:
 		"battle_id": battle_id, "difficulty": _state.difficulty, "light": _state.light,
 		"ammo": _state.ammo.duplicate(), "ship_level": _state.ship_level, "ship_hp": _state.ship_hp.duplicate(),
 		"fort_level": _state.fort_level, "fort_hp": _state.fort_hp, "defeats_left": _state.defeats_left,
-		"upgrade_ranks": _state.upgrade_ranks.duplicate(),
+		"upgrade_ranks": _state.upgrade_ranks.duplicate(), "previous_fort_breach": _fort_breached_this_battle,
 	}
 
 
@@ -327,6 +341,12 @@ func _is_valid_result(result: Dictionary) -> bool:
 		caps.rigging += LEGACY_RIGGING_CAP_EXTRA
 	for part in caps:
 		if not _valid_amount(result.ship_hp.get(part), caps[part]):
+			return false
+	var report: Variant = result.get("battle_report", {})
+	if typeof(report) != TYPE_DICTIONARY:
+		return false
+	for field in REPORT_FIELDS:
+		if not _valid_amount(report.get(field, 0)):
 			return false
 	return true
 

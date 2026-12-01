@@ -17,10 +17,13 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_campaign_ends()
 	_test_defeat_checkpoint()
-	_test_story_branches()
+	_test_previous_fort_breach()
+	_test_water_gate_briefing()
+	_test_ending_history()
 	_test_fort_reduction()
 	await _test_intro_and_debug_win()
 	await _test_live_campaign()
+	await _test_story_disabled()
 	await _test_retry_button()
 	await _test_demo_retry()
 	print("Campaign checks: %d/%d passed" % [_checks - _failures, _checks])
@@ -67,16 +70,63 @@ func _test_defeat_checkpoint() -> void:
 			"Retry rolls back battle inventory and date while consuming one reserve")
 
 
-func _test_story_branches() -> void:
-	var empty_gate := Story.briefing(5, {}).get(1)
-	var new_guns := Story.briefing(5, {"A2": 1}).get(1)
-	_check(empty_gate.contains("水门还空着") and new_guns.contains("新炮架稳了") and new_guns.contains("中道仍"),
-		"The fifth briefing reads the cannon rank and describes the actual covered lanes")
+func _test_previous_fort_breach() -> void:
+	var session := Session.new()
+	session.enter_rest(_result(session.retry_battle(), false, 12))
+	var retry := session.retry_defeat()
+	session.enter_rest(_result(retry, true, 60))
+	_complete_rest(session)
+	var battle := BATTLE.instantiate()
+	battle.management_session = session
+	root.add_child(battle)
+	var body := battle.find_child("DialogueText", true, false) as Label
+	_check(body != null and body.text.contains("上回义兵弟兄齐心"),
+		"Winning a retry retains the last battle's breached-fort branch at the next briefing")
+	battle.free()
+	session.enter_rest(_result(session.retry_battle(), true, 60))
+	_complete_rest(session)
+	var following := BATTLE.instantiate()
+	following.management_session = session
+	root.add_child(following)
+	body = following.find_child("DialogueText", true, false) as Label
+	_check(body != null and body.text.begins_with("头儿快看海东"),
+		"A clean battle clears the breached-fort branch for the next briefing")
+	following.free()
+
+
+func _test_water_gate_briefing() -> void:
+	var session := Session.new("normal", 4)
+	session.enter_rest(_result(session.retry_battle(), true, 60))
+	session.advance_stage()
+	session.select("regular", "rest")
+	for step in range(3):
+		session.advance_stage()
+	session.purchase_upgrade("A2", 1)
+	session.purchase_upgrade("A2", 2)
+	session.advance_stage()
+	session.start_battle()
+	for armed in [false, true]:
+		var battle := BATTLE.instantiate()
+		battle.management_session = session
+		if armed:
+			battle.turret_lanes.append(battle.water_gate_lane)
+		root.add_child(battle)
+		for step in range(4):
+			_send_key(KEY_ENTER)
+		var body := battle.find_child("DialogueText", true, false) as Label
+		var sentence := "水门顶上新添那门炮刚架稳" if armed else "中道水门仍空着"
+		_check(body != null and body.text.contains(sentence),
+			"Rank two's briefing reads the actual water-gate mount (armed: %s)" % armed)
+		battle.free()
+
+
+func _test_ending_history() -> void:
 	var vigil: PackedStringArray = Story.ending("vigil").pages
 	var dim: PackedStringArray = Story.ending("dim").pages
 	var breach: PackedStringArray = Story.ending("breach").pages
-	_check(vigil.slice(1, -1) == dim.slice(1, -1) and vigil[2].contains("在历史变迁中被拆除")
-		and vigil[-1] != dim[-1] and not "".join(breach).contains("迁界令"),
+	_check(vigil.size() >= 6 and dim.size() >= 6 and vigil.slice(2, -1) == dim.slice(2, -1)
+		and vigil[1].contains("端午初晴") and dim[1].contains("往后入夜")
+		and not "".join(breach).contains("迁界令"),
 		"Both victories recount the later history and have their own last line, while the breach closes privately")
 
 
@@ -131,10 +181,25 @@ func _test_intro_and_debug_win() -> void:
 	if dialogue != null:
 		var body := dialogue.find_child("DialogueText", true, false) as Label
 		var initial_characters := body.visible_characters if body != null else -1
-		_send_key(KEY_SPACE)
+		_send_key(KEY_E)
 		await process_frame
 		_check(body != null and initial_characters >= 0 and body.visible_ratio == 1.0 and paused,
-			"Space reveals the rest of the currently typing line")
+			"A non-Space key reveals the rest of the currently typing line")
+		var first_line := body.text
+		var point := body.get_global_rect().get_center()
+		var motion := InputEventMouseMotion.new()
+		motion.position = point
+		motion.global_position = point
+		root.push_input(motion, true)
+		for pressed in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = point
+			click.global_position = point
+			click.pressed = pressed
+			root.push_input(click, true)
+		await process_frame
+		_check(body.text != first_line and paused, "Clicking the dialogue body advances to the next line")
 		_send_key(KEY_ESCAPE)
 		await process_frame
 		_check(not paused and not dialogue.visible, "Escape skips the briefing and releases gameplay")
@@ -166,6 +231,10 @@ func _test_live_campaign() -> void:
 		_check(battle.spawn_level.level_id == expected_id and paused,
 			"Battle %d loads via the real scene and presents an opening" % expected_id)
 		_send_key(KEY_ESCAPE)
+		if expected_id in [1, 7]:
+			var ship: EnemyShip = battle.spawn_enemy(0)
+			ship.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 1000.0, Vector2.INF, true)
+			ship.combat.apply_raw_damage(ShipParts.Part.HULL, 1000.0)
 		battle.debug_instant_win = true
 		battle.end_delay = 0.0
 		_send_key(KEY_KP_MULTIPLY)
@@ -173,6 +242,14 @@ func _test_live_campaign() -> void:
 			_check(current_scene == battle and session.is_finished()
 				and battle.get_node("CampaignDialogue").visible and session.get_state().day == 7,
 				"The seventh win shows an ending without loading another port")
+			var body := battle.find_child("DialogueText", true, false) as Label
+			var found_report := false
+			for step in range(24):
+				_send_key(KEY_ENTER)
+				found_report = found_report or body.text.contains("沉敌数 2　破坏部位数 4　接舷胜场 0")
+			var restart := battle.find_child("RestartCampaign", true, false) as Button
+			_check(found_report and restart != null and restart.is_visible_in_tree()
+				and restart.text == "再玩一次", "The ending shows the report before the Play Again button")
 			break
 		await scene_changed
 		var rest := current_scene
@@ -188,6 +265,26 @@ func _test_live_campaign() -> void:
 	await process_frame
 
 
+func _test_story_disabled() -> void:
+	var battle := BATTLE.instantiate()
+	var has_flag := typeof(battle.get("story_enabled")) == TYPE_BOOL
+	_check(has_flag, "Battle scenes expose the story_enabled switch")
+	if not has_flag:
+		battle.free()
+		return
+	battle.set("story_enabled", false)
+	battle.management_session = Session.new("normal", 7)
+	battle.gate_launch_time = 0.0
+	root.add_child(battle)
+	_check(not paused and not battle.management_session.story_enabled and battle.get_node_or_null("CampaignDialogue") == null,
+		"Disabling story runs the opening without a pause or a dialogue")
+	battle._finish(true)
+	_check(battle.management_session.is_finished() and battle.get_node_or_null("CampaignDialogue") == null,
+		"Disabling story preserves settlement while skipping the ending dialogue")
+	battle.free()
+	await process_frame
+
+
 func _test_retry_button() -> void:
 	var battle := BATTLE.instantiate()
 	battle.show_opening_dialogue = false
@@ -196,7 +293,7 @@ func _test_retry_button() -> void:
 	current_scene = battle
 	var session: Session = battle.management_session
 	battle._on_fortress_hit(1000.0)
-	for i in range(4):
+	for i in range(24):
 		_send_key(KEY_SPACE)
 	var retry := battle.find_child("RetryBattle", true, false) as Button
 	_check(retry != null and retry.is_visible_in_tree(), "Defeat with a reserve offers to retry the battle")

@@ -126,6 +126,26 @@ shape = SubResource("RectangleShape2D_wall_v")
 z_index = 60
 texture = ExtResource("9_cross")
 
+[node name="BossHint" type="Panel" parent="." unique_id=1655630369]
+visible = false
+z_index = 58
+offset_left = 24.0
+offset_top = 90.0
+offset_right = 230.0
+offset_bottom = 206.0
+mouse_filter = 2
+
+[node name="Text" type="Label" parent="BossHint" unique_id=397990850]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 8.0
+offset_right = 196.0
+offset_bottom = 108.0
+theme_override_colors/font_color = Color(1, 0.87, 0.64, 1)
+theme_override_font_sizes/font_size = 16
+vertical_alignment = 1
+autowrap_mode = 3
+
 [node name="PartBreakReplay" parent="." unique_id=1792774601 instance=ExtResource("15_replay")]
 
 [node name="Rain" type="CanvasLayer" parent="." unique_id=1598548070]
@@ -180,6 +200,8 @@ offset_left = -72.0
 offset_top = -110.0
 offset_right = -14.0
 offset_bottom = 110.0
+grow_horizontal = 0
+grow_vertical = 2
 pivot_offset = Vector2(29, 110)
 mouse_filter = 2
 

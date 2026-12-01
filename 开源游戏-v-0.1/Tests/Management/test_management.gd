@@ -61,8 +61,9 @@ func _check_story_and_regular() -> void:
 		tier_session.advance_stage()
 		_check(_items(tier_session).back().delta == fixture.delta, "Recommendation at %d" % fixture.light)
 
-	var card_rewards := [{"materials": 2}, {"light": 5}, {"ammo": {"round": 3}}, {"materials": 2}]
-	for battle_id in range(2, 5):
+	var card_rewards := [{"materials": 2}, {"light": 5}, {"ammo": {"chain": 3}}, {"materials": 2},
+		{"light": 5}, {"ammo": {"round": 3}}]
+	for battle_id in range(2, 7):
 		var card_session := Session.new("normal", battle_id)
 		card_session.enter_rest(_result(battle_id))
 		card_session.advance_stage()
@@ -290,7 +291,8 @@ func _check_battle_result_validation() -> void:
 	state_copy.ammo.round = 0
 	var ledger_copy: Array = session.get_ledger()
 	ledger_copy[0].items.clear()
-	_check(session.get_state().ammo.round == 13 and _items(session).size() == 2, "Snapshots cannot mutate stock or ledger")
+	_check(session.get_state().ammo.round == 10 and session.get_state().ammo.chain == 8
+		and _items(session).size() == 2, "Snapshots cannot mutate stock or ledger")
 	var legacy_session := Session.new()
 	var legacy := _result()
 	legacy.fort_hp = 68

@@ -6,6 +6,7 @@ const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
 const EMPTY_CLICK := preload("res://Assets/Audio/SFX/player_ammo_empty.ogg")
+const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
 const AMMO_NAMES := ["实心", "破帆", "爆炸"]
 const LEFT_PARTS := [
 	ShipParts.Part.RAM, ShipParts.Part.CANNON, ShipParts.Part.HULL,
@@ -173,14 +174,18 @@ func pointer_on_hud() -> bool:
 
 func _build_ammo_and_parts() -> void:
 	_ammo_group = Control.new()
-	_place(_ammo_group, self, "AmmoAndParts", Vector2.ZERO, Rect2(62, 17, 316, 108))
+	_place(_ammo_group, self, "AmmoAndParts", Vector2.ZERO, Rect2(62, 17, 298, 108))
 	var ammunition := HBoxContainer.new()
 	ammunition.add_theme_constant_override(&"separation", 7)
-	_place(ammunition, _ammo_group, "Ammo", Vector2.ZERO, Rect2(0, 0, 314, 32))
+	_place(ammunition, _ammo_group, "Ammo", Vector2.ZERO, Rect2(0, 0, 296, 32))
 	for index in range(AMMO_NAMES.size()):
 		var capsule := _button("Ammo%d" % (index + 1))
 		capsule.toggle_mode = true
-		capsule.custom_minimum_size = Vector2(100, 32)
+		capsule.custom_minimum_size = Vector2(94, 32)
+		capsule.icon = AmmoArt.BY_TYPE[index]
+		capsule.expand_icon = true
+		capsule.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		capsule.add_theme_constant_override(&"icon_max_width", 24)
 		capsule.tooltip_text = "%s弹 · %d" % [AMMO_NAMES[index], index + 1]
 		ammunition.add_child(capsule)
 		capsule.pressed.connect(_select_ammo.bind(index))
@@ -338,9 +343,9 @@ func _refresh_weapon() -> void:
 		var button := _capsules[index]
 		var count := maxi(0, _weapon.ammo[index])
 		var selected := index == _weapon.ammo_selected
-		button.text = "%d  %s  %d" % [index + 1, AMMO_NAMES[index], count]
+		button.text = "%s  %d" % [AMMO_NAMES[index], count]
 		button.set_pressed_no_signal(selected)
-		var fill := Color("#233039") if count == 0 else PANEL
+		var fill := Color("#233039") if count == 0 else Color("#385a6e")
 		var border := Color("#ffe4a6") if selected else EDGE.darkened(0.22)
 		if count == 0:
 			border = Color("#a6a197") if selected else Color("#66737d")

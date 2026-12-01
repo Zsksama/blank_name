@@ -21,7 +21,7 @@ const BRANCHES := {
 	]},
 	"A2": {"title": "炮位", "icon": "砲", "tiers": [
 		{"cost": 2, "effects": {"outer_cannons": 1}},
-		{"cost": 3, "effects": {"slot_cooldown_pct": 30}},
+		{"cost": 3, "effects": {"slot_cooldown_pct": 15}},
 	]},
 	"A3": {"title": "火炮", "icon": "火", "tiers": [
 		{"cost": 2, "effects": {"fort_damage_pct": 10}},

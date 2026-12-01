@@ -143,7 +143,7 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 	])
 
 
-func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array[Arrival]:
+func advance(delta: float, occupied: PackedInt32Array, suspended: bool, boss_active := false) -> Array[Arrival]:
 	_cue.stream_paused = suspended
 	var entering: Array[Arrival] = []
 	if suspended:
@@ -158,6 +158,7 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 			for arrival in _announced:
 				if is_snake or _can_enter(arrival.lane, occupied):
 					_enter(arrival, occupied, entering)
+					boss_active = boss_active or arrival.config.enemy_type == EnemyShipConfig.Type.BOSS
 				elif arrival.opens_battle:
 					_opening_ships.push_front(arrival.config)
 				else:
@@ -168,7 +169,7 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 		_time_to_batch -= delta
 		if _time_to_batch <= 0.0 and _announced.is_empty():
 			_time_to_batch = _next_interval()
-			_announced = _select_batch(occupied)
+			_announced = _select_batch(occupied, boss_active)
 			if not _announced.is_empty():
 				_time_to_entry = CONCH_LEAD
 				if _cue.stream != null:
@@ -181,6 +182,11 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array
 
 func is_exhausted() -> bool:
 	return _pool_size() == 0 and _announced.is_empty()
+
+
+func has_pending_boss() -> bool:
+	return _opening_ships.has(TYPES[EnemyShipConfig.Type.BOSS]) or _announced.any(
+		func(arrival: Arrival) -> bool: return arrival.config.enemy_type == EnemyShipConfig.Type.BOSS)
 
 
 func resolve_unspawned() -> int:
@@ -199,7 +205,7 @@ func resolve_unspawned() -> int:
 	return reserve + announced
 
 
-func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
+func _select_batch(occupied: PackedInt32Array, boss_active := false) -> Array[Arrival]:
 	_formation = EnemySpawnLevel.Formation.NONE
 	var empty: Array[Arrival] = []
 	var room := _room(occupied)
@@ -217,14 +223,21 @@ func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 			empty_lanes.append(lane)
 	if slots.is_empty():
 		return empty
-	# 首次亮相的船单独入场，首领也不会被编入任何阵型。
-	if not _opening_ships.is_empty():
+	# 首领单独入场。同场首领未沉没时，普通船仍可照常进场。
+	var opening_index := 0
+	while boss_active and opening_index < _opening_ships.size() \
+		and _opening_ships[opening_index].enemy_type == EnemyShipConfig.Type.BOSS:
+		opening_index += 1
+	if opening_index < _opening_ships.size():
 		var lane := open_lanes[_rng.randi_range(0, open_lanes.size() - 1)]
-		var arrival := Arrival.new(_opening_ships.pop_front(), lane, _rng.randf_range(-28.0, 0.0))
+		var arrival := Arrival.new(_opening_ships.pop_at(opening_index), lane, _rng.randf_range(-28.0, 0.0))
 		arrival.opens_battle = true
 		return [arrival]
 
-	var snake_limit := mini(MAX_PER_BATCH, mini(room, _pool_size()))
+	var regular_count := _remaining.size() + _snake_escorts.size()
+	if regular_count == 0:
+		return empty
+	var snake_limit := mini(MAX_PER_BATCH, mini(room, regular_count))
 	var center_index := _remaining.find(TYPES[EnemyShipConfig.Type.FIREPOWER_1])
 	var can_queue_snake := snake_limit >= MIN_SNAKE_SIZE and not empty_lanes.is_empty() \
 		and (center_index >= 0 or not _snake_escorts.is_empty())

@@ -9,8 +9,8 @@ const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Session := preload("res://Scripts/Management/management_session.gd")
 const UpgradeTree := preload("res://Scripts/Management/management_upgrade_tree.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
+const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
 const MATERIAL_ICON := preload("res://Assets/Art/UI/Management/materials.png")
-const AMMO_ICON := preload("res://Assets/Art/UI/Management/ammo.png")
 const SHIP_ART := preload("res://Assets/Art/Characters/ship_player.png")
 const FORT_ART := preload("res://Assets/Art/Environment/fort_coastal_intact.png")
 
@@ -149,9 +149,8 @@ func _create_status_cells() -> void:
 	_supplies.add_child(_resource_icon(MATERIAL_ICON, Vector2(38, 34)))
 	_add_status_cell(_supplies, "materials", "材料")
 	_supplies.add_child(VSeparator.new())
-	_supplies.add_child(_resource_icon(AMMO_ICON, Vector2(31, 31)))
 	for key in Rules.AMMO_NAMES:
-		_add_status_cell(_supplies, key, Rules.AMMO_NAMES[key])
+		_add_status_cell(_supplies, key, Rules.AMMO_NAMES[key], 1.0, AmmoArt.BY_STOCK[key])
 	_supplies.add_child(VSeparator.new())
 	# 工匠图标到货前用字印占位。
 	var artisan := _label("匠", &"Heading")
@@ -177,7 +176,9 @@ func _resource_icon(texture: Texture2D, minimum_size: Vector2) -> TextureRect:
 	return icon
 
 
-func _add_status_cell(parent: HBoxContainer, key: String, caption: String, ratio: float = 1.0) -> void:
+func _add_status_cell(
+	parent: HBoxContainer, key: String, caption: String, ratio: float = 1.0, art: Texture2D = null
+) -> void:
 	var stack := VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.size_flags_stretch_ratio = ratio
@@ -190,7 +191,18 @@ func _add_status_cell(parent: HBoxContainer, key: String, caption: String, ratio
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	value.mouse_filter = Control.MOUSE_FILTER_PASS
 	stack.add_child(title)
-	stack.add_child(value)
+	if art != null:
+		var count_row := HBoxContainer.new()
+		count_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		count_row.add_theme_constant_override("separation", 1)
+		var icon := _resource_icon(art, Vector2(25, 25))
+		icon.name = "Ammo_" + key
+		count_row.add_child(icon)
+		count_row.add_child(value)
+		stack.add_child(count_row)
+	else:
+		stack.add_child(value)
 	parent.add_child(stack)
 	_status_titles[key] = title
 	_status_values[key] = value
@@ -244,6 +256,9 @@ func _create_activity_controls() -> void:
 		button.name = "Forge_" + kind
 		button.theme_type_variation = &"Choice"
 		button.custom_minimum_size.y = 52
+		button.icon = AmmoArt.BY_STOCK[kind]
+		button.expand_icon = true
+		button.add_theme_constant_override(&"icon_max_width", 34)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -294,8 +309,12 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 	match stage:
 		Rules.Stage.STORY:
 			var card := Rules.season_for(state.battle_id)
-			_event_title.text = "%s · %s" % [card.date, card.title]
-			_story.text = "%s\n今日免费获得  %s" % [card.story, _format_changes(card.reward, false)]
+			if _session.story_enabled:
+				_event_title.text = "%s · %s" % [card.date, card.title]
+				_story.text = card.story
+			else:
+				_event_title.text = "时令补给"
+				_story.text = "今日免费获得  %s" % _format_changes(card.reward, false)
 			var next := Button.new()
 			next.name = "ContinueStory"
 			next.text = "继续"
