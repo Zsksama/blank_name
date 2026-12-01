@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/ui/part_break_replay.gd" id="1_replay"]
+
+[sub_resource type="StyleBoxFlat" id="Frame"]
+bg_color = Color(0.063, 0.105, 0.145, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.42, 0.55, 0.61, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[node name="PartBreakReplay" type="Panel"]
+visible = false
+z_index = 58
+offset_right = 252.0
+offset_bottom = 107.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Frame")
+script = ExtResource("1_replay")
+
+[node name="Trace" type="ColorRect" parent="."]
+clip_contents = true
+offset_left = 6.0
+offset_top = 6.0
+offset_right = 246.0
+offset_bottom = 80.0
+mouse_filter = 2
+color = Color(0.167, 0.244, 0.294, 1)
+
+[node name="Water" type="ColorRect" parent="Trace"]
+offset_top = 59.0
+offset_right = 240.0
+offset_bottom = 74.0
+mouse_filter = 2
+color = Color(0.15, 0.29, 0.34, 1)
+
+[node name="Ship" type="Sprite2D" parent="Trace"]
+
+[node name="Sail" type="Sprite2D" parent="Trace/Ship"]
+
+[node name="SecondSail" type="Sprite2D" parent="Trace/Ship"]
+
+[node name="Hull" type="Sprite2D" parent="Trace/Ship"]
+
+[node name="Crack" type="Line2D" parent="Trace"]
+visible = false
+points = PackedVector2Array(-7, -9, -2, -4, -4, 0, 3, 2, 1, 6, 7, 10)
+width = 2.0
+default_color = Color(1, 0.8, 0.44, 1)
+antialiased = true
+
+[node name="Black" type="ColorRect" parent="Trace"]
+layout_mode = 0
+offset_right = 240.0
+offset_bottom = 74.0
+mouse_filter = 2
+color = Color(0, 0, 0, 0)
+
+[node name="Caption" type="Label" parent="."]
+offset_left = 8.0
+offset_top = 81.0
+offset_right = 244.0
+offset_bottom = 105.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.87, 0.64, 1)
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+vertical_alignment = 1

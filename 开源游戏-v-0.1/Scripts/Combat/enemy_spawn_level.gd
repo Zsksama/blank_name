@@ -10,8 +10,12 @@ enum Formation { NONE, SNAKE, BUTTERFLY }
 @export_range(0, 500, 1, "or_greater") var budget := 30
 @export var allowed_types: Array[EnemyShipConfig.Type] = []
 @export var must_spawn: Dictionary[EnemyShipConfig.Type, int] = {}
+## 开场优先派出的船型，有必出项则直接使用，否则从预算购买。
+@export var opening_types: Array[EnemyShipConfig.Type] = []
 @export var formation_pool: Array[Formation] = []
-## 第 2 关优先把两艘必出普通船放在长蛇阵的头尾。
+## 有火力船 1 且有足够空间时，开场先出完整长蛇阵。
+@export var open_with_snake := false
+## 为自定义关卡保留两个必出船作为长蛇阵的头尾。
 @export var reserve_required_for_snake := false
 @export_range(0.0, 1.0, 0.01) var formation_chance := 0.4
 @export_range(1, 15) var max_alive := 15

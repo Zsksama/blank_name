@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
+[ext_resource type="Resource" path="res://Data/Combat/enemy_boss_parts.tres" id="2_parts"]
+
+[resource]
+script = ExtResource("1_config")
+id = &"E-06"
+display_name = "首领船"
+enemy_type = 5
+cost = 25
+size = Vector2(204, 102)
+tint = Color(0.55, 0.40, 0.66, 1)
+speed = 8.0
+stop_distance = 260.0
+player_stop_distance = 260.0
+attack_style = 2
+attack_range = 450.0
+boarding_tonnage = 2.5
+boarding_power = 300.0
+damage_profile = ExtResource("2_parts")
+part_hp = PackedFloat64Array(400, 1300, 1500, 30, 40, 400)

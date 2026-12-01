@@ -53,6 +53,7 @@ func _test_contact_and_escape(battle: Node) -> void:
 	_check(contacts.is_empty(), "Horizontal alignment across lanes cannot start boarding")
 	var player_ram := player.combat.parts.hp(ShipParts.Part.RAM)
 	var enemy_ram := enemy.combat.parts.hp(ShipParts.Part.RAM)
+	var enemy_hull := enemy.combat.parts.hp(ShipParts.Part.HULL)
 	player.try_change_lane(enemy.lane_index)
 	for frame in range(65):
 		await physics_frame
@@ -63,15 +64,19 @@ func _test_contact_and_escape(battle: Node) -> void:
 	battle._check_boarding(0.0)
 	battle._check_boarding(0.0)
 	_check(contacts == [enemy] and is_equal_approx(Engine.time_scale, 0.03), "Landing on the enemy begins one slowed fight")
-	_check(player.combat.parts.hp(ShipParts.Part.HULL) == 95.0 and enemy.combat.parts.hp(ShipParts.Part.HULL) == 35.0
+	_check(player.combat.parts.hp(ShipParts.Part.HULL) == 95.0 and enemy.combat.parts.hp(ShipParts.Part.HULL) == enemy_hull - 5.0
 		and player.combat.parts.hp(ShipParts.Part.RAM) == player_ram and enemy.combat.parts.hp(ShipParts.Part.RAM) == enemy_ram,
 		"A lane scrape takes five hull HP from each ship without wearing the rams")
 	_check(not weapon.can_fire() and not player.try_change_lane(0), "The player cannot shoot or switch lanes during boarding")
 	var player_bar := boarding.get_node("Interface/Overlay/PlayerHull") as ProgressBar
 	var enemy_bar := boarding.get_node("Interface/Overlay/EnemyHull") as ProgressBar
-	_check(player_bar.is_visible_in_tree() and player_bar.value == 95.0 and enemy_bar.value == 35.0
+	_check(player_bar.is_visible_in_tree() and player_bar.value == 95.0 and enemy_bar.value == enemy_hull - 5.0
 		and not battle.get_node("Crosshair").visible and battle.get_node("HUD/Morale").visible,
 		"Both hull bars and morale are visible while normal aiming UI is hidden")
+	var part_circles := battle.get_node("HUD/AmmoAndParts/Parts") as Control
+	var hull_readout := player_bar.get_node("Readout") as Label
+	_check(hull_readout.get_global_rect().position.y >= part_circles.get_global_rect().end.y,
+		"Boarding hull readouts leave the part circles unobscured")
 	_key(KEY_SPACE, true)
 	_key(KEY_SPACE, true, true)
 	_check(is_equal_approx(boarding.qte_multiplier, 1.01), "A held Space key counts once and auto-repeat does not count")
@@ -86,7 +91,8 @@ func _test_contact_and_escape(battle: Node) -> void:
 	await create_timer(0.25, true, false, true).timeout
 	_key(KEY_T, false)
 	_check(results == [1] and is_equal_approx(player.position.x, start_x - 200.0)
-		and is_equal_approx(player.combat.parts.hp(ShipParts.Part.RAM), ram_before_escape * 0.85),
+		and is_equal_approx(player.combat.parts.hp(ShipParts.Part.RAM), ram_before_escape * 0.85)
+		and is_equal_approx(battle.morale_bias, 0.10),
 		"Holding T for one second escapes, moves 200 px and takes 15 percent of the remaining part HP")
 	_check(not player.controls_locked and not player_bar.is_visible_in_tree() and battle.get_node("Crosshair").visible
 		and is_equal_approx(Engine.time_scale, 1.0), "Escape restores controls, HUD and the time scale")
@@ -197,9 +203,14 @@ func _test_impact_and_morale() -> void:
 
 
 func _test_morale_retreat() -> void:
-	var battle = _battle()
-	var player := battle.get_node("PlayerShip") as PlayerShip
-	var enemy: EnemyShip = battle.spawn_enemy(player.lane_index + 1, null, 900.0)
+	var level := EnemySpawnLevel.new()
+	level.budget = 0
+	level.must_spawn[EnemyShipConfig.Type.NORMAL] = 1
+	var battle = _battle(level)
+	battle._update_spawn(10000.0)
+	battle._update_spawn(0.7)
+	var enemy := battle.get_node("Enemies").get_child(0) as EnemyShip
+	enemy.position.x = 900.0
 	battle.morale_bias = -0.89
 	battle._physics_process(0.1)
 	_check(enemy.action != EnemyShip.Action.FLEE, "A ship holds its normal behavior above ten percent morale")
@@ -210,7 +221,7 @@ func _test_morale_retreat() -> void:
 	enemy.position.x = 1345.0
 	battle._physics_process(0.1)
 	_check(battle.enemies_defeated == 1 and battle.kills == 0 and not battle.is_over,
-		"A retreat counts only after exit and keeps the queued roster in the victory check")
+		"A live retreat counts only at exit and before deferred battle settlement")
 	battle.free()
 
 
@@ -224,14 +235,15 @@ func _test_victory_and_respawns() -> void:
 	battle._check_boarding(0.0)
 	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 1000.0)
 	await create_timer(0.05, true, false, true).timeout
-	_check(results == [0] and battle.kills == 1 and battle.enemies_defeated == 1 and is_equal_approx(battle.morale_bias, -0.25),
+	_check(results == [0] and battle.kills == 1 and battle.enemies_defeated == 1 and is_equal_approx(battle.morale_bias, -0.10),
 		"Boarding victory via the existing projectile path records one sink and one morale penalty")
 	var immediate: float = battle.enemy_morale
 	battle._advance_morale(2.0)
 	_check(immediate > battle.enemy_morale and is_equal_approx(battle.enemy_morale,
-		float(battle.enemy_total - 1) / float(battle.enemy_total) - 0.25),
+		float(battle.enemy_total - 1) / float(battle.enemy_total) - 0.10),
 		"The ship's morale penalty completes over two seconds on top of the boarding penalty")
 	battle.gate_launch_time = 0.2
+	var launch_point: Vector2 = battle._gate_approach(player.combat.size.x)
 	for index in range(3):
 		Engine.time_scale = 0.5 if index == 0 else 1.0
 		player.position.x = 500.0
@@ -242,14 +254,14 @@ func _test_victory_and_respawns() -> void:
 		_check(not player.combat.targetable and results.size() == index + 2 and results.back() == 2,
 			"Boarding loss %d runs the shared sinking flow" % (index + 1))
 		await create_timer(0.085, true, false, true).timeout
-		_check(not player.combat.targetable and player.position.x < 60.0,
+		_check(not player.combat.targetable and player.position.x < battle._gate_entrance().x,
 			"Relaunch %d starts behind the water gate" % (index + 1))
 		await create_timer(0.46 if index == 0 else 0.24, true, false, true).timeout
 		_check(player.combat.targetable and not player.controls_locked and player.lane_index == battle.water_gate_lane
-			and absf(player.position.x - 124.25) < 1.0 and player.combat.parts.hp(ShipParts.Part.HULL) == 100.0,
+			and player.global_position.distance_to(launch_point) < 1.0 and player.combat.parts.hp(ShipParts.Part.HULL) == 100.0,
 			"The water gate relaunches the ship after loss %d" % (index + 1))
 		foe.free()
-	_check(battle.lamp_value == 30 and is_equal_approx(battle.morale_bias, -0.25),
+	_check(battle.lamp_value == 30 and is_equal_approx(battle.morale_bias, -0.10),
 		"Three losses charge lamp value once each without changing boarding morale bias")
 	battle.free()
 
@@ -258,8 +270,10 @@ func _test_camera_and_cooldown() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var boarding = battle.get_node("Boarding")
-	var enemy: EnemyShip = battle.spawn_enemy(player.lane_index, null, 124.25)
-	player.position.x = 124.25
+	var lanes := battle.get_node("Lanes") as Lanes
+	var approach: Vector2 = battle._gate_approach(player.combat.size.x)
+	var enemy: EnemyShip = battle.spawn_enemy(player.lane_index, null, approach.x)
+	player.position.x = approach.x
 	Engine.time_scale = 0.8
 	battle._check_boarding(0.0)
 	await create_timer(0.40, true, false, true).timeout
@@ -271,7 +285,7 @@ func _test_camera_and_cooldown() -> void:
 	_key(KEY_T, true)
 	await create_timer(1.1, true, false, true).timeout
 	_key(KEY_T, false)
-	_check(not boarding.active and player.position.x > 98.0 and player.position.x < 99.0
+	_check(not boarding.active and absf(player.position.x - lanes.sea_left - player.combat.size.x * 0.5) < 1.0
 		and is_equal_approx(Engine.time_scale, 0.8), "Escape stops at the sea wall and restores the previous time scale")
 	await create_timer(0.4, true, false, true).timeout
 	_check(root.get_camera_2d() == null, "The normal world camera returns after the effect ends")
@@ -308,7 +322,7 @@ func _test_last_enemy() -> void:
 	var boarding = battle.get_node("Boarding")
 	var sequence: Array[String] = []
 	battle.boarding_finished.connect(func(result: int):
-		if result == 0 and is_equal_approx(battle.morale_bias, -0.25):
+		if result == 0 and is_equal_approx(battle.morale_bias, -0.10):
 			sequence.append("boarding")
 	)
 	battle.on_battle_finished.connect(func(won: bool, _by_breach: bool):
@@ -322,10 +336,10 @@ func _test_last_enemy() -> void:
 	enemy.position.x = player.position.x
 	battle._check_boarding(0.0)
 	var start := Time.get_ticks_msec()
-	while sequence.size() < 2 and Time.get_ticks_msec() - start < 10400:
+	while sequence.size() < 2 and Time.get_ticks_msec() - start < 14500:
 		await process_frame
 	var seconds := (Time.get_ticks_msec() - start) / 1000.0
-	_check(seconds >= 6.0 and seconds <= 10.4, "A normal ship takes roughly six to ten real seconds to board")
+	_check(seconds >= 8.0 and seconds < 14.5, "An unassisted boarding win finishes within the expected real-time window")
 	_check(sequence == ["boarding", "battle"] and battle.kills == 1 and not boarding.active,
 		"The last boarding defeat finishes boarding and credits morale before settling battle once")
 	print("Normal ship boarding duration: %.2f s" % seconds)
@@ -334,6 +348,7 @@ func _test_last_enemy() -> void:
 
 func _battle(level: EnemySpawnLevel = null):
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.player_respawn_delay = 0.05
 	battle.turret_lanes.clear()

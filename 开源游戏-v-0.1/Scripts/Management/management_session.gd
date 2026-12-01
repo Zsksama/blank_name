@@ -1,15 +1,27 @@
 extends RefCounted
-## BattleResult and BattleStart are dictionaries with the fields documented in development.md.
+## BattleResult and BattleStart retain the fields documented in development.md.
 
 signal changed
+signal settled(entry: Dictionary)
 
 const Rules := preload("res://Scripts/Management/management_rules.gd")
+const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
+const LEGACY_FORT_HP_SCALE := 2
+const LEGACY_RIGGING_CAP_EXTRA := 20
+const REPORT_FIELDS := ["enemies_sunk", "parts_destroyed", "boarding_wins"]
 
+var story_enabled := true
 var _state: Dictionary
-var _draft := {}
-var _pending_order := {}
+var _stage := Rules.Stage.BATTLE
+var _selection := ""
+var _stage_had_activity := false
+var _forge_batch: Array[String] = []
+var _forge_batches_used := 0
 var _battle_start: Dictionary
+var _defeat_checkpoint: Dictionary
+var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
+var _fort_breached_this_battle := false
 
 
 func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
@@ -26,64 +38,187 @@ func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo
 		"light": settings.light, "defeats_left": settings.defeats_left,
 		"ship_level": 1, "ship_hp": Rules.ship_caps(1),
 		"fort_level": 1, "fort_hp": Rules.fort_cap(1),
+		"upgrade_ranks": {},
 	})
 	_battle_start = _make_battle_start(first_battle_id)
 
 
 func is_resting() -> bool:
-	return _battle_start.is_empty()
+	return _stage < Rules.Stage.BATTLE
+
+
+func is_finished() -> bool:
+	return _stage == Rules.Stage.FINISHED
+
+
+func get_ending() -> String:
+	if not is_finished():
+		return ""
+	if not _ledger.back().won:
+		return "breach"
+	return "vigil" if Rules.light_tier(_state.light).id == "bright" else "dim"
+
+
+func get_stage() -> Rules.Stage:
+	return _stage
 
 
 func get_state() -> Dictionary:
 	return _state.duplicate(true)
 
 
-func get_draft() -> Dictionary:
-	return _draft.duplicate()
+func get_selection() -> String:
+	return _selection
 
 
 func get_ledger() -> Array[Dictionary]:
 	return _ledger.duplicate(true)
 
 
+func get_battle_report() -> Dictionary:
+	var totals := {"enemies_sunk": 0, "parts_destroyed": 0, "boarding_wins": 0}
+	for entry in _ledger:
+		var report: Dictionary = entry.battle_report
+		for field in REPORT_FIELDS:
+			totals[field] += report.get(field, 0)
+	return totals
+
+
 func select(event: String, choice: String) -> bool:
-	if not is_resting() or not Rules.option_available(event, choice, _state):
+	if _stage != Rules.Stage.REGULAR or event != "regular":
 		return false
-	if _draft[event] != choice:
-		_draft[event] = choice
+	if Rules.option(event, choice).is_empty():
+		return false
+	if _selection != choice:
+		_selection = choice
 		changed.emit()
 	return true
 
 
-func preview() -> Dictionary:
-	if not is_resting():
-		return {}
-	var battle_id: int = _state.battle_id + 1
-	var auto_repair := Rules.auto_fort_repair(_state, battle_id)
-	var projected := _state.duplicate(true)
-	projected.fort_hp += auto_repair
-	var simulated := Rules.settle(projected, _draft_order())
-	var costs := Rules.order_costs(_draft)
-	return {
-		"costs": costs, "shortages": _shortages(costs), "requires_regular": _draft.regular.is_empty(),
-		"items": simulated.items, "fixed_output": simulated.fixed_output, "tier": simulated.tier,
-		"auto_fort_repair": auto_repair,
-	}
+func can_advance() -> bool:
+	match _stage:
+		Rules.Stage.STORY, Rules.Stage.REPAIR, Rules.Stage.UPGRADE:
+			return true
+		Rules.Stage.REGULAR:
+			return not _selection.is_empty()
+		Rules.Stage.FORGE:
+			return not is_forging()
+	return false
 
 
-## Returns an empty dictionary if the order is incomplete, unaffordable or already locked.
+func advance_stage() -> bool:
+	if not can_advance():
+		return false
+
+	var before := _state.duplicate(true)
+	var title := ""
+	var details := {}
+	match _stage:
+		Rules.Stage.STORY:
+			var card := Rules.season_for(_state.battle_id)
+			title = card.title if story_enabled else "时令补给"
+			Rules.add_resources(_state, card.reward)
+		Rules.Stage.REGULAR:
+			var option := Rules.option("regular", _selection)
+			title = option.title
+			var bonus_delta := Rules.apply_regular(_state, option)
+			if not bonus_delta.is_empty():
+				details.bonus_delta = bonus_delta
+		Rules.Stage.REPAIR:
+			if not _stage_had_activity:
+				title = "暂缓修理"
+		Rules.Stage.FORGE:
+			if not _stage_had_activity:
+				title = "暂缓铸造"
+		Rules.Stage.UPGRADE:
+			if not _stage_had_activity:
+				title = "暂缓升级"
+
+	var stage := _stage
+	_stage = (_stage + 1) as Rules.Stage
+	_stage_had_activity = false
+	_publish(stage, title, before, details)
+	return true
+
+
+func purchase_upgrade(branch: String, rank: int) -> bool:
+	if _stage != Rules.Stage.UPGRADE or Upgrades.status(_state, branch, rank) != Upgrades.Status.AVAILABLE:
+		return false
+	var before := _state.duplicate(true)
+	Rules.apply_upgrade(_state, branch, rank, Upgrades.tier(branch, rank))
+	_stage_had_activity = true
+	var title := "%s · 第 %d 档" % [Upgrades.BRANCHES[branch].title, rank]
+	_publish(_stage, title, before)
+	return true
+
+
+func repair(target: String) -> bool:
+	if _stage != Rules.Stage.REPAIR or _state.materials < Rules.REPAIR_COST:
+		return false
+	var delta := Rules.repair_delta(_state, target)
+	if delta.is_empty():
+		return false
+
+	var before := _state.duplicate(true)
+	_state.materials -= Rules.REPAIR_COST
+	_state.fort_hp += delta.get("fort_hp", 0)
+	for part in delta.get("ship_hp", {}):
+		_state.ship_hp[part] += delta.ship_hp[part]
+	_stage_had_activity = true
+	_publish(_stage, "修理战船" if target == "ship" else "修理碉堡", before)
+	return true
+
+
+func is_forging() -> bool:
+	return not _forge_batch.is_empty()
+
+
+func forge_attempts_left() -> int:
+	return Rules.forge_limit(_state) - _forge_batches_used
+
+
+func begin_forge(kinds: Array[String]) -> bool:
+	if _stage != Rules.Stage.FORGE or is_forging() or forge_attempts_left() <= 0 or kinds.is_empty():
+		return false
+	if _state.materials < kinds.size() * Rules.FORGE_COST:
+		return false
+	var seen := {}
+	for kind in kinds:
+		if not Rules.FORGE_BASE_AMMO.has(kind) or seen.has(kind):
+			return false
+		seen[kind] = true
+	_forge_batch = kinds.duplicate()
+	changed.emit()
+	return true
+
+
+func finish_forge(position: float) -> bool:
+	if not is_forging() or not is_finite(position) or position < 0.0 or position > 1.0:
+		return false
+
+	var before := _state.duplicate(true)
+	var bonus := Rules.forge_bonus_percent(position)
+	_state.materials -= _forge_batch.size() * Rules.FORGE_COST
+	for kind in _forge_batch:
+		_state.ammo[kind] += Rules.forge_yield(_state, kind, bonus)
+	_forge_batch.clear()
+	_forge_batches_used += 1
+	_stage_had_activity = true
+	_publish(_stage, "铸造弹药", before, {"bonus_percent": bonus})
+	return true
+
+
+## Locks the settled shipment for the next battle and for retries.
 func start_battle() -> Dictionary:
-	if not is_resting() or _draft.regular.is_empty():
-		return {}
-	if not _shortages(Rules.order_costs(_draft)).is_empty():
+	if _stage != Rules.Stage.COMPLETE:
 		return {}
 
 	var battle_id: int = _state.battle_id + 1
-	var repair := Rules.auto_fort_repair(_state, battle_id)
-	_pending_order = _draft_order()
-	_pending_order.auto_fort_repair = repair
-	_state.fort_hp += repair
+	_auto_fort_repair = Rules.auto_fort_repair(_state, battle_id)
+	_state.fort_hp += _auto_fort_repair
 	_battle_start = _make_battle_start(battle_id)
+	_fort_breached_this_battle = false
+	_stage = Rules.Stage.BATTLE
 	var snapshot := _battle_start.duplicate(true)
 	changed.emit()
 	return snapshot
@@ -94,46 +229,82 @@ func retry_battle() -> Dictionary:
 	return _battle_start.duplicate(true)
 
 
-## Accepts the confirmed result of the outstanding battle exactly once.
+func can_retry_defeat() -> bool:
+	return not _defeat_checkpoint.is_empty()
+
+
+## Replay the lost battle from its opening stock, retaining the spent reserve.
+func retry_defeat() -> Dictionary:
+	if not can_retry_defeat():
+		return {}
+	var remaining: int = _state.defeats_left
+	_state = _defeat_checkpoint.state
+	_state.defeats_left = remaining
+	_battle_start = _defeat_checkpoint.start
+	_battle_start.defeats_left = remaining
+	_auto_fort_repair = _defeat_checkpoint.auto_fort_repair
+	_defeat_checkpoint.clear()
+	_ledger.pop_back()
+	_stage = Rules.Stage.BATTLE
+	changed.emit()
+	return retry_battle()
+
+
+## Accepts the confirmed result once and pays port income when there is another battle.
 func enter_rest(result: Dictionary) -> bool:
 	if not _is_valid_result(result):
 		return false
 
-	var merged := _state.duplicate(true)
-	for key in ["light", "defeats_left", "fort_hp"]:
-		merged[key] = result[key]
-	for group in ["ammo", "ship_hp"]:
-		for key in merged[group]:
-			merged[group][key] = result[group][key]
-	var battle_delta := Rules.changes_between(_state, merged)
-	var settled := Rules.settle(merged, _pending_order)
-
-	_state = settled.state
+	var before := _state.duplicate(true)
+	_fort_breached_this_battle = _fort_breached_this_battle or result.defeats_left < _battle_start.defeats_left
+	if not result.won and result.defeats_left > 0:
+		_defeat_checkpoint = {"state": before, "start": _battle_start, "auto_fort_repair": _auto_fort_repair}
+	_apply_battle_result(result)
 	_state.battle_id = result.battle_id
 	_state.day += 1
 	_ledger.append({
 		"battle_id": result.battle_id, "day": _state.day, "won": result.won,
-		"battle_delta": battle_delta, "auto_fort_repair": _pending_order.get("auto_fort_repair", 0),
-		"order_items": settled.items, "tier": settled.tier, "fixed_output": settled.fixed_output,
+		"battle_delta": Rules.changes_between(before, _state), "auto_fort_repair": _auto_fort_repair,
+		"battle_report": result.get("battle_report", {}).duplicate(), "items": [],
 	})
-	_pending_order.clear()
-	_battle_start.clear()
-	_draft = {"regular": "", "upgrade": "skip", "repair": "skip", "forge": "skip"}
-	changed.emit()
+	_auto_fort_repair = 0
+	_battle_start = {}
+	if not result.won or result.battle_id >= Rules.CAMPAIGN_BATTLES:
+		_stage = Rules.Stage.FINISHED
+		changed.emit()
+		return true
+	_stage = Rules.Stage.STORY
+	_selection = ""
+	_forge_batches_used = 0
+	var before_income := _state.duplicate(true)
+	Rules.add_resources(_state, Rules.port_income(_state))
+	_publish(_stage, "入港补给", before_income)
 	return true
 
 
-func _draft_order() -> Dictionary:
-	return {"choices": _draft.duplicate(), "recommendation": Rules.light_tier(_state.light).recommendation}
+func _apply_battle_result(result: Dictionary) -> void:
+	var legacy := _is_legacy_ship_hp(result.ship_hp)
+	_state.light = result.light
+	_state.defeats_left = result.defeats_left
+	_state.fort_hp = result.fort_hp * (LEGACY_FORT_HP_SCALE if legacy else 1)
+	for kind in _state.ammo:
+		_state.ammo[kind] = result.ammo[kind]
+	for part in _state.ship_hp:
+		_state.ship_hp[part] = result.ship_hp.get(part, _battle_start.ship_hp[part])
+	if legacy:
+		var cap: int = Rules.ship_caps(_battle_start.ship_level).rigging
+		_state.ship_hp.rigging = roundi(float(result.ship_hp.rigging) * cap / (cap + LEGACY_RIGGING_CAP_EXTRA))
 
 
-func _shortages(costs: Dictionary) -> Dictionary:
-	var shortages := {}
-	for key in Rules.BALANCES:
-		var missing: int = costs[key] - _state[key]
-		if missing > 0:
-			shortages[key] = missing
-	return shortages
+func _publish(stage: Rules.Stage, title: String, before: Dictionary, details: Dictionary = {}) -> void:
+	var entry := {}
+	if not title.is_empty():
+		entry = {"stage": Rules.STAGE_IDS[stage], "title": title, "delta": Rules.changes_between(before, _state)}
+		entry.merge(details)
+		_ledger.back().items.append(entry)
+	changed.emit()
+	if not entry.is_empty():
+		settled.emit(entry.duplicate(true))
 
 
 func _make_battle_start(battle_id: int) -> Dictionary:
@@ -141,28 +312,47 @@ func _make_battle_start(battle_id: int) -> Dictionary:
 		"battle_id": battle_id, "difficulty": _state.difficulty, "light": _state.light,
 		"ammo": _state.ammo.duplicate(), "ship_level": _state.ship_level, "ship_hp": _state.ship_hp.duplicate(),
 		"fort_level": _state.fort_level, "fort_hp": _state.fort_hp, "defeats_left": _state.defeats_left,
+		"upgrade_ranks": _state.upgrade_ranks.duplicate(), "previous_fort_breach": _fort_breached_this_battle,
 	}
 
 
 func _is_valid_result(result: Dictionary) -> bool:
-	if is_resting() or typeof(result.get("battle_id")) != TYPE_INT:
+	if _stage != Rules.Stage.BATTLE or typeof(result.get("battle_id")) != TYPE_INT:
 		return false
 	if result.battle_id != _battle_start.battle_id or typeof(result.get("won")) != TYPE_BOOL:
 		return false
 	if not _valid_amount(result.get("light"), 100) or not _valid_amount(result.get("defeats_left")):
-		return false
-	if not _valid_amount(result.get("fort_hp"), Rules.fort_cap(_battle_start.fort_level)):
 		return false
 	if typeof(result.get("ammo")) != TYPE_DICTIONARY or typeof(result.get("ship_hp")) != TYPE_DICTIONARY:
 		return false
 	for kind in Rules.AMMO_NAMES:
 		if not _valid_amount(result.ammo.get(kind)):
 			return false
+	var legacy := _is_legacy_ship_hp(result.ship_hp)
+	var fort_cap := Rules.fort_cap(_battle_start.fort_level)
+	@warning_ignore("integer_division")
+	var valid_fort_cap := fort_cap / LEGACY_FORT_HP_SCALE if legacy else fort_cap
+	if not _valid_amount(result.get("fort_hp"), valid_fort_cap):
+		return false
 	var caps := Rules.ship_caps(_battle_start.ship_level)
+	if legacy:
+		caps.erase("rudder")
+		caps.erase("ram")
+		caps.rigging += LEGACY_RIGGING_CAP_EXTRA
 	for part in caps:
 		if not _valid_amount(result.ship_hp.get(part), caps[part]):
 			return false
+	var report: Variant = result.get("battle_report", {})
+	if typeof(report) != TYPE_DICTIONARY:
+		return false
+	for field in REPORT_FIELDS:
+		if not _valid_amount(report.get(field, 0)):
+			return false
 	return true
+
+
+func _is_legacy_ship_hp(ship_hp: Dictionary) -> bool:
+	return not ship_hp.has("rudder") and not ship_hp.has("ram")
 
 
 func _valid_amount(value: Variant, maximum: int = 9223372036854775807) -> bool:

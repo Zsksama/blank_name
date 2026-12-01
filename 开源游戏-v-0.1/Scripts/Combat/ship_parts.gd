@@ -2,13 +2,15 @@ class_name ShipParts
 extends RefCounted
 
 signal part_changed(part: Part, hp: float, condition: Condition)
+signal parts_destroyed_by_player(parts: Array[Part])
 
 ## CANNON 保留为现有资源与脚本中的技术字段，显示名为「火器与弓手」。
-enum Part { SAIL, HULL, CANNON, RUDDER, RAM }
+enum Part { SAIL, HULL, CANNON, RUDDER, RAM, SECOND_SAIL }
 enum Condition { NORMAL, DAMAGED, DESTROYED }
 enum Ammo { SOLID, ANTI_SAIL, EXPLOSIVE }
 
-const PART_NAMES := ["帆", "舰体", "火器与弓手", "舵", "撞角"]
+const PART_NAMES := ["帆", "舰体", "火器与弓手", "舵", "撞角", "后帆"]
+const STANDARD_PARTS := [Part.SAIL, Part.HULL, Part.CANNON, Part.RUDDER, Part.RAM]
 const DAMAGE_THRESHOLD := 0.75
 const DESTROYED_THRESHOLD := 0.10
 const SPEED_MULTIPLIERS := [1.0, 0.7, 0.4]
@@ -30,6 +32,14 @@ func _init(profile: ShipDamageProfile) -> void:
 
 func hp(part: Part) -> float:
 	return _hp[part]
+
+
+func has_part(part: Part) -> bool:
+	return part >= 0 and part < _hp.size()
+
+
+static func is_sail(part: Part) -> bool:
+	return part == Part.SAIL or part == Part.SECOND_SAIL
 
 
 func max_hp(part: Part) -> float:
@@ -55,7 +65,11 @@ func repair_toward(part: Part, amount: float, cap: float) -> void:
 
 
 func condition(part: Part) -> Condition:
-	var ratio := _hp[part] / maxf(_max_hp[part], 0.001)
+	return _condition_at(part, _hp[part])
+
+
+func _condition_at(part: Part, amount: float) -> Condition:
+	var ratio := amount / maxf(_max_hp[part], 0.001)
 	if ratio <= DESTROYED_THRESHOLD:
 		return Condition.DESTROYED
 	if ratio <= DAMAGE_THRESHOLD:
@@ -68,7 +82,10 @@ func is_sunk() -> bool:
 
 
 func speed_multiplier() -> float:
-	return SPEED_MULTIPLIERS[condition(Part.SAIL)]
+	var primary: float = SPEED_MULTIPLIERS[condition(Part.SAIL)]
+	if not has_part(Part.SECOND_SAIL):
+		return primary
+	return (primary + SPEED_MULTIPLIERS[condition(Part.SECOND_SAIL)]) * 0.5
 
 
 func can_fire() -> bool:
@@ -91,13 +108,13 @@ func ram_damage_multiplier() -> float:
 	return RAM_DAMAGE_MULTIPLIERS[condition(Part.RAM)]
 
 
-func apply_hit(part: Part, ammo: Ammo, damage: float) -> bool:
+func apply_hit(part: Part, ammo: Ammo, damage: float, from_player := false) -> bool:
 	if is_sunk() or damage <= 0.0:
 		return false
 
 	var previous_hp := _hp.duplicate()
 	match part:
-		Part.SAIL:
+		Part.SAIL, Part.SECOND_SAIL:
 			_damage(part, damage * _profile.sail_multipliers[ammo])
 		Part.HULL:
 			var impact := damage * _profile.hull_multipliers[ammo]
@@ -112,11 +129,18 @@ func apply_hit(part: Part, ammo: Ammo, damage: float) -> bool:
 			return false
 
 	var changed := false
+	var destroyed: Array[Part] = []
 	for index in range(_hp.size()):
 		if _hp[index] != previous_hp[index]:
 			changed = true
 			var changed_part := index as Part
-			part_changed.emit(changed_part, _hp[index], condition(changed_part))
+			var new_condition := condition(changed_part)
+			if from_player and new_condition == Condition.DESTROYED \
+				and _condition_at(changed_part, previous_hp[index]) != Condition.DESTROYED:
+				destroyed.append(changed_part)
+			part_changed.emit(changed_part, _hp[index], new_condition)
+	if not destroyed.is_empty():
+		parts_destroyed_by_player.emit(destroyed)
 	return changed
 
 

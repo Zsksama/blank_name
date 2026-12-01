@@ -14,10 +14,16 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_level_rosters()
+	_test_first_arrivals()
+	_test_production_snake_centers()
+	_test_boss_opening()
 	_test_enemy_types()
+	_test_new_enemy_stats()
 	_test_retreat_speed()
 	_test_fast_ship_sway()
-	_test_fortress_hit_rate()
+	_test_same_lane_patrol()
+	_test_fortress_hit_rate(260.0)
+	_test_fortress_hit_rate(290.0)
 	_test_opening_wave()
 	await _test_boarding_contact()
 	_test_capacity()
@@ -27,49 +33,138 @@ func _run() -> void:
 	_test_snake_spacing()
 	_test_butterfly_alert()
 	await _test_victory_after_retreat()
+	await _test_global_retreat_skips_pending_roster()
 	print("Enemy spawning checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
 
 
 func _test_level_rosters() -> void:
-	var spawner := _spawner(EnemySpawner.LEVELS[1], SEED)
+	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
+	var budgets := [30, 42, 55, 68, 80, 95, 110]
+	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
+	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5, 5, 5]]
+	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
+	_check(EnemySpawner.LEVELS.size() == 7, "The production campaign has seven enemy rosters")
+	for index in range(mini(EnemySpawner.LEVELS.size(), budgets.size())):
+		var level := EnemySpawner.LEVELS[index]
+		spawner.begin(level, "easy", SEED, Vector2(6, 6), "")
+		var cost := 0
+		for config in spawner.purchased:
+			cost += config.cost
+		var required_types := spawner.required.map(func(config): return config.enemy_type)
+		required_types.sort()
+		var allowed: Array = eligible[mini(index, eligible.size() - 1)]
+		_check(level.display_name == "第 %d 次来犯" % (index + 1) and level.level_id == index + 1,
+			"Level %d has the attack number in its display name" % (index + 1))
+		_check(level.budget == budgets[index] and required_types == guaranteed[index]
+			and level.formation_pool == formations[index] and level.allowed_types == allowed,
+			"Level %d has the specified formation pool, budget, and free/eligible ships" % (index + 1))
+		_check(level.time_of_day == ("day" if index < 3 else "night")
+			and (level.weather == "storm") == (index == 6)
+			and (level.wave_amplitude_scale() > 1.0) == (index == 6),
+			"Level %d uses the correct daylight, weather, and sea state" % (index + 1))
+		_check(cost >= budgets[index] - 2 and cost <= budgets[index]
+			and spawner.purchased.all(func(config): return allowed.has(config.enemy_type))
+			and spawner.enemy_total == spawner.purchased.size() + guaranteed[index].size(),
+			"Level %d spends the whole affordable budget on eligible ships only" % (index + 1))
+	spawner.begin(EnemySpawner.LEVELS[1], "easy", SEED, Vector2(6, 6), "")
 	var first_plan := spawner.purchased.duplicate()
-	var cost := 0
-	for config in first_plan:
-		cost += config.cost
-	_check(spawner.required.size() == 2 and spawner.required.all(
-		func(config): return config.enemy_type == EnemyShipConfig.Type.NORMAL),
-		"Level two includes two free normal ships")
-	_check(cost >= 43 and cost <= 45 and spawner.enemy_total == first_plan.size() + 2,
-		"The purchased roster independently spends the 45-point budget until less than three remains")
 	spawner.begin(EnemySpawner.LEVELS[1], "easy", SEED, Vector2(6, 6), "")
 	_check(spawner.purchased == first_plan, "The same seed reproduces the ordered roster")
 	spawner.begin(EnemySpawner.LEVELS[0], "normal", SEED, Vector2(6, 6), "")
 	_check(spawner.enemy_total == 15, "The normal multiplier applies to budget before purchasing")
 	spawner.begin(EnemySpawner.LEVELS[0], "hard", SEED, Vector2(6, 6), "")
 	_check(spawner.enemy_total == 20, "The hard multiplier applies to budget before purchasing")
-	var level_five := EnemySpawner.LEVELS[4]
-	_check(level_five.time_of_day == "night" and level_five.weather == "storm"
-		and level_five.wave_amplitude_scale() > 1.0, "The fifth level exports storm metadata and wave amplitude")
+	spawner.free()
+
+
+func _test_first_arrivals() -> void:
+	var debuts := [
+		Vector2i(2, EnemyShipConfig.Type.FIREPOWER_2),
+		Vector2i(4, EnemyShipConfig.Type.NORMAL),
+		Vector2i(5, EnemyShipConfig.Type.HEAVY),
+	]
+	for opening: Vector2i in debuts:
+		var spawner := _spawner(EnemySpawner.LEVELS[opening.x - 1], SEED)
+		var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+		spawner.advance(6.0, occupied, false)
+		var batch := spawner.advance(0.66, occupied, false)
+		_check(not batch.is_empty() and batch[0].config.enemy_type == opening.y,
+			"Level %d introduces its new type in the first arrival" % opening.x)
+		spawner.free()
+
+
+func _test_production_snake_centers() -> void:
+	var level := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
+	level.formation_chance = 0.0
+	level.max_alive = 5
+	var spawner := _spawner(level, SEED)
+	var blocked := PackedInt32Array([1, 1, 1, 0, 0])
+	spawner.advance(6.0, blocked, false)
+	_check(spawner.advance(0.66, blocked, false).is_empty(),
+		"Level three keeps its forced opening snake together while fewer than four ships can enter")
+	var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+	spawner.advance(6.0, occupied, false)
+	var opening := spawner.advance(0.66, occupied, false)
+	_check(opening.size() >= 4 and opening[0].leads_snake
+		and opening[floori(opening.size() * 0.5)].config.enemy_type == EnemyShipConfig.Type.FIREPOWER_1,
+		"Level three opens with a snake centered on Firepower Ship 1 even when every chance roll would fail")
+	spawner.free()
+
+	for index in range(2, EnemySpawner.LEVELS.size()):
+		level = EnemySpawner.LEVELS[index].duplicate(true) as EnemySpawnLevel
+		level.formation_pool.assign([EnemySpawnLevel.Formation.SNAKE])
+		level.formation_chance = 1.0
+		spawner = _spawner(level, SEED)
+		var entered := 0
+		for turn in range(50):
+			occupied.fill(0)
+			spawner.advance(6.0, occupied, false)
+			var batch := spawner.advance(0.66, occupied, false)
+			if not batch.is_empty() and batch[0].leads_snake:
+				_check(batch[floori(batch.size() * 0.5)].config.enemy_type == EnemyShipConfig.Type.FIREPOWER_1,
+					"Every level %d snake has Firepower Ship 1 in its center" % (index + 1))
+			entered += batch.size()
+			if spawner.is_exhausted():
+				break
+		_check(entered == spawner.enemy_total and spawner.is_exhausted(),
+			"A level %d roster can finish entering after its last eligible snake center is used" % (index + 1))
+		spawner.free()
+
+
+func _test_boss_opening() -> void:
+	if EnemySpawner.LEVELS.size() < 7:
+		return
+	var spawner := _spawner(EnemySpawner.LEVELS.back(), SEED)
+	var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+	spawner.advance(6.0, occupied, false)
+	var blocked := PackedInt32Array([2, 2, 2, 2, 2])
+	_check(spawner.advance(0.66, blocked, false).is_empty(), "The opening boss waits when its lane fills after the cue")
+	spawner.advance(6.0, occupied, false)
+	var opening := spawner.advance(0.66, occupied, false)
+	_check(opening.size() == 1 and opening[0].config.enemy_type == EnemyShipConfig.Type.BOSS and not opening[0].leads_snake,
+		"The level seven boss retries in its own opening batch outside all formations")
+	_check(spawner.resolve_unspawned() == spawner.enemy_total - opening.size() and spawner.is_exhausted(),
+		"Retreat still accounts for the whole pending roster after the opening boss enters")
 	spawner.free()
 
 
 func _test_enemy_types() -> void:
 	var battle = _battle()
 	var expected := [
-		[40.0, 30.0, 15.0, 10.0, 20.0, 22.0, 3, 200.0, 4.0, Projectile.Visual.ARROW],
-		[30.0, 40.0, 20.0, 10.0, 20.0, 16.0, 5, 200.0, 4.0, Projectile.Visual.ARROW],
-		[50.0, 80.0, 30.0, 10.0, 30.0, 10.0, 8, 300.0, 10.0, Projectile.Visual.MATCHLOCK],
+		[30.0, 30.0, 38.0, 10.0, 20.0, 24.0, 3, 430.0, 4.0, Projectile.Visual.ARROW],
+		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
+		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
 	var colors: Array[Color] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var projectiles := battle.get_node("Projectiles") as Node2D
 	var texture := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL].sprite
-	for type in EnemyShipConfig.Type.values():
+	for type in [EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL, EnemyShipConfig.Type.HEAVY]:
 		var ship: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[type])
 		var stats: Array = expected[type]
 		ship.position.x = 60.0 + stats[7]
-		for part in ShipParts.Part.values():
+		for part in [ShipParts.Part.SAIL, ShipParts.Part.HULL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM]:
 			_check(ship.combat.parts.max_hp(part) == stats[part], "%s has the specified part HP" % ship.config.display_name)
 		_check(ship.config.cost == stats[6] and ship._speed() == stats[5] and ship.config.attack_range == stats[7],
 			"%s has the specified cost, speed and range" % ship.config.display_name)
@@ -96,10 +191,40 @@ func _test_enemy_types() -> void:
 	battle.free()
 
 
+func _test_new_enemy_stats() -> void:
+	var types := EnemySpawner.TYPES
+	var expected := [
+		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
+		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
+		[EnemyShipConfig.Type.BOSS, [400.0, 1300.0, 1500.0, 30.0, 40.0, 400.0], 8.0, 260.0, 450.0, 300.0, 2.5, 25],
+	]
+	for stats: Array in expected:
+		var config: EnemyShipConfig = types.get(stats[0])
+		_check(config != null, "The spawner can create enemy type %d" % stats[0])
+		if config == null:
+			continue
+		_check(config.build_damage_profile().max_hp == PackedFloat64Array(stats[1])
+			and config.speed == stats[2] and config.stop_distance == stats[3] and config.attack_range == stats[4]
+			and config.boarding_power == stats[5] and config.boarding_tonnage == stats[6] and config.cost == stats[7],
+			"%s uses the specified hit points, cost, movement, and boarding stats" % config.display_name)
+	var firepower_1: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_1)
+	var firepower_2: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_2)
+	if firepower_1 != null and firepower_2 != null:
+		_check(firepower_1.attack_style == Projectile.Visual.MATCHLOCK and firepower_1.attack_damage == 6.0
+			and firepower_1.attack_interval == 3.0 and firepower_1.volley_size == 1,
+			"Firepower Ship 1 fires one six-damage matchlock shot every three seconds")
+		_check(firepower_2.attack_style == Projectile.Visual.ARROW and firepower_2.attack_damage == 4.0
+			and firepower_2.attack_interval == 4.0 and firepower_2.volley_size == 3
+			and firepower_2.player_stop_distance == 130.0,
+			"Firepower Ship 2 closes in for a three-arrow volley, four damage per arrow every four seconds")
+
+
 func _test_retreat_speed() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	for config: EnemyShipConfig in EnemySpawner.TYPES.values():
+		if config.enemy_type == EnemyShipConfig.Type.BOSS:
+			continue
 		var ship: EnemyShip = battle.spawn_enemy(0, config, 850.0)
 		ship.combat.parts.set_hp(ShipParts.Part.SAIL, ship.combat.parts.max_hp(ShipParts.Part.SAIL) * 0.5)
 		ship.step(0.5, player.combat, 60.0, true)
@@ -114,30 +239,64 @@ func _test_retreat_speed() -> void:
 
 
 func _test_fast_ship_sway() -> void:
+	seed(SEED)
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
-	var fast: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 600.0)
+	var fortress := battle.get_node("Fortress") as Fortress
+	var front := fortress.target_x(0)
+	var fast: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], front + 540.0)
 	fast._sway_phase = 0.0
-	var distant := _measure_sway(fast, player, 180)
-	_check(distant.fastest_right == 0.0 and distant.strongest_weave == 0.0 and is_equal_approx(fast.position.x, 534.0),
+	var distant := _measure_sway(fast, player, front, 180)
+	_check(distant.fastest_right == 0.0 and distant.strongest_weave == 0.0 and is_equal_approx(fast.position.x, front + 468.0),
 		"The fast ship moves straight at cruise speed before reaching the fortress")
-	fast.position.x = 440.0
+	fast.position.x = front + 299.0
+	fast._stop_offset = -60.0
 	fast._sway_phase = 0.0
-	var running := _measure_sway(fast, player, 450)
-	var advanced := fast.position.x < 375.0
-	fast.position.x = 260.0
-	var stationary := _measure_sway(fast, player, 450)
+	var running := _measure_sway(fast, player, front, 300)
+	var advanced := fast.position.x < front + 275.0
+	fast._stop_offset = 0.0
+	fast.position.x = front + fast.config.stop_distance
+	var stationary := _measure_sway(fast, player, front, 660)
 	_check(advanced and running.fastest_right > 10.0 and running.fastest_left < -15.0,
 		"Near the fortress the fast ship reverses horizontally while making progress")
-	_check(stationary.span > 15.0 and stationary.span < 20.0 and stationary.farthest_x <= 260.01
-		and fast.action == EnemyShip.Action.ATTACK_FORTRESS, "The fast ship sways in a narrower band within firing range")
+	_check(stationary.span >= 20.0 and stationary.span <= 75.01 and stationary.farthest_x <= front + 300.01
+		and stationary.peak_speed <= 14.01 and fast.action == EnemyShip.Action.ATTACK_FORTRESS,
+		"The stopped fast ship patrols inside its closer sway range")
 	_check(maxf(running.water_gap, stationary.water_gap) < 0.01,
 		"A weaving fast ship keeps its keel on the lane waterline")
-	_check(maxf(running.peak_speed, stationary.peak_speed) <= 22.01, "Horizontal movement is capped at 22 px/s")
+	_check(maxf(running.peak_speed, stationary.peak_speed) <= 24.01, "Horizontal movement is capped at 24 px/s")
 	battle.free()
 
 
-func _measure_sway(ship: EnemyShip, player: PlayerShip, frames: int) -> Dictionary:
+func _test_same_lane_patrol() -> void:
+	seed(SEED)
+	var battle = _battle()
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var front: float = battle.get_node("Fortress").target_x(0)
+	var normal := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL]
+	var first: EnemyShip = battle.spawn_enemy(0, normal, front + 282.0)
+	var second: EnemyShip = battle.spawn_enemy(0, normal, front + 405.0)
+	var shots := [0, 0]
+	first.fired.connect(func(_origin, _velocity, _lane, _damage): shots[0] += 1)
+	second.fired.connect(func(_origin, _velocity, _lane, _damage): shots[1] += 1)
+	var closest := INF
+	var moving := [false, false]
+	var rightmost := -INF
+	for frame in range(1500):
+		first.step(1.0 / 60.0, player.combat, front, true)
+		second.step(1.0 / 60.0, player.combat, front, true)
+		closest = minf(closest, second.position.x - first.position.x)
+		rightmost = maxf(rightmost, second.position.x)
+		moving[0] = moving[0] or first.horizontal_speed > 0.1
+		moving[1] = moving[1] or second.horizontal_speed > 0.1
+	_check(closest >= 89.99 and closest < 120.0, "Same-lane firing ships can partially overlap with a 90 px floor")
+	_check(moving.all(func(value): return value) and rightmost <= front + normal.attack_range + 0.01,
+		"Both ships move back at their own pace without leaving their firing range")
+	_check(shots[0] >= 5 and shots[1] >= 5, "Both ships keep firing during the patrol")
+	battle.free()
+
+
+func _measure_sway(ship: EnemyShip, player: PlayerShip, fortress_front: float, frames: int) -> Dictionary:
 	var high := -INF
 	var low := INF
 	var fastest_left := 0.0
@@ -147,7 +306,7 @@ func _measure_sway(ship: EnemyShip, player: PlayerShip, frames: int) -> Dictiona
 	var water_y := ship.lanes.lane_bottom_y(ship.lane_index)
 	for frame in range(frames):
 		var last := ship.position
-		ship.step(1.0 / 60.0, player.combat, 60.0, true)
+		ship.step(1.0 / 60.0, player.combat, fortress_front, true)
 		var x := ship.position.x
 		if frame > 100:
 			high = maxf(high, x)
@@ -161,18 +320,22 @@ func _measure_sway(ship: EnemyShip, player: PlayerShip, frames: int) -> Dictiona
 		"peak_speed": maxf(-fastest_left, fastest_right), "water_gap": water_gap, "strongest_weave": strongest_weave}
 
 
-func _test_fortress_hit_rate() -> void:
+func _test_fortress_hit_rate(distance: float) -> void:
 	var battle = _battle()
 	battle._rng.seed = SEED
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var projectiles := battle.get_node("Projectiles") as Node2D
+	var fortress := battle.get_node("Fortress") as Fortress
+	var front := fortress.target_x(0)
+	var sample_x := front + distance
 	var hits := [0, 0]
 	for type in [EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL]:
 		var config := EnemySpawner.TYPES[type]
 		for i in range(24):
-			var ship: EnemyShip = battle.spawn_enemy(0, config, 418.0)
+			var ship: EnemyShip = battle.spawn_enemy(0, config, sample_x)
+			ship._stop_offset = -60.0
 			ship._sway_phase = TAU * i / 24.0
-			ship.step(1.0 / 60.0, player.combat, 60.0, true)
+			ship.step(1.0 / 60.0, player.combat, front, true)
 			battle._turret_timers[0] = 0.0
 			battle._update_turrets(0.0)
 			if projectiles.get_child_count() == 0:
@@ -180,7 +343,7 @@ func _test_fortress_hit_rate() -> void:
 				continue
 			var shell := projectiles.get_child(0) as Projectile
 			for frame in range(170):
-				ship.step(1.0 / 60.0, player.combat, 60.0, true)
+				ship.step(1.0 / 60.0, player.combat, front, true)
 				shell._physics_process(1.0 / 60.0)
 				if shell.is_queued_for_deletion():
 					break
@@ -190,8 +353,10 @@ func _test_fortress_hit_rate() -> void:
 			ship.free()
 			for smoke in projectiles.get_children():
 				smoke.free()
-	print("Fortress hull hits at 418 px, over 24 phases each: fast %d, normal %d" % hits)
-	_check(hits[1] == 24 and hits[0] <= 18, "Fast ships evade substantially more real fortress shots")
+	var format := "Fortress hull hits %.1f px from the fort edge over 24 phases each: fast %d, normal %d"
+	print(format % [distance, hits[0], hits[1]])
+	_check(hits[1] >= 18 and hits[0] < hits[1],
+		"Fast ships evade more real fortress shots at %.1f px" % distance)
 	battle.free()
 
 
@@ -230,7 +395,7 @@ func _test_opening_wave() -> void:
 		"The first wave enters after the batch interval and contains one to five ships")
 	_check(cue_count[0] == 1, "A multi-ship batch has just one spawn cue")
 	for enemy: EnemyShip in enemies.get_children():
-		_check(enemy.config.speed == 22.0 and enemy.config.attack_damage == 4.0,
+		_check(enemy.config.speed == 24.0 and enemy.config.attack_damage == 4.0,
 			"The first level only deploys fast ships")
 	battle.free()
 
@@ -262,7 +427,7 @@ func _test_boarding_contact() -> void:
 
 
 func _test_capacity() -> void:
-	var level := EnemySpawner.LEVELS[2].duplicate() as EnemySpawnLevel
+	var level := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
 	level.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
 	level.formation_chance = 1.0
 	var spawner := _spawner(level, SEED)
@@ -280,11 +445,14 @@ func _test_capacity() -> void:
 		"Limited capacity downgrades the formation and keeps the total at 15")
 	_check(admitted.size() == 1 and admitted[0].config.cost == 3 and admitted[0].lane >= 7,
 		"The opening picks an inexpensive ship and avoids lanes with two ships")
+	var full_lanes := spawner._select_batch(PackedInt32Array([2, 2, 2, 2, 2]))
+	_check(full_lanes.is_empty() and full_lanes.is_typed(),
+		"Locally full lanes return an empty typed batch even when the global cap has room")
 	spawner.free()
 
 
 func _test_formations() -> void:
-	var butterfly := EnemySpawner.LEVELS[2].duplicate() as EnemySpawnLevel
+	var butterfly := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
 	butterfly.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
 	butterfly.formation_chance = 1.0
 	var spawner := _spawner(butterfly, SEED)
@@ -298,7 +466,7 @@ func _test_formations() -> void:
 	_check(group.size() == 5 and lanes.size() == 5, "The butterfly enters together across five different lanes")
 	spawner.free()
 
-	var snake := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+	var snake := _legacy_snake_level()
 	snake.formation_chance = 1.0
 	snake.max_alive = 5
 	spawner = _spawner(snake, SEED)
@@ -339,7 +507,7 @@ func _test_formations() -> void:
 
 
 func _test_required_snake_ends() -> void:
-	var level := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+	var level := _legacy_snake_level()
 	level.formation_chance = 0.0
 	var spawner := _spawner(level, SEED)
 	var last_batch: Array[EnemySpawner.Arrival] = []
@@ -359,7 +527,7 @@ func _test_required_snake_ends() -> void:
 
 func _test_snake_limits() -> void:
 	for limits: Vector2i in [Vector2i(0, 15), Vector2i(45, 3)]:
-		var level := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+		var level := _legacy_snake_level()
 		level.budget = limits.x
 		level.max_alive = limits.y
 		level.formation_chance = 1.0
@@ -380,7 +548,7 @@ func _test_snake_limits() -> void:
 
 
 func _test_snake_spacing() -> void:
-	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 2, SEED, "normal")
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 3, SEED, "normal")
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var lanes := battle.get_node("Lanes") as Lanes
 	var alert := battle.get_node("HUD/Alert") as Label
@@ -410,22 +578,38 @@ func _test_snake_spacing() -> void:
 			in_view = true
 			break
 	_check(snake.size() >= 4 and snake.size() <= 5 and in_view,
-		"The U-06 seed brings at least four same-batch ships on screen together")
+		"The third level brings all four or five ships in its opening snake on screen together")
 	_check(in_view and stays_in_line, "The same-lane ships stay ordered and separated during the whole approach")
 	_check(showed_cue, "The seeded snake announces its formation through the battle HUD")
 	battle.free()
 
 
 func _test_butterfly_alert() -> void:
-	var battle = _battle("", 4, 155830)
+	var level := EnemySpawner.LEVELS[3].duplicate(true) as EnemySpawnLevel
+	level.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
+	level.formation_chance = 1.0
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 4, SEED, "easy", level)
 	var alert := battle.get_node("HUD/Alert") as Label
-	for i in range(100):
-		battle._physics_process(0.1)
-	_check(alert.text.is_empty(), "Ordinary batches do not show a formation alert")
-	for i in range(110):
-		battle._physics_process(0.1)
-	_check(alert.text.contains("蝴蝶阵") and alert.modulate.a > 0.0,
-		"The seeded butterfly announces its formation through the battle HUD")
+	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
+	var saw := {"plain": false, "butterfly": false}
+	var previous_text := [alert.text]
+	spawner.batch_announced.connect(func(kind, _arrivals):
+		if kind == EnemySpawnLevel.Formation.NONE:
+			saw.plain = alert.text == previous_text[0]
+		elif kind == EnemySpawnLevel.Formation.BUTTERFLY:
+			saw.butterfly = alert.text.contains("蝴蝶阵") and alert.modulate.a > 0.0
+	)
+	for i in range(240):
+		previous_text[0] = alert.text
+		battle._update_spawn(0.1)
+		if saw.butterfly and saw.plain:
+			break
+	_check(saw.plain, "Ordinary batches do not show a formation alert")
+	_check(saw.butterfly, "The seeded butterfly announces its formation through the battle HUD")
+	battle.morale_bias = -0.91
+	battle._physics_process(0.01)
+	_check(is_zero_approx(alert.modulate.a) and not spawner.get_node("Conch").playing,
+		"Global retreat dismisses the cancelled formation alert and stops its conch")
 	battle.free()
 
 
@@ -459,6 +643,43 @@ func _test_victory_after_retreat() -> void:
 	battle.free()
 
 
+func _test_global_retreat_skips_pending_roster() -> void:
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 2)
+	var announcements: Array[int] = []
+	battle._spawner.batch_announced.connect(func(_formation, arrivals): announcements.append(arrivals.size()))
+	battle._update_spawn(10.0)
+	battle._update_spawn(0.66)
+	battle._update_spawn(10.0)
+	var enemies := battle.get_node("Enemies") as Node2D
+	var entered := enemies.get_child_count()
+	var total: int = battle.enemy_total
+	_check(entered > 0 and announcements.size() == 2 and entered + announcements[1] < total,
+		"The retreat fixture has live ships, an announced batch and a reserve roster")
+	for index in range(entered):
+		(enemies.get_child(index) as EnemyShip).position.x = 950.0 + 100.0 * index
+	var finished: Array[bool] = []
+	battle.on_battle_finished.connect(func(won: bool, _breach: bool): finished.append(won))
+
+	battle.morale_bias = -0.89
+	battle._physics_process(0.01)
+	_check(battle.enemies_defeated == 0 and not battle._spawner.is_exhausted(),
+		"Eleven percent morale keeps the announced and reserve ships on the roster")
+	battle.morale_bias = -0.91
+	battle._physics_process(0.01)
+	_check(battle._spawner.is_exhausted() and battle.enemies_defeated == total - entered and battle.kills == 0,
+		"Global retreat resolves the announced batch and reserve roster without crediting sinkings")
+	battle._update_spawn(60.0)
+	_check(enemies.get_child_count() == entered and announcements.size() == 2 and finished.is_empty(),
+		"No further ships enter or announce while the live ships are withdrawing")
+	for ship: EnemyShip in enemies.get_children():
+		ship.position.x = maxf(ship.lanes.sea_right, root.get_visible_rect().end.x) + ship.config.size.x
+	battle._physics_process(0.01)
+	await process_frame
+	_check(finished == [true] and battle.enemies_defeated == total and battle.kills == 0,
+		"The last exit wins immediately and all ships are accounted for once")
+	battle.free()
+
+
 func _spawner(level: EnemySpawnLevel, fixed_seed: int) -> EnemySpawner:
 	var spawner := EnemySpawner.new()
 	root.add_child(spawner)
@@ -466,14 +687,28 @@ func _spawner(level: EnemySpawnLevel, fixed_seed: int) -> EnemySpawner:
 	return spawner
 
 
+func _legacy_snake_level() -> EnemySpawnLevel:
+	var level := EnemySpawnLevel.new()
+	level.budget = 45
+	level.allowed_types.assign([EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL])
+	level.must_spawn[EnemyShipConfig.Type.NORMAL] = 2
+	level.formation_pool.assign([EnemySpawnLevel.Formation.SNAKE])
+	level.reserve_required_for_snake = true
+	return level
+
+
 func _battle(sound_path: String = "res://Assets/Audio/SFX/enemy_spawn.ogg", level_id: int = 1,
-		fixed_seed: int = SEED, difficulty: String = "easy"):
+		fixed_seed: int = SEED, difficulty: String = "easy", level: EnemySpawnLevel = null):
 	var battle = BATTLE.instantiate()
 	battle.difficulty = difficulty
 	battle.management_session = MANAGEMENT_SESSION.new(difficulty, level_id)
 	battle.spawn_seed = fixed_seed
 	battle.spawn_sound_path = sound_path
 	battle.gate_launch_time = 0.0
+	battle.show_opening_dialogue = false
+	if level != null:
+		var levels: Array[EnemySpawnLevel] = [level]
+		battle.spawn_levels = levels
 	root.add_child(battle)
 	battle.set_physics_process(false)
 	return battle

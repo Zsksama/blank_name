@@ -27,6 +27,7 @@ func _run() -> void:
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	root.size = Vector2i(1280, 720)
 	_battle = BATTLE.instantiate()
+	_battle.show_opening_dialogue = false
 	var config: EnemyShipConfig = _battle.enemy_config.duplicate()
 	config.attack_range = 0.0
 	_battle.enemy_config = config

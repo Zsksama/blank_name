@@ -1,9 +1,9 @@
 class_name EnemyShipConfig
 extends Resource
 
-enum Type { FAST, NORMAL, HEAVY }
+enum Type { FAST, NORMAL, HEAVY, FIREPOWER_1, FIREPOWER_2, BOSS }
 
-const MAX_SPEED := 22.0
+const MAX_SPEED := 24.0
 
 @export_group("身份")
 @export var id: StringName
@@ -34,16 +34,14 @@ const MAX_SPEED := 22.0
 @export var sway_fortress_range := 400.0
 ## 推进时的回摆强度，配合频率换算成沿水线的回摆速度。
 @export var sway_advance := 0.0
-## 停船开火时沿停位线内侧往返的半幅，单位为像素。
-@export var sway_idle := 0.0
 @export var sway_advance_hz := 0.0
-@export var sway_idle_hz := 0.0
 
 @export_group("攻击")
 @export var attack_style := Projectile.Visual.ARROW
 @export var attack_range := 200.0
 @export var attack_damage := 4.0
 @export var attack_interval := 3.0
+@export_range(1, 5) var volley_size := 1
 @export var target_switch_delay := 0.3
 @export var projectile_speed := 850.0
 @export var projectile_gravity := 0.0
@@ -58,7 +56,7 @@ const MAX_SPEED := 22.0
 
 @export_group("部位")
 @export var damage_profile: ShipDamageProfile = preload("res://Data/Combat/enemy_parts.tres")
-## 可用 [帆, 舰体, 火器与弓手, 舵, 撞角] 覆盖默认耐久，各型仍共用部位规则。
+## 可用 [帆, 舰体, 火器与弓手, 舵, 撞角, 可选的第二面帆] 覆盖默认耐久。
 @export var part_hp := PackedFloat64Array()
 
 

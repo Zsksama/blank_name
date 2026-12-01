@@ -4,11 +4,21 @@ extends Area2D
 signal sunk(ship: EnemyShip)
 signal retreated(ship: EnemyShip)
 signal fired(origin: Vector2, velocity: Vector2, lane: int, damage: float)
+signal barrage_fired(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual)
+signal barrage_warning_shown
+signal barrage_interrupted
 
 enum Action { SINK, FLEE, ATTACK_PLAYER, ATTACK_FORTRESS, ADVANCE, HOLD, ENTER_GATE }
 enum Target { NONE, PLAYER, FORTRESS }
 
 const RETREAT_SPEED_MULTIPLIER := 3.0
+const RETREAT_MORALE_THRESHOLD := 0.10
+const DAMAGED_RETREAT_SINK_TIME := 6.0
+const MIN_FRIENDLY_GAP := 90.0
+const STOP_OFFSET := 60.0
+const PATROL_RADIUS := 50.0
+const PATROL_PAUSE := 0.18
+const VOLLEY_SPREAD := 0.032
 
 
 class WeaponDeck extends Node2D:
@@ -62,9 +72,16 @@ var _target_delay := 0.0
 var _target := Target.NONE
 var _cruise_speed := 0.0
 var _sway_phase := 0.0
-var _firing_anchor_x := NAN
+var _stop_offset := 0.0
+var _patrolling := false
+var _patrol_direction := 1.0
+var _patrol_leg_left := 0.0
+var _patrol_goal_x := 0.0
+var _patrol_speed := 0.0
 var _deck: WeaponDeck
 var _flag: CentipedeFlag
+var _destroyed_sails := 0
+var _barrage: BossBarrage
 
 @onready var combat: ShipCombat = $Combat
 
@@ -73,6 +90,8 @@ func _ready() -> void:
 	_cruise_speed = clampf(config.speed + randf_range(0.0, config.speed_variance), 0.0,
 		maxf(0.0, minf(speed_cap, EnemyShipConfig.MAX_SPEED)))
 	_sway_phase = randf_range(0.0, TAU)
+	_stop_offset = randf_range(-STOP_OFFSET, STOP_OFFSET)
+	_patrol_direction = -1.0 if randf() < 0.5 else 1.0
 	combat.sprite_faces_left = config.sprite_faces_left
 	combat.muzzle_offset = config.muzzle_offset
 	combat.configure(config.build_damage_profile(), config.size, -1.0, config.sprite, config.tint)
@@ -91,6 +110,14 @@ func _ready() -> void:
 	_deck.parts = combat.parts
 	combat.set_part_art(ShipParts.Part.CANNON, _deck)
 	combat.parts.part_changed.connect(_on_part_changed)
+	if config.enemy_type == EnemyShipConfig.Type.BOSS and lanes != null:
+		_barrage = BossBarrage.new()
+		_barrage.name = "BossBarrage"
+		_barrage.configure(combat, lanes, config.attack_range)
+		_barrage.fired.connect(barrage_fired.emit)
+		_barrage.warning_shown.connect(barrage_warning_shown.emit)
+		_barrage.interrupted.connect(barrage_interrupted.emit)
+		add_child(_barrage)
 	if formation_leader:
 		_flag = CentipedeFlag.new()
 		_flag.name = "CentipedeFlag"
@@ -110,17 +137,25 @@ func set_morale(value: float, threshold: float) -> void:
 func step(delta: float, player: ShipCombat, fortress_front: float, fortress_alive: bool, battle_morale: float = INF) -> void:
 	horizontal_speed = 0.0
 	weave_strength = 0.0
-	if not combat.targetable or boarding_locked:
+	if not combat.targetable:
 		return
-	if action == Action.FLEE or battle_morale < 0.10 or morale <= retreat_threshold:
+	if _barrage != null:
+		_barrage.advance_cooldown(delta)
+	if boarding_locked:
+		return
+	var can_retreat := _barrage == null
+	if can_retreat and (action == Action.FLEE or battle_morale < RETREAT_MORALE_THRESHOLD or morale <= retreat_threshold):
+		cancel_barrage()
 		_flee(delta)
 		return
 
 	_reload = combat.parts.advance_reload(_reload, delta)
 	_target_delay = maxf(0.0, _target_delay - delta)
 	var x := global_position.x
-	# 旧停位线超出新武器射程时，继续推进到射程边缘再停。
-	var stop_x := fortress_front + minf(config.stop_distance, config.attack_range)
+	var patrol_range := config.attack_range
+	if config.sway_advance > 0.0:
+		patrol_range = minf(patrol_range, config.sway_fortress_range)
+	var stop_x := fortress_front + clampf(config.stop_distance + _stop_offset, 0.0, patrol_range)
 	var fortress_distance := absf(x - fortress_front)
 	var allow_sway := fortress_distance <= config.sway_fortress_range
 	var player_in_range := absf(player.global_position.x - x) <= config.attack_range
@@ -138,17 +173,21 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 			player_stop_x = maxf(fortress_front + config.size.x * 0.5,
 				player.global_position.x + config.player_stop_distance)
 		var near_boarding_contact := closing_for_boarding and x - player.global_position.x <= config.size.x
-		_navigate(delta, player_stop_x, allow_sway and not near_boarding_contact, player.global_position.x - config.attack_range)
-		_aim_and_fire(player.aim_point())
+		_navigate(delta, player_stop_x, allow_sway and not near_boarding_contact)
+		if absf(player.global_position.x - global_position.x) <= config.attack_range:
+			_aim_and_fire(player.aim_point())
 	elif fortress_alive and fortress_distance <= config.attack_range:
 		action = Action.ATTACK_FORTRESS
 		_select_target(Target.FORTRESS)
-		_navigate(delta, stop_x, allow_sway)
-		_aim_and_fire(Vector2(fortress_front, lanes.lane_center_y(lane_index)))
+		_navigate(delta, stop_x, allow_sway, Vector2(fortress_front, fortress_front + patrol_range))
+		if absf(global_position.x - fortress_front) <= config.attack_range:
+			_aim_and_fire(Vector2(fortress_front, lanes.lane_center_y(lane_index)))
 	else:
 		_select_target(Target.NONE)
 		combat.face(-1.0)
 		action = Action.ADVANCE if _navigate(delta, stop_x, allow_sway) else Action.HOLD
+	if _barrage != null:
+		_barrage.step(delta, player, fortress_front, fortress_alive)
 
 
 func finish_boarding(stun_seconds: float) -> void:
@@ -188,38 +227,62 @@ func consider_dodge(_projectile: Projectile) -> void:
 	pass
 
 
-func _navigate(delta: float, stop_x: float, allow_sway: bool, fire_left_limit: float = -INF) -> bool:
+func _navigate(delta: float, stop_x: float, allow_sway: bool, patrol_bounds := Vector2(-INF, -INF)) -> bool:
 	var speed := _speed()
 	var distance := speed * delta
-	var follow_limit := -INF
-	if config.approaches_for_boarding:
-		follow_limit = lanes.friendly_follow_limit(combat)
-	if is_instance_valid(formation_predecessor) and formation_predecessor.combat.targetable \
-		and formation_predecessor.lane_index == lane_index and formation_predecessor.action != Action.FLEE:
-		follow_limit = maxf(follow_limit, formation_predecessor.global_position.x + config.min_gap)
 	var x := global_position.x
-	var remaining := maxf(0.0, x - maxf(stop_x, follow_limit))
-	var motion := -minf(distance, remaining)
-	if remaining > 0.0:
-		_firing_anchor_x = NAN
+	var neighbors := lanes.friendly_neighbors(combat)
+	var limits := Vector2(
+		neighbors[0].global_position.x + MIN_FRIENDLY_GAP if neighbors[0] != null else -INF,
+		neighbors[1].global_position.x - MIN_FRIENDLY_GAP if neighbors[1] != null else INF)
+	if neighbors[0] != null:
+		var leader := neighbors[0].get_parent() as EnemyShip
+		var preferred_gap := maxf(config.min_gap, neighbors[0].min_gap)
+		var front_x := neighbors[0].global_position.x
+		# 长蛇在接敌前维持入场间距，前船交火后让后船压近。
+		var in_formation := leader != null and leader == formation_predecessor \
+			and _target == Target.NONE and leader._target == Target.NONE
+		if leader != null and (leader.boarding_locked or in_formation):
+			limits.x = maxf(limits.x, front_x + preferred_gap)
+		elif preferred_gap > MIN_FRIENDLY_GAP:
+			var room := clampf(inverse_lerp(MIN_FRIENDLY_GAP, preferred_gap, x - front_x), 0.0, 1.0)
+			distance *= lerpf(0.35, 1.0, room)
+	var remaining := maxf(0.0, x - maxf(stop_x, limits.x))
+	var use_patrol := x <= minf(patrol_bounds.y, stop_x + PATROL_RADIUS) and (_patrolling or is_zero_approx(remaining))
+	var motion: float
+	if use_patrol:
+		_patrolling = true
+		motion = _patrol_motion(delta, stop_x, patrol_bounds)
+	elif remaining > 0.0:
+		motion = -minf(distance, remaining)
 		if allow_sway and config.sway_advance > 0.0 and config.sway_advance_hz > 0.0:
 			var reverse_speed := _advance_sway(config.sway_advance, config.sway_advance_hz, delta)
-			# 短暂回摆后重新推进，整个过程沿着水线走。
 			var turn := pow(0.5 + 0.5 * sin(_sway_phase), 4.0)
-			motion = maxf(-remaining, lerpf(-speed, reverse_speed, turn) * delta)
-	elif allow_sway and _target != Target.NONE and config.sway_idle > 0.0 and config.sway_idle_hz > 0.0:
-		if is_nan(_firing_anchor_x):
-			_firing_anchor_x = x
-		var left_edge := maxf(follow_limit, maxf(fire_left_limit, lanes.sea_left + config.size.x * 0.5))
-		var left := maxf(left_edge, _firing_anchor_x - 2.0 * config.sway_idle)
-		if left < _firing_anchor_x:
-			_advance_sway((_firing_anchor_x - left) * 0.5, config.sway_idle_hz, delta)
-			var aim_x := lerpf(left, _firing_anchor_x, 0.5 + 0.5 * sin(_sway_phase))
-			motion = move_toward(x, aim_x, distance) - x
-	# 船底沿航道水线航行，推进和转向共用横向限速。
+			motion = maxf(-minf(remaining, distance), lerpf(-speed, reverse_speed, turn) * delta)
+	motion = clampf(motion, minf(0.0, limits.x - x), maxf(0.0, limits.y - x))
 	global_position.x += motion
 	horizontal_speed = motion / maxf(delta, 0.000001)
+	if use_patrol and config.sway_advance > 0.0:
+		weave_strength = absf(horizontal_speed) / maxf(_cruise_speed, 0.001)
 	return remaining > 0.0 and not is_zero_approx(motion)
+
+
+func _patrol_motion(delta: float, stop_x: float, bounds: Vector2) -> float:
+	var x := global_position.x
+	var lower := maxf(bounds.x, stop_x - PATROL_RADIUS)
+	var upper := minf(bounds.y, stop_x + PATROL_RADIUS)
+	if _patrol_leg_left <= 0.0:
+		_patrol_direction *= -1.0
+		_patrol_speed = minf(_cruise_speed, randf_range(10.0, 14.0))
+		# 每段在 2–3.5 秒内走完并短停。受速度和海域限制时缩短距离。
+		var min_time := clampf(30.0 / maxf(_patrol_speed, 0.001) + PATROL_PAUSE, 2.0, 3.5)
+		_patrol_leg_left = randf_range(min_time, 3.5)
+		var max_distance := minf(80.0, _patrol_speed * (_patrol_leg_left - PATROL_PAUSE))
+		var distance := randf_range(minf(30.0, max_distance), max_distance)
+		_patrol_goal_x = x + distance * _patrol_direction
+	_patrol_leg_left -= delta
+	return move_toward(x, clampf(_patrol_goal_x, lower, upper),
+		_patrol_speed * combat.parts.speed_multiplier() * delta) - x
 
 
 func _advance_sway(amplitude: float, hz: float, delta: float) -> float:
@@ -233,10 +296,25 @@ func _advance_sway(amplitude: float, hz: float, delta: float) -> float:
 func _flee(delta: float) -> void:
 	action = Action.FLEE
 	combat.face(1.0)
-	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER
-	global_position.x += horizontal_speed * delta
 	var screen_right := maxf(lanes.sea_right, get_viewport_rect().end.x)
-	if global_position.x >= screen_right + config.size.x * 0.5:
+	var half_width := config.size.x * 0.5
+	var sail_damaged := combat.parts.speed_multiplier() < 1.0
+	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER
+	if sail_damaged:
+		var hull_hp := combat.parts.hp(ShipParts.Part.HULL)
+		var drain_rate := combat.parts.max_hp(ShipParts.Part.HULL) / DAMAGED_RETREAT_SINK_TIME
+		var time_to_sink := hull_hp / drain_rate
+		var damage := hull_hp if delta > 0.0 and is_equal_approx(delta, time_to_sink) else drain_rate * delta
+		combat.apply_raw_damage(ShipParts.Part.HULL, damage)
+		if not combat.targetable:
+			horizontal_speed = 0.0
+			return
+		# 接近右缘时放慢，给沉没演出留出画面空间。
+		var visible_distance := maxf(0.0, screen_right - half_width - global_position.x)
+		horizontal_speed = minf(horizontal_speed, visible_distance / time_to_sink)
+
+	global_position.x += horizontal_speed * delta
+	if not sail_damaged and global_position.x >= screen_right + half_width:
 		combat.targetable = false
 		retreated.emit(self)
 		queue_free()
@@ -249,7 +327,8 @@ func _speed() -> float:
 func _select_target(next: Target) -> void:
 	if next != _target:
 		_target = next
-		_firing_anchor_x = NAN
+		_patrolling = false
+		_patrol_leg_left = 0.0
 		_target_delay = config.target_switch_delay
 
 
@@ -260,15 +339,16 @@ func _on_blast_pushed(distance: float) -> void:
 		lanes.sea_right + config.size.x * 0.5)
 
 
-func sail_into_gate(lane: int, entrance: Vector2, inside_x: float, duration: float) -> Tween:
+func sail_into_gate(lane: int, approach: Vector2, passage: Vector2, berth: Vector2, duration: float) -> Tween:
 	action = Action.ENTER_GATE
 	combat.targetable = false
 	combat.face(-1.0)
 	z_index = lanes.content_z(maxi(lane_index, lane))
 	var sail := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-	sail.tween_property(self, "global_position", entrance, duration * 0.76)
+	sail.tween_property(self, "global_position", approach, duration * 0.65)
 	sail.tween_property(self, "lane_index", lane, 0.0)
-	sail.tween_property(self, "global_position:x", inside_x, duration * 0.24)
+	sail.tween_property(self, "global_position", passage, duration * 0.15)
+	sail.tween_property(self, "global_position", berth, duration * 0.20)
 	sail.tween_callback(hide)
 	return sail
 
@@ -276,7 +356,7 @@ func sail_into_gate(lane: int, entrance: Vector2, inside_x: float, duration: flo
 func _aim_and_fire(point: Vector2) -> void:
 	var heading := -1.0 if point.x < global_position.x else 1.0
 	combat.face(heading)
-	if _target_delay > 0.0 or _reload > 0.0 or not combat.parts.can_fire():
+	if _barrage != null or _target_delay > 0.0 or _reload > 0.0 or not combat.parts.can_fire():
 		return
 	var origin := combat.muzzle_position(heading)
 	var launch_velocity := Projectile.velocity_for_speed(origin, point, config.projectile_speed, config.projectile_gravity)
@@ -285,18 +365,37 @@ func _aim_and_fire(point: Vector2) -> void:
 	_reload = config.attack_interval
 	if config.attack_style != Projectile.Visual.ARROW:
 		combat.recoil(heading, origin)
-	fired.emit(origin, launch_velocity, lane_index, config.attack_damage)
+	var volley_center := float(config.volley_size - 1) * 0.5
+	for index in range(config.volley_size):
+		var velocity := launch_velocity.rotated((float(index) - volley_center) * VOLLEY_SPREAD)
+		fired.emit(origin, velocity, lane_index, config.attack_damage)
 
 
-func _on_part_changed(part: ShipParts.Part, hp: float, _condition: ShipParts.Condition) -> void:
+func _on_part_changed(part: ShipParts.Part, hp: float, condition: ShipParts.Condition) -> void:
+	if ShipParts.is_sail(part):
+		var bit := 1 << part
+		if condition == ShipParts.Condition.DESTROYED:
+			if (_destroyed_sails & bit) == 0:
+				GameAudio.play(&"enemy_sail_break")
+			_destroyed_sails |= bit
+		else:
+			_destroyed_sails &= ~bit
 	if part == ShipParts.Part.HULL and hp <= 0.0:
 		combat.finish_if_sunk()
 	elif part == ShipParts.Part.CANNON:
 		_deck.queue_redraw()
+		if condition == ShipParts.Condition.DESTROYED and _barrage != null:
+			_barrage.interrupt()
+
+
+func cancel_barrage() -> void:
+	if _barrage != null:
+		_barrage.cancel()
 
 
 func _on_sunk() -> void:
 	action = Action.SINK
+	cancel_barrage()
 	_deck.hide()
 	if _flag != null:
 		_flag.hide()
