@@ -29,6 +29,8 @@ const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 const BARRAGE_SHIP_REACH := 16.0
 const BARRAGE_WALL_REACH := 64.0
 const BARRAGE_SPLASH_STRENGTH := 2.5
+const HIT_STOP_SECONDS := 0.036
+const BOSS_ENTRY_BEAT := 0.24
 
 @export_group("敌船")
 @export var enemy_config: EnemyShipConfig = preload("res://Data/Combat/enemy_e01.tres")
@@ -95,8 +97,8 @@ const BARRAGE_SPLASH_STRENGTH := 2.5
 @onready var _projectiles: Node2D = $Projectiles
 @onready var _hud: BattleHUD = $HUD
 @onready var _part_replay: PartBreakReplay = $PartBreakReplay
-@onready var _boss_hint: Panel = $BossHint
-@onready var _boss_hint_text: Label = $BossHint/Text
+@onready var _boss_hint: Panel = $HUD/BossHint
+@onready var _boss_hint_text: Label = $HUD/BossHint/Text
 @onready var _banner: Label = $HUD/Banner
 @onready var _alert_label: Label = $HUD/Alert
 @onready var _weather: BattleWeather = $Weather
@@ -136,8 +138,12 @@ var _fort_hit_announced := false
 var _alert_tween: Tween
 var _formation_alert := false
 var _boss: EnemyShip
+var _boss_entrance_started := false
 var _shown_boss_hints: Dictionary[String, bool] = {}
 var _boss_hint_tween: Tween
+var _slow_until_usec := 0
+var _normal_time_scale := 1.0
+var _entering_barrage: BossBarrage
 var _parts_destroyed := 0
 var _boarding_wins := 0
 
@@ -169,6 +175,7 @@ func _ready() -> void:
 	_boss_hint.add_theme_stylebox_override("panel", _part_replay.get_theme_stylebox("panel"))
 	_prepare_spawning()
 	GameAudio.play_music(&"bgm_battle")
+	_boarding.starting.connect(_restore_battle_speed)
 	_boarding.active_changed.connect(_on_boarding_active_changed)
 	_boarding.finished.connect(_on_boarding_finished)
 	_boarding.morale_changed.connect(_on_boarding_morale_changed)
@@ -193,6 +200,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_restore_battle_speed()
 	if _intro_paused:
 		get_tree().paused = false
 	var audio := GameAudio.shared()
@@ -245,16 +253,14 @@ func build_turrets() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _slow_until_usec != 0 and Time.get_ticks_usec() >= _slow_until_usec:
+		_restore_battle_speed()
 	_crosshair.global_position = get_global_mouse_position()
 	_crosshair.visible = not is_over and not _boarding.active and not _hud.pointer_on_hud()
-	if story_enabled and not is_over and not _shown_boss_hints.has("arrival") and _has_live_boss():
-		var bow := _boss.combat.get_global_transform_with_canvas() * Vector2(-_boss.combat.size.x * 0.5, 0.0)
-		if get_viewport_rect().has_point(bow):
-			_show_boss_hint("arrival")
-	if _boss_hint.visible:
-		var screen_to_local := global_transform.affine_inverse() * get_canvas_transform().affine_inverse()
-		_boss_hint.position = screen_to_local * PartBreakReplay.SCREEN_MARGIN
-		_boss_hint.scale = screen_to_local.get_scale()
+	if not is_over and not _boarding.active and spawn_level.level_id == 7 and not _boss_entrance_started and _has_live_boss():
+		var foredeck := _boss.combat.get_global_transform_with_canvas() * Vector2(-_boss.combat.size.x * 0.25, 0.0)
+		if get_viewport_rect().has_point(foredeck):
+			_play_boss_entrance()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -384,8 +390,11 @@ func spawn_enemy(
 	_enemies.add_child(ship)
 	if ship.config.enemy_type == EnemyShipConfig.Type.BOSS:
 		_boss = ship
+		var barrage := ship.get_node("BossBarrage") as BossBarrage
+		barrage.waiting_for_entrance = spawn_level.level_id == 7 and not _boss_entrance_started
 		ship.barrage_warning_shown.connect(_show_boss_hint.bind("telegraph"))
 		ship.barrage_interrupted.connect(_show_boss_hint.bind("interrupted"))
+	ship.combat.struck.connect(_on_enemy_struck)
 	ship.combat.parts.part_changed.connect(_on_enemy_part_changed)
 	_part_replay.watch(ship)
 	return ship
@@ -513,6 +522,37 @@ func _show_alert(message: String, formation := false) -> void:
 	_alert_tween = create_tween()
 	_alert_tween.tween_interval(1.6)
 	_alert_tween.tween_property(_alert_label, "modulate:a", 0.0, 0.9)
+
+
+func _play_boss_entrance() -> void:
+	_boss_entrance_started = true
+	_boarding.show_boss_arrival(_boss.combat.aim_point())
+	_slow_battle(BOSS_ENTRY_BEAT, 0.08)
+	_entering_barrage = _boss.get_node("BossBarrage") as BossBarrage
+	GameAudio.play_music(&"bgm_boss", 0.3)
+	_show_boss_hint("arrival")
+
+
+func _on_enemy_struck(_part: ShipParts.Part, _point: Vector2, _hp_loss: float) -> void:
+	if not is_over and not _boarding.active and _slow_until_usec == 0:
+		_slow_battle(HIT_STOP_SECONDS, 0.18)
+
+
+func _slow_battle(duration: float, factor: float) -> void:
+	_restore_battle_speed()
+	_normal_time_scale = Engine.time_scale
+	Engine.time_scale *= factor
+	_slow_until_usec = Time.get_ticks_usec() + roundi(duration * 1000000.0)
+
+
+func _restore_battle_speed() -> void:
+	if _slow_until_usec == 0:
+		return
+	_slow_until_usec = 0
+	Engine.time_scale = _normal_time_scale
+	if is_instance_valid(_entering_barrage):
+		_entering_barrage.release_entrance()
+	_entering_barrage = null
 
 
 func _show_boss_hint(event: String) -> void:
@@ -766,6 +806,7 @@ func launch_projectile(
 
 func _freeze_combat() -> void:
 	is_over = true
+	_restore_battle_speed()
 	_boss_hint.hide()
 	_boarding.cancel()
 	_player.lock_controls()

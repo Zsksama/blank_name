@@ -10,18 +10,25 @@ const MAX_SPEED := 24.0
 @export var display_name: String
 @export var enemy_type := Type.NORMAL
 @export_range(1, 100, 1, "or_greater") var cost := 5
-@export var sprite: Texture2D = preload("res://Assets/Art/Characters/ship_enemy_shared.png")
-@export var size := Vector2(120.0, 56.0)
+@export_group("美术")
+@export var sprite: Texture2D = preload("res://Assets/Art/Characters/Enemy/putongchuan.png")
+@export var sail_sheet: Texture2D = preload("res://Assets/Art/Characters/Enemy/putongchuan_sails.png")
+@export var hull_sprite: Texture2D
+@export var second_sail_sheet: Texture2D
+@export var size := Vector2(80.0, 80.0)
 @export var tint := Color.WHITE
-@export var sprite_faces_left := false
+@export var sprite_faces_left := true
 ## 船底相对于贴图中心的纵向比例。
-@export var art_keel_ratio := 0.43
-@export var sail_cutout := Rect2(101, 33, 116, 53)
-@export var sail_torn_texture: Texture2D = preload("res://Assets/Art/Effects/sail_torn_small.png")
-@export var sail_ruined_texture: Texture2D = preload("res://Assets/Art/Effects/sail_ruined_small.png")
-@export var hull_burn_texture: Texture2D = preload("res://Assets/Art/Effects/hull_burn_small.png")
+@export var art_keel_ratio := 0.398
+## 以下坐标使用朝左原图上的像素位置。
+@export var wake_x := Vector2(10, 57)
+@export var oarlocks := PackedVector2Array([Vector2(15, 49), Vector2(22, 49),
+	Vector2(29, 49), Vector2(36, 49), Vector2(43, 49)])
+@export var brazier_anchor := Vector2.ZERO
 
 @export_group("航行")
+## 保留换道间距和靠岸距离使用的宽度，贴图大小单独设置。
+@export var navigation_width := 120.0
 @export var speed := 16.0
 @export var speed_variance := 0.0
 @export var stop_distance := 320.0

@@ -21,21 +21,6 @@ const PATROL_PAUSE := 0.18
 const VOLLEY_SPREAD := 0.032
 
 
-class WeaponDeck extends Node2D:
-	var size: Vector2
-	var parts: ShipParts
-
-	func _draw() -> void:
-		var box := Rect2(-size * 0.5, size)
-		var can_fire := parts.can_fire()
-		draw_rect(box, Color(0.52, 0.29, 0.13) if can_fire else Color(0.27, 0.23, 0.22))
-		draw_rect(box, Color(0.81, 0.58, 0.29), false)
-		var bar := Rect2(box.position - Vector2(0.0, 6.0), Vector2(size.x, 3.0))
-		draw_rect(bar.grow(1.0), Color(0.13, 0.10, 0.09))
-		bar.size.x *= parts.hp(ShipParts.Part.CANNON) / maxf(1.0, parts.max_hp(ShipParts.Part.CANNON))
-		draw_rect(bar, Color(0.98, 0.77, 0.42))
-
-
 class CentipedeFlag extends Node2D:
 	func _draw() -> void:
 		draw_line(Vector2(0, 9), Vector2(0, -14), Color(0.25, 0.16, 0.11), 2.0)
@@ -78,7 +63,6 @@ var _patrol_direction := 1.0
 var _patrol_leg_left := 0.0
 var _patrol_goal_x := 0.0
 var _patrol_speed := 0.0
-var _deck: WeaponDeck
 var _flag: CentipedeFlag
 var _destroyed_sails := 0
 var _barrage: BossBarrage
@@ -96,19 +80,13 @@ func _ready() -> void:
 	combat.muzzle_offset = config.muzzle_offset
 	combat.configure(config.build_damage_profile(), config.size, -1.0, config.sprite, config.tint)
 	combat.team = ShipCombat.Team.ENEMY
-	combat.configure_damage_art(config.sail_torn_texture, config.sail_ruined_texture,
-		config.hull_burn_texture, config.sail_cutout)
 	combat.position.y = 1.0 - config.size.y * config.art_keel_ratio
 	combat.lane_index = lane_index
+	combat.navigation_width = config.navigation_width
 	combat.min_gap = config.min_gap
 	combat.sunk.connect(_on_sunk)
 	combat.blast_pushed.connect(_on_blast_pushed)
-	var weapon_box := combat.get_node("Hitboxes/hit_cannon") as CollisionShape2D
-	_deck = WeaponDeck.new()
-	_deck.name = "WeaponDeck"
-	_deck.size = (weapon_box.shape as RectangleShape2D).size
-	_deck.parts = combat.parts
-	combat.set_part_art(ShipParts.Part.CANNON, _deck)
+	$Combat/Visual/Sprite2D/EnemyShipArt.configure(self)
 	combat.parts.part_changed.connect(_on_part_changed)
 	if config.enemy_type == EnemyShipConfig.Type.BOSS and lanes != null:
 		_barrage = BossBarrage.new()
@@ -170,9 +148,9 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 			var bow_offset := x - combat.hitbox(ShipParts.Part.HULL).position.x
 			player_stop_x = player.hitbox(ShipParts.Part.HULL).end.x + bow_offset
 		elif config.player_stop_distance > 0.0:
-			player_stop_x = maxf(fortress_front + config.size.x * 0.5,
+			player_stop_x = maxf(fortress_front + config.navigation_width * 0.5,
 				player.global_position.x + config.player_stop_distance)
-		var near_boarding_contact := closing_for_boarding and x - player.global_position.x <= config.size.x
+		var near_boarding_contact := closing_for_boarding and x - player.global_position.x <= config.navigation_width
 		_navigate(delta, player_stop_x, allow_sway and not near_boarding_contact)
 		if absf(player.global_position.x - global_position.x) <= config.attack_range:
 			_aim_and_fire(player.aim_point())
@@ -207,7 +185,7 @@ func try_change_lane(index: int) -> bool:
 		return false
 	if index == lane_index:
 		return true
-	if not lanes.has_space(index, global_position.x, config.size.x, config.min_gap, combat, config.lane_change_margin):
+	if not lanes.has_space(index, global_position.x, config.navigation_width, config.min_gap, combat, config.lane_change_margin):
 		lane_change_fail_reason = "有人"
 		return false
 	if is_inf(combat.parts.lane_switch_multiplier()):
@@ -297,7 +275,7 @@ func _flee(delta: float) -> void:
 	action = Action.FLEE
 	combat.face(1.0)
 	var screen_right := maxf(lanes.sea_right, get_viewport_rect().end.x)
-	var half_width := config.size.x * 0.5
+	var half_width := config.navigation_width * 0.5
 	var sail_damaged := combat.parts.speed_multiplier() < 1.0
 	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER
 	if sail_damaged:
@@ -335,8 +313,8 @@ func _select_target(next: Target) -> void:
 func _on_blast_pushed(distance: float) -> void:
 	if boarding_locked:
 		return
-	global_position.x = clampf(global_position.x + distance, lanes.sea_left + config.size.x * 0.5,
-		lanes.sea_right + config.size.x * 0.5)
+	global_position.x = clampf(global_position.x + distance, lanes.sea_left + config.navigation_width * 0.5,
+		lanes.sea_right + config.navigation_width * 0.5)
 
 
 func sail_into_gate(lane: int, approach: Vector2, passage: Vector2, berth: Vector2, duration: float) -> Tween:
@@ -382,10 +360,12 @@ func _on_part_changed(part: ShipParts.Part, hp: float, condition: ShipParts.Cond
 			_destroyed_sails &= ~bit
 	if part == ShipParts.Part.HULL and hp <= 0.0:
 		combat.finish_if_sunk()
-	elif part == ShipParts.Part.CANNON:
-		_deck.queue_redraw()
-		if condition == ShipParts.Condition.DESTROYED and _barrage != null:
-			_barrage.interrupt()
+	elif part == ShipParts.Part.CANNON and condition == ShipParts.Condition.DESTROYED and _barrage != null:
+		_barrage.interrupt()
+
+
+func is_barrage_charging() -> bool:
+	return _barrage != null and _barrage.is_charge_visible()
 
 
 func cancel_barrage() -> void:
@@ -396,7 +376,6 @@ func cancel_barrage() -> void:
 func _on_sunk() -> void:
 	action = Action.SINK
 	cancel_barrage()
-	_deck.hide()
 	if _flag != null:
 		_flag.hide()
 	combat.play_sinking().chain().tween_callback(queue_free)

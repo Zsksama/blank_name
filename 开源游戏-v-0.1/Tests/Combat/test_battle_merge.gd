@@ -134,9 +134,10 @@ func _run() -> void:
 		"An explosive hit damages nearby parts only in its own lane")
 	_expect(foe.position.x > 800.0 and stacked.position.x < 800.0 and other.position.x == 800.0,
 		"A centered blast pushes overlapping enemies apart and leaves the next lane alone")
-	var sail_overlay: Sprite2D = foe.combat.visual_sprite().get_node_or_null("SailOverlay")
 	foe.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 40.0)
-	_expect(sail_overlay != null and sail_overlay.visible, "The E-01 keeps the collaborator's damaged sail art")
+	var sail_frame := foe.combat.visual_sprite().texture as AtlasTexture
+	_expect(sail_frame != null and sail_frame.atlas == foe.config.sail_sheet and sail_frame.region.position.x == 128.0,
+		"The E-01's new art shows its destroyed sail after the hit")
 
 	var player_hull := player.combat.parts.hp(ShipParts.Part.HULL)
 	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 60.0)

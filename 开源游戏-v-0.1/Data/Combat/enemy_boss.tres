@@ -2,6 +2,10 @@
 
 [ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
 [ext_resource type="Resource" path="res://Data/Combat/enemy_boss_parts.tres" id="2_parts"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan.png" id="3_art"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_sail_fore.png" id="4_sail"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_hull.png" id="5_hull"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_sail_aft.png" id="6_aft"]
 
 [resource]
 script = ExtResource("1_config")
@@ -9,8 +13,19 @@ id = &"E-06"
 display_name = "首领船"
 enemy_type = 5
 cost = 25
-size = Vector2(204, 102)
-tint = Color(0.55, 0.40, 0.66, 1)
+sprite = ExtResource("3_art")
+sail_sheet = ExtResource("4_sail")
+hull_sprite = ExtResource("5_hull")
+second_sail_sheet = ExtResource("6_aft")
+size = Vector2(176, 132)
+tint = Color(1, 1, 1, 1)
+sprite_faces_left = true
+art_keel_ratio = 0.422
+wake_x = Vector2(16, 114)
+oarlocks = PackedVector2Array(31, 74, 41, 74, 51, 74, 61, 74, 71, 74, 81, 74, 91, 74, 101, 74)
+brazier_anchor = Vector2(24, 49)
+navigation_width = 204.0
+muzzle_offset = Vector2(0.375, 0.052083333)
 speed = 8.0
 stop_distance = 260.0
 player_stop_distance = 260.0

@@ -109,10 +109,14 @@ func _test_part_break_replay() -> void:
 	battle._on_boarding_active_changed(false)
 	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
 	_check(panel.visible and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
-		and not paused and is_equal_approx(Engine.time_scale, 1.0),
-		"Player damage opens a nonblocking replay without changing combat time")
+		and not paused and Engine.time_scale < 1.0,
+		"Player damage opens a nonblocking replay and briefly slows the battle")
 	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
 	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	var speed_deadline := Time.get_ticks_msec() + 500
+	while not is_equal_approx(Engine.time_scale, 1.0) and Time.get_ticks_msec() < speed_deadline:
+		await process_frame
+	_check(is_equal_approx(Engine.time_scale, 1.0), "Repeated hits cannot leave battle speed reduced")
 	await create_timer(1.4, false).timeout
 	_check(panel.visible and caption.text == "帆：被破坏！", "The first replay freezes on the destroyed sail")
 	_check(panel.get_global_rect().position.y >= 88.0 and panel.z_index < battle.get_node("Crosshair").z_index,

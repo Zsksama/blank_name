@@ -553,7 +553,7 @@ func _render_forge(state: Dictionary) -> void:
 		button.text = "%s %s   +%d 起" % [
 			"✓" if checked else "□", Rules.AMMO_NAMES[kind], Rules.forge_yield(state, kind),
 		]
-	_forge_button.disabled = active or attempts <= 0 or count == 0 or cost > state.materials
+	_forge_button.disabled = not active and attempts <= 0
 	if active:
 		_forge_guide.text = "左键或空格停下浮标   ·   绿 +%d%%   黄 +%d%%   白 +0%%" % [
 			Rules.FORGE_GREEN_BONUS, Rules.FORGE_YELLOW_BONUS,
@@ -570,6 +570,8 @@ func _render_forge(state: Dictionary) -> void:
 func _begin_forge() -> void:
 	if _session.begin_forge(_forge_selection):
 		GameAudio.play(&"ui_management_choice")
+	elif not _session.is_forging() and _forge_selection.is_empty():
+		_forge_guide.text = "材料不足" if _session.get_state().materials < Rules.FORGE_COST else "请选择要铸造的弹种"
 
 
 func _show_efficiency(percent: int) -> void:

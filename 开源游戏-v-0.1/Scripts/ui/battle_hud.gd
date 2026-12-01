@@ -2,6 +2,7 @@ class_name BattleHUD
 extends CanvasLayer
 
 const ReloadDial := preload("res://Scripts/ui/reload_ring.gd")
+const BattlePauseMenu := preload("res://Scripts/ui/battle_pause_menu.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
@@ -64,11 +65,13 @@ var _hint: Label
 var _pause: Button
 var _pause_bars: Control
 var _screen: ColorRect
+var _pause_menu: BattlePauseMenu
 var _empty_click: AudioStreamPlayer
 var _boarding := false
 var _ended := false
 var _owns_pause := false
 var _last_kills := -1
+var _last_ammo := PackedInt32Array([0, 0, 0])
 var _displayed_mode := -1
 var _boarding_shift := 0.0
 var _boarding_tween: Tween
@@ -121,6 +124,7 @@ func set_battle_status(
 	_fort_bar.value = fort_ratio
 	_fort_level.text = LEVEL_MARKS[clampi(fort_level, 1, LEVEL_MARKS.size()) - 1]
 	_fort.tooltip_text = "堡耐久  %d%%" % roundi(_fort_bar.value * 100.0)
+	_pause_menu.set_progress(level_name, light, fort_ratio)
 	if _last_kills == kills:
 		return
 	_kills.text = "沉敌数：%d" % kills
@@ -298,6 +302,10 @@ func _build_pause() -> void:
 	overlay.add_child(_screen)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen.hide()
+	_pause_menu = BattlePauseMenu.new()
+	_pause_menu.name = "PauseMenu"
+	_pause_menu.toggle_pause = _toggle_pause
+	overlay.add_child(_pause_menu)
 
 
 func _render_pause_icon(show_bars: bool) -> void:
@@ -307,14 +315,16 @@ func _render_pause_icon(show_bars: bool) -> void:
 	_pause.tooltip_text = "暂停" if show_bars else "继续"
 
 
-func _toggle_pause() -> void:
+func _toggle_pause() -> bool:
 	if _ended or (get_tree().paused and not _owns_pause):
-		return
+		return false
 	_owns_pause = not _owns_pause
 	_screen.visible = _owns_pause
 	_render_pause_icon(not _owns_pause)
 	get_tree().paused = _owns_pause
+	_pause_menu.set_open(_owns_pause)
 	GameAudio.play(&"ui_pause_toggle", 0 if _owns_pause else 1)
+	return true
 
 
 func _select_ammo(index: int) -> void:
@@ -342,6 +352,9 @@ func _refresh_weapon() -> void:
 	for index in range(_capsules.size()):
 		var button := _capsules[index]
 		var count := maxi(0, _weapon.ammo[index])
+		if count == 0 and _last_ammo[index] > 0:
+			_ring.flash_empty(index)
+		_last_ammo[index] = count
 		var selected := index == _weapon.ammo_selected
 		button.text = "%s  %d" % [AMMO_NAMES[index], count]
 		button.set_pressed_no_signal(selected)

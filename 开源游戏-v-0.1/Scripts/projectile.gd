@@ -12,6 +12,12 @@ const PLAYER_AMMO_MATERIAL := preload("res://Assets/Art/Ammo/player_projectile_m
 
 ## 同时接触时先处理帆，再处理火器与弓手和舰体。
 const HIT_ORDER := [ShipParts.Part.SAIL, ShipParts.Part.SECOND_SAIL, ShipParts.Part.CANNON, ShipParts.Part.HULL]
+const CHAIN_SPIN_SPEED := 14.0
+const BOMB_SCALE := 0.29
+const BOMB_LAUNCH_TIME := 0.13
+const FUSE_TIP := Vector2(6.0, -12.0)
+const CANNONBALL_SPLASH_STRENGTH := 1.6
+const BOMB_SPLASH_STRENGTH := 2.85
 
 
 class Impact:
@@ -23,6 +29,57 @@ class Impact:
 		entry = hit_entry
 		ship = hit_ship
 		part = hit_part
+
+
+class Spark:
+	var point: Vector2
+	var velocity: Vector2
+	var size: float
+	var age := 0.0
+
+
+class FuseSparks extends Node2D:
+	const INTERVAL := 0.011
+	const LIFETIME := 0.22
+
+	var colors: Gradient
+	var emitting := true
+	var _rng := RandomNumberGenerator.new()
+	var _sparks: Array[Spark] = []
+	var _until_spark := 0.0
+
+	func _ready() -> void:
+		_rng.seed = get_instance_id()
+
+	func emit_along(from: Vector2, to: Vector2, heading: float, delta: float) -> void:
+		if delta <= 0.0:
+			return
+		_until_spark -= delta
+		while _until_spark <= 0.0:
+			var spark := Spark.new()
+			spark.point = from.lerp(to, 1.0 + _until_spark / delta)
+			spark.velocity = Vector2.LEFT.rotated(heading + _rng.randf_range(-0.59, 0.59)) * _rng.randf_range(45.0, 105.0)
+			spark.size = _rng.randf_range(1.0, 2.5)
+			_sparks.append(spark)
+			_until_spark += INTERVAL
+
+	func _process(delta: float) -> void:
+		for index in range(_sparks.size() - 1, -1, -1):
+			var spark := _sparks[index]
+			spark.age += delta
+			if spark.age >= LIFETIME:
+				_sparks.remove_at(index)
+				continue
+			spark.velocity.y += 90.0 * delta
+			spark.point += spark.velocity * delta
+		if _sparks.is_empty() and not emitting:
+			queue_free()
+		queue_redraw()
+
+	func _draw() -> void:
+		for spark in _sparks:
+			var size := Vector2.ONE * spark.size
+			draw_rect(Rect2(to_local(spark.point) - size * 0.5, size), colors.sample(spark.age / LIFETIME))
 
 
 @export var arc_gravity: float = 900.0
@@ -38,6 +95,7 @@ class Impact:
 @export var puff_scale: float = 0.32
 @export var puff_color: Color = Color(0.9, 0.92, 0.97, 0.6)
 @export var puff_texture: Texture2D
+@export var spark_colors: Gradient
 
 var velocity := Vector2(900.0, 0.0)
 var lane_index := 0
@@ -56,6 +114,9 @@ var explode_push_distance := 0.0
 var explosion_owner: ShipCombat
 
 var _puff_timer := 0.0
+var _launch_age := 0.0
+var _fuse_sparks: FuseSparks
+var _fuse_point := Vector2.ZERO
 var _spent := false
 var _fortress_edge_x := INF
 var _hit_parts: Dictionary[int, int] = {}
@@ -78,6 +139,8 @@ func _ready() -> void:
 				_sprite.scale = Vector2(0.4, 0.4)
 				_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				_sprite.material = PLAYER_AMMO_MATERIAL
+				if ammo == ShipParts.Ammo.EXPLOSIVE:
+					_start_fuse_sparks()
 		Visual.ARROW:
 			_sprite.hide()
 			_radius = 1.0
@@ -140,7 +203,7 @@ func _physics_process(delta: float) -> void:
 			_stop(end)
 			if not submerged:
 				_explode(end)
-				lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player)
+				lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player, _splash_strength())
 			return
 	global_position = end
 	if end.x >= _fortress_edge_x:
@@ -149,14 +212,29 @@ func _physics_process(delta: float) -> void:
 
 	if visual == Visual.ARROW:
 		queue_redraw()
+	elif _fuse_sparks != null:
+		_launch_age += delta
+		_update_bomb_art()
+		var fuse_tip := _sprite.to_global(FUSE_TIP)
+		_fuse_sparks.emit_along(_fuse_point, fuse_tip, velocity.angle(), delta)
+		_fuse_point = fuse_tip
 	else:
+		if from_player and ammo == ShipParts.Ammo.ANTI_SAIL and visual == Visual.CANNONBALL:
+			_sprite.rotate(CHAIN_SPIN_SPEED * delta)
 		_puff_timer -= delta
 		if _puff_timer <= 0.0:
 			_puff_timer = puff_interval
 			_spawn_puff()
 
 	if end.x < despawn_min_x or end.x > despawn_max_x or end.y < despawn_min_y or end.y > despawn_max_y:
+		_finish_fuse_sparks()
 		queue_free()
+
+
+func _splash_strength() -> float:
+	if visual != Visual.CANNONBALL:
+		return 1.0
+	return BOMB_SPLASH_STRENGTH if from_player and ammo == ShipParts.Ammo.EXPLOSIVE else CANNONBALL_SPLASH_STRENGTH
 
 
 static func velocity_for_time(from: Vector2, to: Vector2, flight_time: float, gravity_acceleration: float) -> Vector2:
@@ -301,9 +379,39 @@ static func _entry_fraction(from: Vector2, motion: Vector2, box: Rect2) -> float
 
 func _stop(point: Vector2) -> void:
 	_spent = true
+	_finish_fuse_sparks()
 	hide()
 	global_position = point
 	queue_free()
+
+
+func _start_fuse_sparks() -> void:
+	_fuse_sparks = FuseSparks.new()
+	_fuse_sparks.name = "FuseSparks"
+	_fuse_sparks.colors = spark_colors
+	_update_bomb_art()
+	_fuse_point = _sprite.to_global(FUSE_TIP)
+	add_child(_fuse_sparks)
+
+
+func _update_bomb_art() -> void:
+	var heading := velocity.angle()
+	var kick := 1.0 - smoothstep(0.0, BOMB_LAUNCH_TIME, _launch_age)
+	# 炮口沿飞行方向拉伸一下，收拢后保留朝向，避免引线跟着贴图横移。
+	_sprite.rotation = heading - PI * 0.5 - 0.28 * kick
+	_sprite.scale = BOMB_SCALE * Vector2(1.0 - 0.25 * kick, 1.0 + 0.33 * kick)
+
+
+func _finish_fuse_sparks() -> void:
+	if _fuse_sparks == null:
+		return
+	var sparks := _fuse_sparks
+	_fuse_sparks = null
+	# 弹体消失后，已经撒出的火星继续熄灭。
+	sparks.emitting = false
+	var effects_parent: Node = lanes if is_instance_valid(lanes) else get_parent()
+	sparks.reparent(effects_parent)
+	sparks.z_index = z_index
 
 
 func _spawn_puff() -> void:

@@ -321,6 +321,7 @@ const AMBIENT_TRACKS: Dictionary = {
 
 const BGM_TRACKS: Dictionary = {
 	&"bgm_battle": {"path": BGM_DIR + "bgm_battle.ogg", "volume_db": -8.5},
+	&"bgm_boss": {"path": BGM_DIR + "bgm_battle.ogg", "volume_db": -6.5, "pitch": 1.16},
 	&"bgm_management": {"path": BGM_DIR + "bgm_management.ogg", "volume_db": -7.5},
 }
 
@@ -640,6 +641,7 @@ func start_bgm(track_id: StringName, fade_s: float = 0.75) -> void:
 	incoming.stop()
 	incoming.stream = stream
 	incoming.bus = resolve_bus(&"BGM")
+	incoming.pitch_scale = float(spec.get("pitch", 1.0))
 	incoming.volume_db = SILENT_DB if fade_s > 0.01 else target_db
 	incoming.play()
 
@@ -647,7 +649,8 @@ func start_bgm(track_id: StringName, fade_s: float = 0.75) -> void:
 		outgoing.stop()
 	else:
 		_bgm_fade_tween = create_tween().set_ignore_time_scale(true).set_parallel(true)
-		_bgm_fade_tween.tween_property(incoming, "volume_db", target_db, fade_s)
+		_bgm_fade_tween.tween_method(func(fade: float):
+			incoming.volume_db = lerpf(SILENT_DB, _effective_bgm_db(), fade), 0.0, 1.0, fade_s)
 		if outgoing.playing:
 			_bgm_fade_tween.tween_property(outgoing, "volume_db", SILENT_DB, fade_s)
 			_bgm_fade_tween.chain().tween_callback(outgoing.stop)
@@ -741,7 +744,7 @@ func _effective_bgm_db() -> float:
 
 
 func _refresh_bgm_volume(fade_s: float) -> void:
-	if current_bgm.is_empty():
+	if current_bgm.is_empty() or _has_running_tween(_bgm_fade_tween):
 		return
 	var active_bgm := _bgm_players[_bgm_slot]
 	if not active_bgm.playing:

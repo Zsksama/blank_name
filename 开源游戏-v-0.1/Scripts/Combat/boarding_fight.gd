@@ -1,6 +1,8 @@
 class_name BoardingFight
 extends Node
 
+signal starting
+
 ## M8 接舷。海战使用减速时间，交手、按键和镜头使用真实时间。
 enum Result { WIN, FLEE, LOSE }
 
@@ -68,6 +70,7 @@ var _morale_tween: Tween
 @onready var _player: PlayerShip = $"../PlayerShip"
 @onready var _lanes: Lanes = $"../Lanes"
 @onready var _crosshair: CanvasItem = $"../Crosshair"
+@onready var _weather: BattleWeather = $"../Weather"
 @onready var _morale_indicator: Control = $"../HUD/Morale"
 
 
@@ -82,7 +85,7 @@ func _ready() -> void:
 	_effects.name = "CombatFeedback"
 	add_child(_effects)
 	get_viewport().size_changed.connect(func():
-		if _camera.enabled:
+		if _camera.enabled and _camera_weight > 0.0:
 			_position_camera(_camera_weight)
 	)
 	_build_ui()
@@ -130,6 +133,7 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 	_enemy.boarding_locked = true
 	_player.lock_controls()
 	_clear_input()
+	starting.emit()
 	_saved_time_scale = Engine.time_scale
 	Engine.time_scale = boarding_time_scale
 	_effects.begin(player_combat, enemy_combat)
@@ -473,7 +477,38 @@ func _set_presentation(show_boarding: bool, animate_camera: bool = true) -> void
 	_animate_camera(show_boarding, animate_camera)
 
 
+func show_boss_arrival(focus: Vector2) -> void:
+	if active or _camera.enabled:
+		return
+	_previous_camera = get_viewport().get_camera_2d()
+	_camera.enabled = true
+	_camera.make_current()
+	_position_boss_camera(0.0, focus)
+	_camera_tween = create_tween().set_ignore_time_scale(true).set_trans(Tween.TRANS_SINE)
+	_camera_tween.tween_method(_position_boss_camera.bind(focus), 0.0, 1.0, 0.12)
+	_camera_tween.tween_method(_position_boss_camera.bind(focus), 1.0, 0.0, 0.34)
+	_camera_tween.tween_callback(_restore_camera)
+
+
+func _position_boss_camera(weight: float, focus: Vector2) -> void:
+	var size := get_viewport().get_visible_rect().size
+	var zoom := 1.0 + 0.095 * weight
+	var half_visible := size / (2.0 * zoom)
+	var center := size * 0.5
+	var shake := Vector2(sin(weight * TAU * 2.0), cos(weight * TAU * 2.0)) * 3.0 * weight
+	var offset := (focus - center) * 0.13
+	# Leave enough room on the right to see both sails at the start of the entrance.
+	offset.x = maxf(offset.x, focus.x - size.x * 0.86)
+	offset = (offset * weight + shake).max(half_visible - center)
+	offset.y = minf(offset.y, center.y - half_visible.y)
+	_weather.set_camera_margin(maxf(0.0, center.x + offset.x + half_visible.x - size.x))
+	_camera.zoom = Vector2.ONE * zoom
+	_camera.global_position = center + offset
+	_camera.force_update_scroll()
+
+
 func _animate_camera(focus_ships: bool, animate: bool) -> void:
+	_weather.set_camera_margin(0.0)
 	if _camera_tween != null:
 		_camera_tween.kill()
 	if focus_ships:
@@ -506,6 +541,7 @@ func _position_camera(weight: float) -> void:
 
 
 func _restore_camera() -> void:
+	_weather.set_camera_margin(0.0)
 	_camera.enabled = false
 	_camera_weight = 0.0
 	if is_instance_valid(_previous_camera) and _previous_camera.enabled:

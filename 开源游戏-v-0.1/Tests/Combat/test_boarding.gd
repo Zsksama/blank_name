@@ -119,9 +119,11 @@ func _test_active_and_passive_approach() -> void:
 	var start_x := normal.position.x
 	normal.step(1.0, player.combat, 60.0, true)
 	_check(normal.position.x == start_x, "An ordinary ranged ship retains its player stop behavior")
+	var player_hull := player.combat.hitbox(ShipParts.Part.HULL)
+	var contact_seconds: float = battle._boarding_gap(normal, player_hull) / player.move_speed
 	Input.action_press("move_right")
 	battle.set_physics_process(true)
-	var active_deadline := Time.get_ticks_msec() + 2000
+	var active_deadline := Time.get_ticks_msec() + ceili((contact_seconds + 0.75) * 1000.0)
 	while not boarding.active and Time.get_ticks_msec() < active_deadline:
 		await physics_frame
 	Input.action_release("move_right")

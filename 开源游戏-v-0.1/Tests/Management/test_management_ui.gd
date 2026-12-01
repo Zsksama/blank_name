@@ -191,6 +191,8 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(session.is_forging() and start.disabled and (previous == null or previous.disabled)
 		and view.get_node("%ForgeQte").visible,
 		"Opening a batch shows one timing bar and locks phase advancement")
+	_check(not _button(view, "ForgeButton").disabled and session.forge_attempts_left() == 1,
+		"The forge button stays enabled until the timing result consumes the last attempt")
 	_press_space()
 	await process_frame
 	_check(not session.is_forging() and session.get_state().materials == before.materials - 3

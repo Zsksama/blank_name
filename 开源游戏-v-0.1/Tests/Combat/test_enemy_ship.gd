@@ -87,7 +87,7 @@ func _test_targets_and_recoil() -> void:
 	var fire_line := fortress.target_x(2) + ENEMY.attack_range
 	var encounter_x := fire_line + 80.0
 	var sprite := enemy.combat.visual_sprite()
-	_check(sprite.flip_h, "The new E-01 art is mirrored to face the fortress")
+	_check(not sprite.flip_h, "The E-01 art faces the fortress in its original orientation")
 	battle._physics_process(0.2)
 	_check(enemy.action == EnemyShip.Action.ADVANCE and _shots(battle).is_empty(),
 		"An out-of-range enemy advances without firing")
@@ -156,10 +156,10 @@ func _test_targets_and_recoil() -> void:
 	enemy.position.x = 730.0
 	player.position.x = 910.0
 	battle._physics_process(0.1)
-	_check(not sprite.flip_h, "A player behind the enemy turns its cannon toward the right")
+	_check(sprite.flip_h, "A player behind the enemy turns its cannon toward the right")
 	player.position.x = 1250.0
 	battle._physics_process(0.1)
-	_check(enemy.action == EnemyShip.Action.ADVANCE and sprite.flip_h,
+	_check(enemy.action == EnemyShip.Action.ADVANCE and not sprite.flip_h,
 		"After losing a target astern, the advancing ship faces the fortress again")
 	battle.free()
 

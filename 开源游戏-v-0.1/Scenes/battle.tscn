@@ -126,26 +126,6 @@ shape = SubResource("RectangleShape2D_wall_v")
 z_index = 60
 texture = ExtResource("9_cross")
 
-[node name="BossHint" type="Panel" parent="." unique_id=1655630369]
-visible = false
-z_index = 58
-offset_left = 24.0
-offset_top = 90.0
-offset_right = 230.0
-offset_bottom = 206.0
-mouse_filter = 2
-
-[node name="Text" type="Label" parent="BossHint" unique_id=397990850]
-layout_mode = 0
-offset_left = 10.0
-offset_top = 8.0
-offset_right = 196.0
-offset_bottom = 108.0
-theme_override_colors/font_color = Color(1, 0.87, 0.64, 1)
-theme_override_font_sizes/font_size = 16
-vertical_alignment = 1
-autowrap_mode = 3
-
 [node name="PartBreakReplay" parent="." unique_id=1792774601 instance=ExtResource("15_replay")]
 
 [node name="Rain" type="CanvasLayer" parent="." unique_id=1598548070]
@@ -157,6 +137,26 @@ script = ExtResource("14_rain")
 [node name="HUD" type="CanvasLayer" parent="." unique_id=2039190999]
 layer = 2
 script = ExtResource("10_hud")
+
+[node name="BossHint" type="Panel" parent="HUD" unique_id=1655630369]
+visible = false
+offset_left = 24.0
+offset_top = 90.0
+offset_right = 230.0
+offset_bottom = 206.0
+mouse_filter = 2
+
+[node name="Text" type="Label" parent="HUD/BossHint" unique_id=397990850]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 8.0
+offset_right = 196.0
+offset_bottom = 108.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.87, 0.64, 1)
+theme_override_font_sizes/font_size = 16
+vertical_alignment = 1
+autowrap_mode = 3
 
 [node name="Banner" type="Label" parent="HUD" unique_id=298166628]
 anchors_preset = 8

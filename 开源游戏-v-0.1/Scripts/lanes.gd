@@ -138,7 +138,7 @@ func has_space(
 
 
 func _ship_spacing(width: float, min_gap: float, other: ShipCombat) -> float:
-	return maxf((width + other.size.x) * 0.5, maxf(min_gap, other.min_gap))
+	return maxf((width + other.navigation_width) * 0.5, maxf(min_gap, other.min_gap))
 
 
 func friendly_neighbors(ship: ShipCombat) -> Array[ShipCombat]:

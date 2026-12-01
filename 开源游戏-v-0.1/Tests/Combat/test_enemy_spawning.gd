@@ -156,10 +156,9 @@ func _test_enemy_types() -> void:
 		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
 		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
-	var colors: Array[Color] = []
+	var textures: Array[Texture2D] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var projectiles := battle.get_node("Projectiles") as Node2D
-	var texture := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL].sprite
 	for type in [EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL, EnemyShipConfig.Type.HEAVY]:
 		var ship: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[type])
 		var stats: Array = expected[type]
@@ -168,14 +167,13 @@ func _test_enemy_types() -> void:
 			_check(ship.combat.parts.max_hp(part) == stats[part], "%s has the specified part HP" % ship.config.display_name)
 		_check(ship.config.cost == stats[6] and ship._speed() == stats[5] and ship.config.attack_range == stats[7],
 			"%s has the specified cost, speed and range" % ship.config.display_name)
-		_check(ship.config.sprite == texture, "All types use the same ship texture")
-		colors.append(ship.config.tint)
+		_check(ship.config.sprite not in textures, "Each type has its own source sprite")
+		textures.append(ship.config.sprite)
 		var deck := ship.combat.hitbox(ShipParts.Part.CANNON)
 		var hull := ship.combat.hitbox(ShipParts.Part.HULL)
-		var marker := ship.get_node("Combat/Visual/WeaponDeck") as Node2D
-		_check(deck.end.y <= hull.position.y and deck.get_center().x < ship.global_position.x
-			and marker.global_position.is_equal_approx(deck.get_center()),
-			"The visible weapons deck and HP bar follow the protruding hitbox")
+		_check(deck.position.y < hull.position.y and deck.get_center().x < ship.global_position.x
+			and deck.has_point(ship.combat.muzzle_position(-1.0)),
+			"The front-deck hitbox covers the weapon's launch point")
 		ship.step(0.01, player.combat, 60.0, true)
 		ship.step(0.31, player.combat, 60.0, true)
 		var shot := projectiles.get_child(-1) as Projectile
@@ -186,8 +184,8 @@ func _test_enemy_types() -> void:
 			var is_arrow: bool = stats[9] == Projectile.Visual.ARROW
 			_check(not sprite.visible if is_arrow else sprite.visible and sprite.scale.x < 0.31,
 				"Arrows use drawn strokes and matchlocks use smaller cannonball art")
-	_check(colors[0].g > colors[0].r and colors[1].r > colors[1].b and colors[1].g > colors[1].b
-		and colors[2].r > colors[2].g, "The three shared sprites have green, yellow, and red tints")
+	_check(textures.all(func(texture: Texture2D): return texture != null),
+		"All three enemy types load their source sprites")
 	battle.free()
 
 

@@ -13,6 +13,9 @@ const GRAVITY := 720.0
 const ARROW_RANGE := 200.0
 const RADIUS := Vector2(46.0, 14.0)
 const SHOT_COUNT := 5
+const ENTRANCE_CHARGE_CUE := 1.3
+const INITIAL_PULSE_PERIOD := 1.1
+const FINAL_PULSE_PERIOD := 0.42
 
 class Landing:
 	var point: Vector2
@@ -29,6 +32,8 @@ var _charge_left := 0.0
 var _cooldown_left := 0.0
 var _lane := 0
 var _visual := Projectile.Visual.MATCHLOCK
+var waiting_for_entrance := false
+var _entrance_cue_left := 0.0
 
 
 func configure(combat: ShipCombat, lanes: Lanes, attack_range: float) -> void:
@@ -42,19 +47,35 @@ func configure(combat: ShipCombat, lanes: Lanes, attack_range: float) -> void:
 
 
 func advance_cooldown(delta: float) -> void:
+	_entrance_cue_left = maxf(0.0, _entrance_cue_left - delta)
 	if _cooldown_left <= 0.0:
 		return
 	_cooldown_left = maxf(0.0, _cooldown_left - delta)
 	if _cooldown_left <= COOLDOWN:
 		hide()
+	elif visible:
+		queue_redraw()
+
+
+func release_entrance() -> void:
+	waiting_for_entrance = false
+	_entrance_cue_left = ENTRANCE_CHARGE_CUE
+
+
+func is_charge_visible() -> bool:
+	return _entrance_cue_left > 0.0 or (visible and _charge_left > 0.0)
 
 
 func step(delta: float, player: ShipCombat, fortress_front: float, fortress_alive: bool) -> void:
+	if waiting_for_entrance:
+		return
 	if _charge_left > 0.0:
 		_charge_left = maxf(0.0, _charge_left - delta)
 		if _charge_left <= WARNING_TIME and not visible:
 			show()
 			warning_shown.emit()
+		if visible:
+			queue_redraw()
 		if is_zero_approx(_charge_left):
 			_charge_left = 0.0
 			_launch()
@@ -79,6 +100,7 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 
 
 func cancel() -> void:
+	_entrance_cue_left = 0.0
 	if _charge_left > 0.0:
 		_cooldown_left = COOLDOWN
 	_charge_left = 0.0
@@ -110,6 +132,15 @@ func _draw() -> void:
 	var outline := PackedVector2Array()
 	for index in range(65):
 		outline.append(Vector2.RIGHT.rotated(TAU * float(index) / 64.0) * RADIUS)
-	draw_colored_polygon(outline.slice(0, -1), Color(0.87, 0.08, 0.08, 0.27))
+	var remaining := _charge_left if _charge_left > 0.0 else _cooldown_left - COOLDOWN - FLIGHT_TIME
+	var pulse := 0.5 - 0.5 * cos(TAU * _pulse_phase(remaining))
+	draw_colored_polygon(outline.slice(0, -1), Color(0.87, 0.08, 0.08, lerpf(0.15, 0.42, pulse)))
 	draw_polyline(outline, Color(0.22, 0.02, 0.03, 0.85), 6.0, true)
-	draw_polyline(outline, Color(1.0, 0.24, 0.20, 0.96), 3.0, true)
+	draw_polyline(outline, Color(1.0, 0.24, 0.20, lerpf(0.52, 1.0, pulse)), lerpf(2.0, 4.0, pulse), true)
+
+
+func _pulse_phase(remaining: float) -> float:
+	var duration := WARNING_TIME + FLIGHT_TIME
+	var elapsed := clampf(WARNING_TIME - remaining, 0.0, duration)
+	var rate_gain := (1.0 / FINAL_PULSE_PERIOD - 1.0 / INITIAL_PULSE_PERIOD) / duration
+	return elapsed / INITIAL_PULSE_PERIOD + 0.5 * rate_gain * elapsed * elapsed

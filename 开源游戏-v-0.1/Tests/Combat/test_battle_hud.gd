@@ -186,6 +186,24 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	_check(paused and hud.get_node("Grayscale/Screen").visible, "Pause freezes the battle and grays the screen")
 	await _click(pause_button.get_global_rect().get_center())
 	_check(not paused and not hud.get_node("Grayscale/Screen").visible, "The same control resumes the battle")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape)
+	var pause_menu := hud.find_child("PauseMenu", true, false) as Control
+	_check(paused and pause_menu != null and pause_menu.visible, "Escape opens the battle pause menu")
+	if pause_menu != null:
+		var settings := pause_menu.find_child("Settings", true, false) as Button
+		settings.pressed.emit()
+		var volume := pause_menu.find_child("MasterVolume", true, false) as HSlider
+		var old_volume := AudioServer.get_bus_volume_db(0)
+		volume.value = 0.5
+		_check(volume.is_visible_in_tree() and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)),
+			"Pause settings apply the selected volume immediately")
+		volume.value = db_to_linear(old_volume)
+	root.push_input(escape)
+	_check(not paused and (pause_menu == null or not pause_menu.visible), "Escape also resumes combat")
+	paused = false
 
 
 func _test_reload_progress(battle: Node2D) -> void:

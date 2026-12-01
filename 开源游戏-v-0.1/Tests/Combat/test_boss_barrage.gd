@@ -220,7 +220,7 @@ func _live_bosses(battle: Node2D) -> Array[EnemyShip]:
 
 func _test_boss_hints() -> void:
 	var battle := _setup(7)
-	var hint := battle.get_node_or_null("BossHint") as Control
+	var hint := battle.get_node_or_null("HUD/BossHint") as Control
 	_check(hint != null, "Battle seven has a non-modal boss hint panel")
 	if hint == null:
 		battle.free()
@@ -231,11 +231,22 @@ func _test_boss_hints() -> void:
 	var boss: EnemyShip = battle.spawn_enemy(2, load(BOSS), 1600.0)
 	battle._process(0.0)
 	_check(not hint.visible, "The arrival hint waits until the boss enters the visible screen")
+	var barrage := boss.get_node("BossBarrage") as BossBarrage
+	barrage.step(0.01, player.combat, boss.position.x - 20.0, true)
+	_check(barrage._charge_left == 0.0, "The first boss holds its charge during its entrance")
 	boss.position.x = front + 400.0
 	battle._process(0.0)
 	_check(hint.visible and line.text.contains("两张黑帆") and not paused,
 		"The visible boss shows its arrival line without pausing")
-	await process_frame
+	_check(Engine.time_scale < 1.0, "The entrance has a short slow-motion beat")
+	var entrance_deadline := Time.get_ticks_msec() + 1000
+	while barrage.waiting_for_entrance and Time.get_ticks_msec() < entrance_deadline:
+		await process_frame
+	_check(not barrage.waiting_for_entrance and is_equal_approx(Engine.time_scale, 1.0)
+		and GameAudio.shared().current_bgm == &"bgm_boss",
+		"The entrance restores gameplay speed and switches to the boss music")
+	_check(barrage.is_charge_visible() and not barrage.visible,
+		"The weapon deck signals the charge before a valid landing area is drawn")
 	_check(hint.size.y <= 120.0 and hint.get_global_rect().encloses(line.get_global_rect()),
 		"The wrapping text fits inside a compact hint panel")
 	var previous_canvas := root.canvas_transform
@@ -253,6 +264,16 @@ func _test_boss_hints() -> void:
 	boss.step(0.01, player.combat, front, true)
 	boss.step(3.51, player.combat, front, true)
 	_check(hint.visible and line.text.contains("海面亮红圈"), "The first red circle replaces the arrival line")
+	if barrage.has_method("_pulse_phase"):
+		var start := float(barrage.call("_pulse_phase", 2.5))
+		var first := float(barrage.call("_pulse_phase", 2.0))
+		var last := float(barrage.call("_pulse_phase", 0.5))
+		var end := float(barrage.call("_pulse_phase", 0.0))
+		var in_flight := float(barrage.call("_pulse_phase", -0.5))
+		_check(first > start and end - last > first - start and in_flight - end > end - last,
+			"The red circle pulses faster through the warning and flight")
+	else:
+		_check(false, "The red circle pulses faster near impact")
 	boss.combat.apply_raw_damage(ShipParts.Part.CANNON, 1500.0)
 	_check(hint.visible and line.text.contains("火器打哑了"), "An actual gun-deck interruption replaces the warning")
 	boss.combat.apply_raw_damage(ShipParts.Part.HULL, 1300.0)

@@ -14,6 +14,7 @@ var _sky_material := ShaderMaterial.new()
 var _sea_material := ShaderMaterial.new()
 var _cloud_material := ShaderMaterial.new()
 var _cloud_travel := Vector2.ZERO
+var _camera_margin := 0.0
 
 @onready var _sky: TextureRect = $"../DaySky"
 @onready var _lanes: Lanes = $"../Lanes"
@@ -63,13 +64,22 @@ func _process(delta: float) -> void:
 	_cloud_material.set_shader_parameter(&"travel", _cloud_travel)
 
 
+func set_camera_margin(right_margin: float) -> void:
+	if is_equal_approx(_camera_margin, right_margin):
+		return
+	_camera_margin = right_margin
+	_lanes.sea.set_camera_margin(right_margin)
+	_fit_to_view()
+
+
 func _fit_to_view() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
-	var sky_size := Vector2(viewport_size.x, _lanes.sea_top)
+	var width := viewport_size.x + _camera_margin
+	var sky_size := Vector2(width, _lanes.sea_top)
 	_sky.size = sky_size
 	_clouds.size = sky_size
 	_sea_backdrop.position.y = _lanes.sea_top
-	_sea_backdrop.size = Vector2(viewport_size.x, maxf(viewport_size.y, _lanes.sea_bottom) - _lanes.sea_top)
+	_sea_backdrop.size = Vector2(width, maxf(viewport_size.y, _lanes.sea_bottom) - _lanes.sea_top)
 
 
 func _grade_layer(layer: TextureRect, filter: ShaderMaterial, tint: Color, adjustment: Vector3) -> void:

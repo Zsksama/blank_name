@@ -48,7 +48,8 @@ func _test_assets_and_buses(audio: GameAudio) -> void:
 		_check(AudioServer.get_bus_index(bus_name) >= 0, "Audio bus exists: %s" % String(bus_name))
 
 	var all_events := GameAudio.EVENTS.size() + GameAudio.AMBIENT_TRACKS.size() + GameAudio.BGM_TRACKS.size()
-	_check(all_events == 53, "All 53 checklist sound entries are registered (found %d)" % all_events)
+	_check(all_events == 54 and GameAudio.BGM_TRACKS.has(&"bgm_boss"),
+		"The 53 checklist sound entries and the boss mix are registered (found %d)" % all_events)
 
 	var all_loaded := true
 	var missing_files: Array[String] = []

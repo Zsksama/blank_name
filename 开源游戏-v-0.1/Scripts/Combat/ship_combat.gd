@@ -4,6 +4,7 @@ extends Node2D
 signal sunk
 signal blast_pushed(distance: float)
 signal struck(part: ShipParts.Part, point: Vector2, hp_loss: float)
+signal heading_changed(heading: float)
 
 enum Team { ALLY, ENEMY }
 
@@ -21,6 +22,7 @@ var previous_lane := -1
 var min_gap := 0.0
 var targetable := true
 var size: Vector2
+var navigation_width: float
 var sprite_faces_left := false
 var muzzle_offset := Vector2(0.54, -0.08)
 var hit_damage_multiplier := 1.0
@@ -60,6 +62,7 @@ func configure(
 ) -> void:
 	parts = ShipParts.new(profile)
 	size = ship_size
+	navigation_width = ship_size.x
 	if texture != null:
 		_sprite.texture = texture
 	if _sprite.texture != null:
@@ -258,6 +261,8 @@ func receive_hit(
 	if finish_if_sunk():
 		return
 
+	if team != Team.ALLY:
+		return
 	if _hit_flash != null:
 		_hit_flash.kill()
 	_sprite.self_modulate = Color(1.6, 1.3, 1.15)
@@ -302,6 +307,7 @@ func face(heading: float) -> void:
 	_align_overlay(_sail_overlay, ShipParts.Part.SAIL)
 	_align_overlay(_second_sail, ShipParts.Part.SECOND_SAIL)
 	_align_overlay(_hull_overlay, ShipParts.Part.HULL)
+	heading_changed.emit(heading)
 
 
 func muzzle_position(heading: float) -> Vector2:
