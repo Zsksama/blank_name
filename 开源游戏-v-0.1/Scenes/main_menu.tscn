@@ -1,7 +1,88 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://Scripts/ui/main_menu.gd" id="1_menu"]
-[ext_resource type="Texture2D" path="res://Assets/Art/Environment/sky_day.png" id="2_sky"]
+[ext_resource type="Theme" uid="uid://c2m3sd12rpfcb" path="res://Scenes/Management/management_theme.tres" id="1_theme"]
+[ext_resource type="Script" path="res://Scripts/ui/main_menu.gd" id="2_menu"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Environment/sky_day.png" id="3_sky"]
+
+[sub_resource type="SystemFont" id="Font_title"]
+font_names = PackedStringArray("STZhongsong", "Noto Serif CJK SC", "Songti SC", "SimSun")
+font_weight = 700
+
+[sub_resource type="SystemFont" id="Font_sub"]
+font_names = PackedStringArray("Georgia", "STZhongsong", "Noto Serif CJK SC", "SimSun")
+font_weight = 600
+
+[sub_resource type="StyleBoxFlat" id="MenuBtn_normal"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.086, 0.145, 0.192, 0.86)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.56, 0.66, 0.69, 0.72)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+corner_detail = 1
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="MenuBtn_hover"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.145, 0.235, 0.295, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.95, 0.82, 0.52, 0.95)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+corner_detail = 1
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="MenuBtn_pressed"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.24, 0.16, 0.12, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.97, 0.78, 0.42, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+corner_detail = 1
+anti_aliasing = false
+
+[sub_resource type="StyleBoxFlat" id="MenuBtn_focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.98, 0.84, 0.48, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+corner_detail = 1
+expand_margin_left = 3.0
+expand_margin_top = 3.0
+expand_margin_right = 3.0
+expand_margin_bottom = 3.0
+anti_aliasing = false
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
@@ -10,7 +91,8 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-script = ExtResource("1_menu")
+theme = ExtResource("1_theme")
+script = ExtResource("2_menu")
 
 [node name="Sky" type="TextureRect" parent="."]
 layout_mode = 1
@@ -20,12 +102,211 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-modulate = Color(0.49, 0.57, 0.65, 1)
-texture = ExtResource("2_sky")
+modulate = Color(0.56, 0.66, 0.75, 1)
+texture = ExtResource("3_sky")
 expand_mode = 1
 stretch_mode = 6
 
-[node name="Center" type="CenterContainer" parent="."]
+[node name="ShowcaseMount" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="SafeMargin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 88
+theme_override_constants/margin_top = 48
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 48
+
+[node name="LeftColumn" type="VBoxContainer" parent="SafeMargin"]
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 4
+theme_override_constants/separation = 26
+
+[node name="TitleBlock" type="VBoxContainer" parent="SafeMargin/LeftColumn"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LanternRow" type="HBoxContainer" parent="SafeMargin/LeftColumn/TitleBlock"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LanternIcon" type="TextureRect" parent="SafeMargin/LeftColumn/TitleBlock/LanternRow"]
+unique_name_in_owner = true
+texture_filter = 1
+custom_minimum_size = Vector2(64, 22)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="SealTag" type="Label" parent="SafeMargin/LeftColumn/TitleBlock/LanternRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.84, 0.62, 0.92)
+theme_override_colors/font_outline_color = Color(0.08, 0.11, 0.14, 0.9)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+text = "明嘉靖 · 温州海防守望"
+
+[node name="TitleCN" type="Label" parent="SafeMargin/LeftColumn/TitleBlock"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.72, 1)
+theme_override_colors/font_shadow_color = Color(0.06, 0.08, 0.11, 0.82)
+theme_override_colors/font_outline_color = Color(0.14, 0.09, 0.06, 0.95)
+theme_override_constants/shadow_offset_x = 0
+theme_override_constants/shadow_offset_y = 4
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = SubResource("Font_title")
+theme_override_font_sizes/font_size = 64
+text = "潮落灯明"
+
+[node name="TitleEN" type="Label" parent="SafeMargin/LeftColumn/TitleBlock"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.91, 0.88, 0.79, 0.95)
+theme_override_colors/font_outline_color = Color(0.07, 0.1, 0.13, 0.9)
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = SubResource("Font_sub")
+theme_override_font_sizes/font_size = 19
+text = "Tide Ebbs, Lamps Hold"
+
+[node name="Tagline" type="Label" parent="SafeMargin/LeftColumn/TitleBlock"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.81, 0.45, 1)
+theme_override_colors/font_outline_color = Color(0.12, 0.08, 0.05, 0.92)
+theme_override_constants/outline_size = 5
+theme_override_fonts/font = SubResource("Font_title")
+theme_override_font_sizes/font_size = 23
+text = "灯在，人就在"
+
+[node name="Actions" type="VBoxContainer" parent="SafeMargin/LeftColumn"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(248, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_constants/separation = 11
+
+[node name="Start" type="Button" parent="SafeMargin/LeftColumn/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(248, 52)
+layout_mode = 2
+theme_type_variation = &"Seal"
+theme_override_font_sizes/font_size = 23
+text = "开始战役"
+
+[node name="Continue" type="Button" parent="SafeMargin/LeftColumn/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(248, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.94, 0.87, 1)
+theme_override_colors/font_focus_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.9, 0.65, 1)
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("MenuBtn_normal")
+theme_override_styles/hover = SubResource("MenuBtn_hover")
+theme_override_styles/pressed = SubResource("MenuBtn_pressed")
+theme_override_styles/focus = SubResource("MenuBtn_focus")
+text = "继续"
+
+[node name="Codex" type="Button" parent="SafeMargin/LeftColumn/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(248, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.94, 0.87, 1)
+theme_override_colors/font_focus_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.9, 0.65, 1)
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("MenuBtn_normal")
+theme_override_styles/hover = SubResource("MenuBtn_hover")
+theme_override_styles/pressed = SubResource("MenuBtn_pressed")
+theme_override_styles/focus = SubResource("MenuBtn_focus")
+text = "图鉴"
+
+[node name="Settings" type="Button" parent="SafeMargin/LeftColumn/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(248, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.94, 0.87, 1)
+theme_override_colors/font_focus_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.9, 0.65, 1)
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("MenuBtn_normal")
+theme_override_styles/hover = SubResource("MenuBtn_hover")
+theme_override_styles/pressed = SubResource("MenuBtn_pressed")
+theme_override_styles/focus = SubResource("MenuBtn_focus")
+text = "设置"
+
+[node name="Quit" type="Button" parent="SafeMargin/LeftColumn/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(248, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.96, 0.94, 0.87, 1)
+theme_override_colors/font_focus_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.76, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.9, 0.65, 1)
+theme_override_font_sizes/font_size = 19
+theme_override_styles/normal = SubResource("MenuBtn_normal")
+theme_override_styles/hover = SubResource("MenuBtn_hover")
+theme_override_styles/pressed = SubResource("MenuBtn_pressed")
+theme_override_styles/focus = SubResource("MenuBtn_focus")
+text = "退出游戏"
+
+[node name="VersionBadge" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -380.0
+offset_top = -38.0
+offset_right = -20.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.88, 0.91, 0.91, 0.92)
+theme_override_colors/font_outline_color = Color(0.05, 0.08, 0.11, 0.92)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 14
+text = "v0.9 · AGPL-3.0 · 素材 CC-BY-4.0"
+horizontal_alignment = 2
+vertical_alignment = 2
+
+[node name="ModalScrim" type="ColorRect" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.08, 0.11, 0.68)
+
+[node name="Center" type="CenterContainer" parent="ModalScrim"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -33,23 +314,238 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Actions" type="VBoxContainer" parent="Center"]
-custom_minimum_size = Vector2(210, 0)
+[node name="DifficultyPanel" type="PanelContainer" parent="ModalScrim/Center"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(460, 0)
+layout_mode = 2
+theme_type_variation = &"Story"
+
+[node name="Margin" type="MarginContainer" parent="ModalScrim/Center/DifficultyPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Start" type="Button" parent="Center/Actions"]
+[node name="Heading" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 26
+text = "选择年景"
+horizontal_alignment = 1
+
+[node name="Hint" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+layout_mode = 2
+theme_type_variation = &"Muted"
+text = "择定本局海防难易，确认后即刻出港"
+horizontal_alignment = 1
+
+[node name="DifficultyOptions" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "开始战役"
+theme_override_constants/separation = 9
 
-[node name="Quit" type="Button" parent="Center/Actions"]
-custom_minimum_size = Vector2(0, 42)
+[node name="DifficultyEasy" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "退出游戏"
+toggle_mode = true
+alignment = 0
+text = "晏年　—　风平浪静，容错最多"
 
-[connection signal="pressed" from="Center/Actions/Start" to="." method="_start_battle"]
-[connection signal="pressed" from="Center/Actions/Quit" to="." method="_quit"]
+[node name="DifficultyNormal" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+toggle_mode = true
+alignment = 0
+text = "常年　—　年景寻常，难度标准"
+
+[node name="DifficultyHard" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+toggle_mode = true
+alignment = 0
+text = "警年　—　烽警频仍，寸土必争"
+
+[node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 2
+
+[node name="DifficultyCancel" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(110, 40)
+layout_mode = 2
+text = "返回"
+
+[node name="DifficultyConfirm" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(130, 40)
+layout_mode = 2
+theme_type_variation = &"Seal"
+theme_override_font_sizes/font_size = 19
+text = "确定"
+
+[node name="SettingsPanel" type="PanelContainer" parent="ModalScrim/Center"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(468, 0)
+layout_mode = 2
+theme_type_variation = &"Story"
+
+[node name="Margin" type="MarginContainer" parent="ModalScrim/Center/SettingsPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 26
+text = "系统设置"
+horizontal_alignment = 1
+
+[node name="MasterRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "总音量"
+
+[node name="MasterVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 80.0
+
+[node name="MasterValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 2
+
+[node name="BgmRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "音乐"
+
+[node name="BgmVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 70.0
+
+[node name="BgmValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "70%"
+horizontal_alignment = 2
+
+[node name="SfxRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "音效"
+
+[node name="SfxVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 80.0
+
+[node name="SfxValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 2
+
+[node name="VoiceRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "配音"
+
+[node name="VoiceVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 90.0
+
+[node name="VoiceValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "90%"
+horizontal_alignment = 2
+
+[node name="Divider" type="HSeparator" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+
+[node name="FullscreenRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/FullscreenRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "全屏"
+
+[node name="FullscreenToggle" type="CheckButton" parent="ModalScrim/Center/SettingsPanel/Margin/Content/FullscreenRow"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "开"
+
+[node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+layout_mode = 2
+alignment = 2
+
+[node name="SettingsClose" type="Button" parent="ModalScrim/Center/SettingsPanel/Margin/Content/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 40)
+layout_mode = 2
+text = "返回"

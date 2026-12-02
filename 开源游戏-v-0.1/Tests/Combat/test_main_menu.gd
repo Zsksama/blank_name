@@ -1,0 +1,251 @@
+extends SceneTree
+
+const MAIN_MENU := preload("res://Scenes/main_menu.tscn")
+const BATTLE := preload("res://Scenes/battle.tscn")
+const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
+const SETTINGS_PATH := "user://settings.cfg"
+
+var _checks := 0
+var _failed := 0
+var _backup_exists := false
+var _backup_bytes := PackedByteArray()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, message: String) -> void:
+	_checks += 1
+	if not ok:
+		_failed += 1
+		printerr("FAIL ", message)
+
+
+func _run() -> void:
+	_backup_settings()
+	_test_voice_bus_default()
+	await _test_menu_structure_and_modals()
+	await _test_settings_persistence()
+	await _test_difficulty_wiring_and_three_tiers()
+	await _test_external_difficulty_override()
+	_restore_settings()
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.stop_all()
+	print("Main menu checks: %d/%d passed" % [_checks - _failed, _checks])
+	quit(int(_failed > 0))
+
+
+func _backup_settings() -> void:
+	if FileAccess.file_exists(SETTINGS_PATH):
+		_backup_exists = true
+		_backup_bytes = FileAccess.get_file_as_bytes(SETTINGS_PATH)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+
+
+func _restore_settings() -> void:
+	var abs_path := ProjectSettings.globalize_path(SETTINGS_PATH)
+	if _backup_exists:
+		var file := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(_backup_bytes)
+			file.close()
+	elif FileAccess.file_exists(SETTINGS_PATH):
+		DirAccess.remove_absolute(abs_path)
+
+
+func _test_voice_bus_default() -> void:
+	var voice_idx := AudioServer.get_bus_index(&"Voice")
+	_check(voice_idx >= 0, "Voice audio bus exists in default_bus_layout.tres")
+	if voice_idx >= 0:
+		_check(is_equal_approx(AudioServer.get_bus_volume_db(voice_idx), -6.0)
+			and AudioServer.get_bus_send(voice_idx) == &"Master",
+			"Voice audio bus defaults to -6 dB routed to Master")
+
+
+func _test_menu_structure_and_modals() -> void:
+	var menu := MAIN_MENU.instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+
+	_check((menu.get_node("%TitleCN") as Label).text == "潮落灯明", "Title CN matches 潮落灯明")
+	_check((menu.get_node("%TitleEN") as Label).text == "Tide Ebbs, Lamps Hold", "Title EN matches Tide Ebbs, Lamps Hold")
+	_check((menu.get_node("%Tagline") as Label).text == "灯在，人就在", "Tagline matches 灯在，人就在")
+	_check((menu.get_node("%VersionBadge") as Label).text == "v0.9 · AGPL-3.0 · 素材 CC-BY-4.0",
+		"Bottom-right corner badge matches license spec")
+
+	var start_btn := menu.get_node("%Start") as Button
+	var continue_btn := menu.get_node("%Continue") as Button
+	var codex_btn := menu.get_node("%Codex") as Button
+	var settings_btn := menu.get_node("%Settings") as Button
+	var quit_btn := menu.get_node("%Quit") as Button
+	_check(start_btn.visible and settings_btn.visible and quit_btn.visible,
+		"Start, Settings, and Quit buttons are visible")
+	_check(not continue_btn.visible and not menu.SHOW_CONTINUE,
+		"Continue button exists and stays hidden via SHOW_CONTINUE = false")
+	_check(codex_btn.visible == menu.SHOW_CODEX,
+		"Codex button visibility tracks SHOW_CODEX constant")
+	_check(menu.get_node("%Actions").get_child_count() == 5,
+		"Main menu has exactly 5 action buttons and no Credits button")
+	_check(menu.get_node("%ShowcaseMount").get_node_or_null("SeaShowcase") != null,
+		"Live sea ship showcase mounts on main menu")
+
+	# Layout bounds check at 1280x720 and 1920x1080
+	for res: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080)]:
+		menu.size = res
+		await process_frame
+		var view_rect := Rect2(Vector2.ZERO, res)
+		var title_rect := (menu.get_node("%TitleBlock") as Control).get_global_rect()
+		var actions_rect := (menu.get_node("%Actions") as Control).get_global_rect()
+		var badge_rect := (menu.get_node("%VersionBadge") as Control).get_global_rect()
+		_check(view_rect.encloses(title_rect) and view_rect.encloses(actions_rect) and view_rect.encloses(badge_rect)
+			and not actions_rect.intersects(badge_rect),
+			"Main menu fits cleanly without overlap at %dx%d" % [int(res.x), int(res.y)])
+
+	# Difficulty modal: default normal, cancel returns cleanly
+	start_btn.pressed.emit()
+	await process_frame
+	var diff_panel := menu.get_node("%DifficultyPanel") as Control
+	var diff_normal := menu.get_node("%DifficultyNormal") as Button
+	_check(diff_panel.visible and diff_normal.button_pressed and menu._selected_difficulty == "normal",
+		"Difficulty modal opens with 常年 (normal) selected by default")
+	_check(diff_normal.has_focus(), "Difficulty modal defaults focus onto 常年")
+	(menu.get_node("%DifficultyCancel") as Button).pressed.emit()
+	await process_frame
+	_check(not diff_panel.visible and not (menu.get_node("%ModalScrim") as Control).visible,
+		"Difficulty cancel button closes modal cleanly")
+
+	menu.free()
+	await process_frame
+
+
+func _test_settings_persistence() -> void:
+	var menu := MAIN_MENU.instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+
+	(menu.get_node("%Settings") as Button).pressed.emit()
+	await process_frame
+	var master := menu.get_node("%MasterVolume") as HSlider
+	var bgm := menu.get_node("%BgmVolume") as HSlider
+	var sfx := menu.get_node("%SfxVolume") as HSlider
+	var voice := menu.get_node("%VoiceVolume") as HSlider
+	var fullscreen := menu.get_node("%FullscreenToggle") as CheckButton
+	_check(int(master.value) == 80 and int(bgm.value) == 70 and int(sfx.value) == 80
+		and int(voice.value) == 90 and fullscreen.button_pressed,
+		"Fresh settings defaults match 80 / 70 / 80 / 90 / Fullscreen ON")
+
+	# Modify all 5 settings and verify immediate bus changes
+	master.value = 50.0
+	bgm.value = 40.0
+	sfx.value = 0.0
+	voice.value = 60.0
+	fullscreen.button_pressed = false
+	await process_frame
+
+	var master_idx := AudioServer.get_bus_index(&"Master")
+	var bgm_idx := AudioServer.get_bus_index(&"BGM")
+	var sfx_idx := AudioServer.get_bus_index(&"SFX")
+	var ui_idx := AudioServer.get_bus_index(&"UI")
+	var amb_idx := AudioServer.get_bus_index(&"Ambient")
+	var voice_idx := AudioServer.get_bus_index(&"Voice")
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(master_idx), linear_to_db(0.5)),
+		"Master slider immediately sets Master bus dB")
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(bgm_idx), -6.0 + linear_to_db(0.4)),
+		"BGM slider immediately sets BGM bus dB relative to base mix")
+	_check(AudioServer.is_bus_mute(sfx_idx) and AudioServer.is_bus_mute(ui_idx) and AudioServer.is_bus_mute(amb_idx),
+		"SFX slider at 0 mutes SFX, UI, and Ambient buses together")
+	sfx.value = 65.0
+	await process_frame
+	_check(not AudioServer.is_bus_mute(sfx_idx) and not AudioServer.is_bus_mute(ui_idx) and not AudioServer.is_bus_mute(amb_idx)
+		and is_equal_approx(AudioServer.get_bus_volume_db(sfx_idx), linear_to_db(0.65))
+		and is_equal_approx(AudioServer.get_bus_volume_db(ui_idx), -1.0 + linear_to_db(0.65))
+		and is_equal_approx(AudioServer.get_bus_volume_db(amb_idx), -4.0 + linear_to_db(0.65)),
+		"SFX slider adjusts SFX, UI, and Ambient buses together")
+	_check(is_equal_approx(AudioServer.get_bus_volume_db(voice_idx), -6.0 + linear_to_db(0.6)),
+		"Voice slider immediately sets Voice bus dB")
+	menu.free()
+	await process_frame
+
+	# Re-instantiate main menu to verify persistence across restart
+	var reloaded := MAIN_MENU.instantiate() as Control
+	root.add_child(reloaded)
+	await process_frame
+	_check(int((reloaded.get_node("%MasterVolume") as HSlider).value) == 50
+		and int((reloaded.get_node("%BgmVolume") as HSlider).value) == 40
+		and int((reloaded.get_node("%SfxVolume") as HSlider).value) == 65
+		and int((reloaded.get_node("%VoiceVolume") as HSlider).value) == 60
+		and not (reloaded.get_node("%FullscreenToggle") as CheckButton).button_pressed,
+		"All 5 settings persist cleanly in user://settings.cfg across restart")
+	reloaded.free()
+	await process_frame
+
+
+func _test_difficulty_wiring_and_three_tiers() -> void:
+	var expected := {
+		"easy": {"mult": 1.0, "light": 75, "defeats": 3, "repair": 32, "boarding": 0.9},
+		"normal": {"mult": 1.5, "light": 60, "defeats": 2, "repair": 24, "boarding": 1.0},
+		"hard": {"mult": 2.0, "light": 45, "defeats": 1, "repair": 16, "boarding": 1.1},
+	}
+	print("--- 难度三档实测留证 ---")
+	for diff_key in ["easy", "normal", "hard"]:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		cfg.set_value("game", "difficulty", diff_key)
+		cfg.save(SETTINGS_PATH)
+
+		var battle := BATTLE.instantiate() as Node2D
+		battle.show_opening_dialogue = false
+		battle.gate_launch_time = 0.0
+		battle.spawn_seed = 155827
+		battle.spawn_interval_range = Vector2(9999, 9999)
+		root.add_child(battle)
+		battle.set_physics_process(false)
+
+		var exp: Dictionary = expected[diff_key]
+		var state: Dictionary = battle.management_session.get_state()
+		state.fort_hp = 0
+		var auto_repair: int = ManagementRules.auto_fort_repair(state, 2)
+		var sample_cfg := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL].duplicate() as EnemyShipConfig
+		sample_cfg.boarding_power = 100.0
+		sample_cfg.boarding_power_variance = 0.0
+		var enemy: EnemyShip = battle.spawn_enemy(0, sample_cfg, 800.0)
+		var budget_mult: float = EnemySpawner.DIFFICULTY_MULTIPLIERS[battle.difficulty]
+		var expected_total := int(round(battle.spawn_level.budget * float(exp.mult) / 3.0))
+
+		print("[DIFFICULTY PROOF] %s -> difficulty=%s | mult=%.1f | enemy_total=%d | light=%d | defeats=%d | auto_repair=%d | boarding_power=%.1f" % [
+			diff_key, battle.difficulty, budget_mult, battle.enemy_total, battle.lamp_value,
+			battle.defeats_left, auto_repair, enemy.boarding_power,
+		])
+		_check(battle.difficulty == diff_key
+			and is_equal_approx(budget_mult, float(exp.mult))
+			and battle.enemy_total == expected_total
+			and battle.lamp_value == int(exp.light)
+			and battle.defeats_left == int(exp.defeats)
+			and auto_repair == int(exp.repair)
+			and is_equal_approx(enemy.boarding_power, 100.0 * float(exp.boarding)),
+			"Difficulty %s applies budget/light/defeats/auto_repair/boarding_power accurately" % diff_key)
+		battle.free()
+		await process_frame
+
+
+func _test_external_difficulty_override() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("game", "difficulty", "hard")
+	cfg.save(SETTINGS_PATH)
+
+	for forced in ["easy", "normal"]:
+		var battle := BATTLE.instantiate() as Node2D
+		battle.show_opening_dialogue = false
+		battle.gate_launch_time = 0.0
+		battle.spawn_interval_range = Vector2(9999, 9999)
+		battle.difficulty = forced
+		root.add_child(battle)
+		battle.set_physics_process(false)
+		var exp_light: int = ManagementRules.DIFFICULTIES[forced].light
+		_check(battle.difficulty == forced and battle.lamp_value == exp_light,
+			"Explicit battle.difficulty = '%s' is not overwritten by settings.cfg ('hard')" % forced)
+		battle.free()
+		await process_frame

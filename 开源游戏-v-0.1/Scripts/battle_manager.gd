@@ -77,7 +77,10 @@ const BOSS_ENTRY_BEAT := 0.24
 			_refresh_weather()
 
 @export_group("结算")
-@export_enum("easy", "normal", "hard") var difficulty := "normal"
+@export_enum("easy", "normal", "hard") var difficulty := "normal":
+	set(value):
+		difficulty = value
+		_difficulty_overridden = true
 @export var end_delay: float = 3.0
 @export var management_scene: String = "res://Scenes/Management/management.tscn"
 
@@ -146,6 +149,7 @@ var _normal_time_scale := 1.0
 var _entering_barrage: BossBarrage
 var _parts_destroyed := 0
 var _boarding_wins := 0
+var _difficulty_overridden := false
 
 var _turrets: Array[FortCannon] = []
 var _turrets_by_lane: Dictionary[int, Array] = {}
@@ -927,7 +931,9 @@ func refresh_after_end(won: bool) -> void:
 
 func _apply_battle_start() -> void:
 	if management_session == null:
-		management_session = ManagementSession.new(difficulty, 1, _ammo_snapshot())
+		var resolved := _resolve_difficulty()
+		difficulty = resolved
+		management_session = ManagementSession.new(resolved, 1, _ammo_snapshot())
 	story_enabled = story_enabled and management_session.story_enabled
 	management_session.story_enabled = story_enabled
 	_battle_start = management_session.retry_battle()
@@ -963,6 +969,17 @@ func _apply_battle_start() -> void:
 		var maximum := parts.max_hp(part) + durability_bonus
 		var remaining := float(_battle_start.ship_hp[key]) / float(caps[key])
 		parts.set_hp(part, maximum * remaining, maximum)
+
+
+func _resolve_difficulty() -> String:
+	if _difficulty_overridden:
+		return difficulty
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK:
+		var saved := str(cfg.get_value("game", "difficulty", difficulty))
+		if ManagementRules.DIFFICULTIES.has(saved):
+			return saved
+	return difficulty
 
 
 func _ammo_snapshot() -> Dictionary:

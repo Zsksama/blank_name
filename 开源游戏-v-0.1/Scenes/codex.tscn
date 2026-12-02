@@ -1,0 +1,210 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" uid="uid://c2m3sd12rpfcb" path="res://Scenes/Management/management_theme.tres" id="1_theme"]
+[ext_resource type="Script" path="res://Scripts/ui/codex.gd" id="2_codex"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Environment/sky_day.png" id="3_sky"]
+
+[node name="Codex" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("1_theme")
+script = ExtResource("2_codex")
+
+[node name="Sky" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+modulate = Color(0.36, 0.44, 0.51, 1)
+texture = ExtResource("3_sky")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Scrim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.06, 0.1, 0.14, 0.58)
+
+[node name="Shell" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 14
+
+[node name="VBox" type="VBoxContainer" parent="Shell"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TopBar" type="PanelContainer" parent="Shell/VBox"]
+layout_mode = 2
+theme_type_variation = &"StatusFrame"
+
+[node name="TopMargin" type="MarginContainer" parent="Shell/VBox/TopBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 26
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 26
+theme_override_constants/margin_bottom = 8
+
+[node name="Row" type="HBoxContainer" parent="Shell/VBox/TopBar/TopMargin"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="TitleGroup" type="VBoxContainer" parent="Shell/VBox/TopBar/TopMargin/Row"]
+layout_mode = 2
+theme_override_constants/separation = 1
+
+[node name="PageTitle" type="Label" parent="Shell/VBox/TopBar/TopMargin/Row/TitleGroup"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 24
+text = "海防图鉴"
+
+[node name="PageSub" type="Label" parent="Shell/VBox/TopBar/TopMargin/Row/TitleGroup"]
+layout_mode = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 13
+text = "潮落灯明 · 设定、敌船与史料"
+
+[node name="ModuleTabs" type="HBoxContainer" parent="Shell/VBox/TopBar/TopMargin/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="BackButton" type="Button" parent="Shell/VBox/TopBar/TopMargin/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(138, 36)
+layout_mode = 2
+size_flags_vertical = 4
+text = "返回主菜单 · Esc"
+
+[node name="Body" type="HBoxContainer" parent="Shell/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="LeftRail" type="PanelContainer" parent="Shell/VBox/Body"]
+custom_minimum_size = Vector2(304, 0)
+layout_mode = 2
+theme_type_variation = &"NavigationFrame"
+
+[node name="RailMargin" type="MarginContainer" parent="Shell/VBox/Body/LeftRail"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 18
+
+[node name="EntryScroll" type="ScrollContainer" parent="Shell/VBox/Body/LeftRail/RailMargin"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="EntryList" type="VBoxContainer" parent="Shell/VBox/Body/LeftRail/RailMargin/EntryScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="RightPane" type="PanelContainer" parent="Shell/VBox/Body"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Story"
+
+[node name="DetailLayout" type="VBoxContainer" parent="Shell/VBox/Body/RightPane"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="StageFrame" type="PanelContainer" parent="Shell/VBox/Body/RightPane/DetailLayout"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 224)
+layout_mode = 2
+theme_type_variation = &"Preview"
+
+[node name="HeaderRow" type="HBoxContainer" parent="Shell/VBox/Body/RightPane/DetailLayout"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleStack" type="VBoxContainer" parent="Shell/VBox/Body/RightPane/DetailLayout/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="DetailTitle" type="Label" parent="Shell/VBox/Body/RightPane/DetailLayout/HeaderRow/TitleStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 28
+text = "堡"
+
+[node name="DetailSubtitle" type="Label" parent="Shell/VBox/Body/RightPane/DetailLayout/HeaderRow/TitleStack"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 14
+text = "G01 · 城防"
+
+[node name="DetailMeta" type="HBoxContainer" parent="Shell/VBox/Body/RightPane/DetailLayout/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 6
+
+[node name="Divider" type="HSeparator" parent="Shell/VBox/Body/RightPane/DetailLayout"]
+layout_mode = 2
+
+[node name="DetailScroll" type="ScrollContainer" parent="Shell/VBox/Body/RightPane/DetailLayout"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="DetailSections" type="VBoxContainer" parent="Shell/VBox/Body/RightPane/DetailLayout/DetailScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="FooterBar" type="PanelContainer" parent="Shell/VBox"]
+layout_mode = 2
+theme_type_variation = &"FooterFrame"
+
+[node name="Row" type="HBoxContainer" parent="Shell/VBox/FooterBar"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="FooterCount" type="Label" parent="Shell/VBox/FooterBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 14
+text = "共 20 条"
+
+[node name="FooterHint" type="Label" parent="Shell/VBox/FooterBar/Row"]
+layout_mode = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 14
+text = "↑↓ 切换条目　←→ 切换模块　Tab 移焦　Esc 返回主菜单"
+horizontal_alignment = 2
