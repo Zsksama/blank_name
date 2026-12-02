@@ -74,6 +74,7 @@ var _detail_opacity := 1.0
 var _boarding := false
 var _animated := true
 var _mirrors_visible := false
+var _camera_margin := 0.0
 
 
 func _ready() -> void:
@@ -133,6 +134,11 @@ func set_boarding(active: bool) -> void:
 	_boarding = active
 
 
+func set_camera_margin(right_margin: float) -> void:
+	_camera_margin = right_margin
+	_update_geometry()
+
+
 func set_water_alpha(value: float) -> void:
 	for index in range(_rows.size()):
 		_set_band_tint(_rows[index], index, value)
@@ -146,7 +152,12 @@ func surface_y(lane: int, x: float) -> float:
 func register_ship(ship: ShipCombat) -> void:
 	_ships.append(ship)
 	ship.tree_exiting.connect(func(): _ships.erase(ship), CONNECT_ONE_SHOT)
-	_register_reflection(ship.visual_sprite(), ship.lane_index, ship)
+	var art := ship.visual_sprite()
+	_register_reflection(art, ship.lane_index, ship)
+	for layer_name in [&"SailOverlay", &"SecondSail"]:
+		var layer := art.get_node_or_null(NodePath(layer_name)) as Sprite2D
+		if layer != null:
+			_register_reflection(layer, ship.lane_index, ship)
 
 
 func register_projectile(sprite: Sprite2D, lane: int) -> void:
@@ -171,7 +182,7 @@ func _remove_reflection(id: int) -> void:
 	_sources.erase(id)
 
 
-func impact(lane: int, x: float, boarding_impact: bool) -> void:
+func impact(lane: int, x: float, boarding_impact: bool, strength := 1.0, surface_offset := 0.0) -> void:
 	if not waves_enabled or x < _lanes.sea_left or x > _lanes.sea_right or lane < 0 or lane >= _lanes.lane_count:
 		return
 	var row := lane + 1
@@ -180,7 +191,9 @@ func impact(lane: int, x: float, boarding_impact: bool) -> void:
 	ripple.row = row
 	ripple.x = x
 	ripple.age = 0.0
-	_rows[row].spray.splash(Vector2(x, surface_y(lane, x)), 13 if boarding_impact else 8, 1.3 if boarding_impact else 1.0, boarding_impact)
+	var amount := 13 if boarding_impact or strength > 1.0 else 8
+	var velocity_scale := 1.3 if boarding_impact else strength
+	_rows[row].spray.splash(Vector2(x, surface_y(lane, x) + surface_offset), amount, velocity_scale, boarding_impact)
 
 
 func ship_hit(lane: int, world_point: Vector2, part: ShipParts.Part) -> void:
@@ -362,7 +375,8 @@ func _update_geometry() -> void:
 			_lanes.sea_right - _lanes.sea_left, _lanes.sea_bottom - _lanes.sea_top)
 	var texture_origin := Vector2(_lanes.sea_left, _lanes.sea_top)
 	var point_count := _segments + 1 + _left_vertex + _right_vertex
-	var render_right := maxf(_lanes.sea_right + 1.0, to_local(get_viewport_rect().end).x)
+	var view_right := to_local(get_viewport_rect().end + Vector2(_camera_margin, 0.0)).x
+	var render_right := maxf(_lanes.sea_right + 1.0, view_right)
 	for row_index in range(_rows.size()):
 		var row := _rows[row_index]
 		for index in range(row.points.size()):
@@ -494,10 +508,12 @@ func _update_reflections() -> void:
 			source.mirror.name = "WaterReflection"
 			add_child(source.mirror)
 		var mirror := source.mirror
+		var ship_art := ship.visual_sprite() if ship != null else art
 		mirror.texture = art.texture
 		mirror.flip_h = art.flip_h
 		mirror.flip_v = art.flip_v
-		mirror.modulate = Color(art.modulate, art.modulate.a * reflection_opacity * _weather_reflection)
+		mirror.texture_filter = ship_art.texture_filter
+		mirror.modulate = Color(ship_art.modulate, ship_art.modulate.a * reflection_opacity * _weather_reflection)
 		mirror.z_index = _lanes.content_z(maxi(lane, previous)) + 2
 		mirror.material = _reflection_materials[lane]
 		if source.profile_transition != transition:

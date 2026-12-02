@@ -1,6 +1,8 @@
 [gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
 
 [ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/putongchuan.png" id="3_art"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/putongchuan_sails.png" id="4_sail"]
 
 [resource]
 script = ExtResource("1_config")
@@ -8,6 +10,14 @@ id = &"E-01"
 display_name = "普通船"
 enemy_type = 1
 cost = 5
-tint = Color(1, 0.94, 0.35, 1)
+sprite = ExtResource("3_art")
+sail_sheet = ExtResource("4_sail")
+size = Vector2(80, 80)
+tint = Color(1, 1, 1, 1)
+sprite_faces_left = true
+art_keel_ratio = 0.398
+wake_x = Vector2(10, 57)
+oarlocks = PackedVector2Array(15, 49, 22, 49, 29, 49, 36, 49, 43, 49)
+muzzle_offset = Vector2(0.328125, 0.1875)
 stop_distance = 399.0
 attack_range = 420.0

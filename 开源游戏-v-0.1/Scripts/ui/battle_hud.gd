@@ -2,10 +2,12 @@ class_name BattleHUD
 extends CanvasLayer
 
 const ReloadDial := preload("res://Scripts/ui/reload_ring.gd")
+const BattlePauseMenu := preload("res://Scripts/ui/battle_pause_menu.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
 const EMPTY_CLICK := preload("res://Assets/Audio/SFX/player_ammo_empty.ogg")
+const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
 const AMMO_NAMES := ["实心", "破帆", "爆炸"]
 const LEFT_PARTS := [
 	ShipParts.Part.RAM, ShipParts.Part.CANNON, ShipParts.Part.HULL,
@@ -13,7 +15,7 @@ const LEFT_PARTS := [
 ]
 const PART_GLYPHS := ["撞", "炮", "舰", "帆", "舵"]
 const PART_COLORS := [Color("#7be1a7"), Color("#ffd070"), Color("#ff7675")]
-const LEVEL_MARKS := ["Ⅰ", "Ⅱ", "Ⅲ"]
+const LEVEL_MARKS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
 const PANEL := Color("#172631ed")
 const EDGE := Color("#6c8d9b")
 const INK := Color("#f1f5e8")
@@ -63,11 +65,13 @@ var _hint: Label
 var _pause: Button
 var _pause_bars: Control
 var _screen: ColorRect
+var _pause_menu: BattlePauseMenu
 var _empty_click: AudioStreamPlayer
 var _boarding := false
 var _ended := false
 var _owns_pause := false
 var _last_kills := -1
+var _last_ammo := PackedInt32Array([0, 0, 0])
 var _displayed_mode := -1
 var _boarding_shift := 0.0
 var _boarding_tween: Tween
@@ -120,6 +124,7 @@ func set_battle_status(
 	_fort_bar.value = fort_ratio
 	_fort_level.text = LEVEL_MARKS[clampi(fort_level, 1, LEVEL_MARKS.size()) - 1]
 	_fort.tooltip_text = "堡耐久  %d%%" % roundi(_fort_bar.value * 100.0)
+	_pause_menu.set_progress(level_name, light, fort_ratio)
 	if _last_kills == kills:
 		return
 	_kills.text = "沉敌数：%d" % kills
@@ -173,14 +178,18 @@ func pointer_on_hud() -> bool:
 
 func _build_ammo_and_parts() -> void:
 	_ammo_group = Control.new()
-	_place(_ammo_group, self, "AmmoAndParts", Vector2.ZERO, Rect2(62, 17, 316, 108))
+	_place(_ammo_group, self, "AmmoAndParts", Vector2.ZERO, Rect2(62, 17, 298, 108))
 	var ammunition := HBoxContainer.new()
 	ammunition.add_theme_constant_override(&"separation", 7)
-	_place(ammunition, _ammo_group, "Ammo", Vector2.ZERO, Rect2(0, 0, 314, 32))
+	_place(ammunition, _ammo_group, "Ammo", Vector2.ZERO, Rect2(0, 0, 296, 32))
 	for index in range(AMMO_NAMES.size()):
 		var capsule := _button("Ammo%d" % (index + 1))
 		capsule.toggle_mode = true
-		capsule.custom_minimum_size = Vector2(100, 32)
+		capsule.custom_minimum_size = Vector2(94, 32)
+		capsule.icon = AmmoArt.BY_TYPE[index]
+		capsule.expand_icon = true
+		capsule.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		capsule.add_theme_constant_override(&"icon_max_width", 24)
 		capsule.tooltip_text = "%s弹 · %d" % [AMMO_NAMES[index], index + 1]
 		ammunition.add_child(capsule)
 		capsule.pressed.connect(_select_ammo.bind(index))
@@ -293,6 +302,10 @@ func _build_pause() -> void:
 	overlay.add_child(_screen)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_screen.hide()
+	_pause_menu = BattlePauseMenu.new()
+	_pause_menu.name = "PauseMenu"
+	_pause_menu.toggle_pause = _toggle_pause
+	overlay.add_child(_pause_menu)
 
 
 func _render_pause_icon(show_bars: bool) -> void:
@@ -302,14 +315,16 @@ func _render_pause_icon(show_bars: bool) -> void:
 	_pause.tooltip_text = "暂停" if show_bars else "继续"
 
 
-func _toggle_pause() -> void:
+func _toggle_pause() -> bool:
 	if _ended or (get_tree().paused and not _owns_pause):
-		return
+		return false
 	_owns_pause = not _owns_pause
 	_screen.visible = _owns_pause
 	_render_pause_icon(not _owns_pause)
 	get_tree().paused = _owns_pause
+	_pause_menu.set_open(_owns_pause)
 	GameAudio.play(&"ui_pause_toggle", 0 if _owns_pause else 1)
+	return true
 
 
 func _select_ammo(index: int) -> void:
@@ -337,10 +352,13 @@ func _refresh_weapon() -> void:
 	for index in range(_capsules.size()):
 		var button := _capsules[index]
 		var count := maxi(0, _weapon.ammo[index])
+		if count == 0 and _last_ammo[index] > 0:
+			_ring.flash_empty(index)
+		_last_ammo[index] = count
 		var selected := index == _weapon.ammo_selected
-		button.text = "%d  %s  %d" % [index + 1, AMMO_NAMES[index], count]
+		button.text = "%s  %d" % [AMMO_NAMES[index], count]
 		button.set_pressed_no_signal(selected)
-		var fill := Color("#233039") if count == 0 else PANEL
+		var fill := Color("#233039") if count == 0 else Color("#385a6e")
 		var border := Color("#ffe4a6") if selected else EDGE.darkened(0.22)
 		if count == 0:
 			border = Color("#a6a197") if selected else Color("#66737d")

@@ -43,14 +43,15 @@ func rebuild() -> void:
 	sea.rebuild(self)
 
 
-func splash_at(lane: int, x: float, boarding_impact: bool = false, from_player: bool = false) -> void:
+func splash_at(lane: int, x: float, boarding_impact := false, from_player := false,
+	strength := 1.0, surface_offset := 0.0) -> void:
 	if x < sea_left or x > sea_right or lane < 0 or lane >= lane_count:
 		return
 	if not boarding_impact:
-		water_impact.emit(lane, to_global(Vector2(x, lane_bottom_y(lane))))
+		water_impact.emit(lane, to_global(Vector2(x, lane_bottom_y(lane) + surface_offset)))
 		if from_player:
 			GameAudio.play(&"player_shell_splash")
-	sea.impact(lane, x, boarding_impact)
+	sea.impact(lane, x, boarding_impact, strength, surface_offset)
 
 
 func blast_at(lane: int, point: Vector2, radius: float) -> void:
@@ -137,7 +138,7 @@ func has_space(
 
 
 func _ship_spacing(width: float, min_gap: float, other: ShipCombat) -> float:
-	return maxf((width + other.size.x) * 0.5, maxf(min_gap, other.min_gap))
+	return maxf((width + other.navigation_width) * 0.5, maxf(min_gap, other.min_gap))
 
 
 func friendly_neighbors(ship: ShipCombat) -> Array[ShipCombat]:

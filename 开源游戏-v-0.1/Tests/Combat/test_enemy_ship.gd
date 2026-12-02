@@ -87,7 +87,7 @@ func _test_targets_and_recoil() -> void:
 	var fire_line := fortress.target_x(2) + ENEMY.attack_range
 	var encounter_x := fire_line + 80.0
 	var sprite := enemy.combat.visual_sprite()
-	_check(sprite.flip_h, "The new E-01 art is mirrored to face the fortress")
+	_check(not sprite.flip_h, "The E-01 art faces the fortress in its original orientation")
 	battle._physics_process(0.2)
 	_check(enemy.action == EnemyShip.Action.ADVANCE and _shots(battle).is_empty(),
 		"An out-of-range enemy advances without firing")
@@ -156,10 +156,10 @@ func _test_targets_and_recoil() -> void:
 	enemy.position.x = 730.0
 	player.position.x = 910.0
 	battle._physics_process(0.1)
-	_check(not sprite.flip_h, "A player behind the enemy turns its cannon toward the right")
+	_check(sprite.flip_h, "A player behind the enemy turns its cannon toward the right")
 	player.position.x = 1250.0
 	battle._physics_process(0.1)
-	_check(enemy.action == EnemyShip.Action.ADVANCE and sprite.flip_h,
+	_check(enemy.action == EnemyShip.Action.ADVANCE and not sprite.flip_h,
 		"After losing a target astern, the advancing ship faces the fortress again")
 	battle.free()
 
@@ -426,7 +426,8 @@ func _test_all_enemy_hulls_sink() -> void:
 		shelled.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 10.0)
 		_check(shelled.action == EnemyShip.Action.SINK and sunk_ships.count(shelled) == 1,
 			"%s sinks when a weapons hit depletes the hull" % config.display_name)
-	_check(battle.kills == 9 and battle.enemies_defeated == 9, "Each sinking reaches battle bookkeeping once")
+	var total := EnemySpawner.TYPES.size() * 3
+	_check(battle.kills == total and battle.enemies_defeated == total, "Each sinking reaches battle bookkeeping once")
 	battle.free()
 
 
@@ -497,11 +498,11 @@ func _test_fortress_and_end_flow() -> void:
 		shell = battle.launch_projectile(Vector2(x, y), Vector2(-1000, 0), lane, ShipCombat.Team.ENEMY, 8.0)
 		shell._physics_process(0.1)
 	_close(battle.fortress_hp, 0.0, "Confirmed enemy impacts in different lanes share the same fortress HP")
-	_check(battle.is_over and battle.get_node("HUD/Banner").text == "堡已破 · 乡兵击退了倭寇",
+	_check(battle.is_over and battle.management_session.get_ending() == "breach",
 		"Zero shared fortress HP triggers defeat")
 	await create_timer(0.15).timeout
-	_check(current_scene != null and current_scene.scene_file_path.ends_with("/management.tscn"),
-		"A breach without a surviving enemy still settles into management")
+	_check(current_scene == battle and battle.get_node("CampaignDialogue").visible,
+		"A breach without a surviving enemy still opens the terminal dialogue")
 	if current_scene != null:
 		var finished := current_scene
 		current_scene = null
@@ -510,6 +511,7 @@ func _test_fortress_and_end_flow() -> void:
 
 func _make_battle():
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	battle.gate_launch_time = 0.0
 	battle.turret_fire_range = 0.0

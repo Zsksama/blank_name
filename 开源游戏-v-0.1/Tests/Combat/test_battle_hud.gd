@@ -19,12 +19,13 @@ func _check(ok: bool, message: String) -> void:
 
 func _battle(storm := false, level: EnemySpawnLevel = null) -> Node2D:
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999, 9999)
 	if level != null:
 		battle.spawn_levels.assign([level])
 	elif storm:
-		var storm_levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[4]]
+		var storm_levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[6]]
 		battle.spawn_levels = storm_levels
 	root.add_child(battle)
 	battle.set_physics_process(false)
@@ -39,9 +40,12 @@ func _run() -> void:
 	var ammunition := hud.get_node_or_null("AmmoAndParts/Ammo")
 	_check(ammunition != null and hud.has_node("Lamp") and hud.has_node("ReloadRing"),
 		"The battle starts with the new anchored HUD")
+	hud.set_battle_status("Test", 0, 1, 0, 60, 4, 1.0)
+	_check(hud._fort_level.text == "Ⅳ", "The HUD shows the fourth fortress level at maximum durability rank")
 	_test_lamp_art(battle)
 	if ammunition != null:
 		await process_frame
+		_test_ammo_art(battle, ammunition)
 		await _test_hud(battle, player, ammunition)
 
 	player.lock_controls()
@@ -102,6 +106,28 @@ func _test_lamp_art(battle: Node2D) -> void:
 			and frame.region.position.x == sample[1], "Battle uses the expected lantern frame at %d" % sample[0])
 
 
+func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:
+	var projectiles := battle.get_node("Projectiles")
+	var ammo_files := ["solid.png", "anti_sail.png", "explosive.png"]
+	var ammo_types := [ShipParts.Ammo.SOLID, ShipParts.Ammo.ANTI_SAIL, ShipParts.Ammo.EXPLOSIVE]
+	for index in range(ammo_files.size()):
+		var filename: String = ammo_files[index]
+		var button := ammunition.get_node("Ammo%d" % (index + 1)) as Button
+		_check(button.icon != null and button.icon.resource_path.get_file() == filename,
+			"Battle capsule uses the delivered ammo art for slot %d" % index)
+		battle._on_player_shot(Vector2(700, 220), Vector2(850, -100), 1, ammo_types[index])
+		var projectile := projectiles.get_child(-1) as Projectile
+		var sprite := projectile.get_node("Sprite2D") as Sprite2D
+		_check(sprite.texture.resource_path.get_file() == filename and sprite.texture.get_size() == Vector2(50, 50),
+			"The player's shot uses the matching 50px projectile texture for slot %d" % index)
+		projectile.free()
+	var fortress_shell: Projectile = battle.launch_projectile(Vector2(0, 220), Vector2(850, 0), 1,
+		ShipCombat.Team.ALLY, 1.0, ShipParts.Ammo.SOLID, 0.0)
+	var fortress_sprite := fortress_shell.get_node("Sprite2D") as Sprite2D
+	_check(fortress_sprite.texture.resource_path.get_file() == "cannonball.png", "Fortress shells retain their own art")
+	fortress_shell.free()
+
+
 func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	var hud = battle.get_node("HUD")
 	var weapon: PlayerWeapon = player.get_node("Combat/Weapon")
@@ -109,9 +135,12 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	var second := ammunition.get_node("Ammo2") as Button
 	var third := ammunition.get_node("Ammo3") as Button
 	var ring = hud.get_node("ReloadRing")
+	var lamp := hud.get_node("Lamp") as TextureRect
 	_check(ring.position.x > battle.get_node("Lanes").sea_left
 		and ammunition.get_global_rect().position.x > battle.get_node("Lanes").sea_left,
 		"The ammunition and reloading controls leave the whole fortress visible")
+	_check(third.get_global_rect().end.x <= lamp.get_global_rect().position.x,
+		"The loaded ammo capsules, including the rightmost count, fit before the lantern")
 	_check(first.text.contains(str(weapon.ammo[0])) and first.button_pressed, "Selected ammo has a count and highlight")
 	var original_ammo := weapon.ammo.duplicate()
 	await _click(second.get_global_rect().get_center())
@@ -157,6 +186,24 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	_check(paused and hud.get_node("Grayscale/Screen").visible, "Pause freezes the battle and grays the screen")
 	await _click(pause_button.get_global_rect().get_center())
 	_check(not paused and not hud.get_node("Grayscale/Screen").visible, "The same control resumes the battle")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	root.push_input(escape)
+	var pause_menu := hud.find_child("PauseMenu", true, false) as Control
+	_check(paused and pause_menu != null and pause_menu.visible, "Escape opens the battle pause menu")
+	if pause_menu != null:
+		var settings := pause_menu.find_child("Settings", true, false) as Button
+		settings.pressed.emit()
+		var volume := pause_menu.find_child("MasterVolume", true, false) as HSlider
+		var old_volume := AudioServer.get_bus_volume_db(0)
+		volume.value = 0.5
+		_check(volume.is_visible_in_tree() and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)),
+			"Pause settings apply the selected volume immediately")
+		volume.value = db_to_linear(old_volume)
+	root.push_input(escape)
+	_check(not paused and (pause_menu == null or not pause_menu.visible), "Escape also resumes combat")
+	paused = false
 
 
 func _test_reload_progress(battle: Node2D) -> void:

@@ -6,6 +6,8 @@
 [ext_resource type="Texture2D" path="res://Assets/Art/UI/management_harbor.png" id="4_harbor"]
 [ext_resource type="Script" path="res://Scripts/Management/management_forge_qte.gd" id="5_forge"]
 [ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/rili.png" id="6_calendar"]
+[ext_resource type="Script" path="res://Scripts/Management/management_upgrade_tree.gd" id="7_upgrades"]
+[ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/sinanshao.png" id="8_spoon"]
 
 [node name="Management" type="Control" unique_id=93119527]
 texture_filter = 1
@@ -123,21 +125,37 @@ theme_override_font_sizes/font_size = 22
 text = "港口休整"
 horizontal_alignment = 1
 
-[node name="StageList" type="VBoxContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn"]
-unique_name_in_owner = true
+[node name="CompassLayout" type="VBoxContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn"]
 layout_mode = 2
-theme_override_constants/separation = 1
+size_flags_vertical = 3
+alignment = 1
+theme_override_constants/separation = 10
 
-[node name="Compass" type="Control" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn"]
+[node name="ChoiceInset" type="MarginContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_right = 24
+
+[node name="CompassChoices" type="HBoxContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout/ChoiceInset"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="Compass" type="Control" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 130)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("3_compass")
 
+[node name="Spoon" type="Sprite2D" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/CompassLayout/Compass"]
+self_modulate = Color(1.5, 1.5, 1.5, 1)
+texture = ExtResource("8_spoon")
+centered = false
+
 [node name="PreviewPanel" type="PanelContainer" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn"]
 layout_mode = 2
-size_flags_vertical = 3
 theme_type_variation = &"Preview"
 
 [node name="CompassHint" type="RichTextLabel" parent="Sheet/Columns/LeftColumn/Navigation/NavigationColumn/PreviewPanel"]
@@ -149,38 +167,47 @@ bbcode_enabled = true
 scroll_active = false
 
 [node name="CalendarPanel" type="PanelContainer" parent="Sheet/Columns/LeftColumn"]
-custom_minimum_size = Vector2(0, 183)
+custom_minimum_size = Vector2(0, 152)
 layout_mode = 2
 theme_type_variation = &"FooterFrame"
 
-[node name="Center" type="CenterContainer" parent="Sheet/Columns/LeftColumn/CalendarPanel"]
+[node name="CalendarAndStages" type="HBoxContainer" parent="Sheet/Columns/LeftColumn/CalendarPanel"]
 layout_mode = 2
+theme_override_constants/separation = 12
 
-[node name="Calendar" type="TextureRect" parent="Sheet/Columns/LeftColumn/CalendarPanel/Center"]
-custom_minimum_size = Vector2(128, 128)
+[node name="Calendar" type="TextureRect" parent="Sheet/Columns/LeftColumn/CalendarPanel/CalendarAndStages"]
+custom_minimum_size = Vector2(90, 90)
 layout_mode = 2
+size_flags_vertical = 4
 mouse_filter = 2
 texture = ExtResource("6_calendar")
 expand_mode = 1
 stretch_mode = 5
 flip_h = true
 
-[node name="CalendarDay" type="Label" parent="Sheet/Columns/LeftColumn/CalendarPanel/Center/Calendar"]
+[node name="CalendarDay" type="Label" parent="Sheet/Columns/LeftColumn/CalendarPanel/CalendarAndStages/Calendar"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 25.0
-offset_top = 31.0
-offset_right = -13.0
-offset_bottom = -12.0
+offset_left = 14.0
+offset_top = 22.0
+offset_right = -5.0
+offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_type_variation = &"Heading"
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 16
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="StageList" type="VBoxContainer" parent="Sheet/Columns/LeftColumn/CalendarPanel/CalendarAndStages"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+alignment = 1
+theme_override_constants/separation = 2
 
 [node name="Events" type="VBoxContainer" parent="Sheet/Columns"]
 layout_mode = 2
@@ -188,6 +215,7 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
 [node name="StoryPanel" type="PanelContainer" parent="Sheet/Columns/Events"]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 theme_type_variation = &"Story"
@@ -206,6 +234,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Harbor" type="TextureRect" parent="Sheet/Columns/Events/StoryPanel/StoryColumn"]
+unique_name_in_owner = true
 texture_filter = 2
 custom_minimum_size = Vector2(0, 148)
 layout_mode = 2
@@ -224,36 +253,49 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="ChoiceNavigation" type="HBoxContainer" parent="Sheet/Columns/Events"]
-unique_name_in_owner = true
+[node name="EventArrows" type="Control" parent="Sheet/Columns/Events/StoryPanel"]
 layout_mode = 2
-theme_override_constants/separation = 6
+mouse_filter = 2
 
-[node name="PreviousChoice" type="Button" parent="Sheet/Columns/Events/ChoiceNavigation"]
+[node name="PreviousEvent" type="Button" parent="Sheet/Columns/Events/StoryPanel/EventArrows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 44)
-layout_mode = 2
-size_flags_vertical = 4
+layout_mode = 1
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = -9.0
+offset_top = -22.0
+offset_right = 29.0
+offset_bottom = 22.0
+grow_vertical = 2
 mouse_default_cursor_shape = 2
 theme_override_font_sizes/font_size = 26
 text = "‹"
-tooltip_text = "上一个选项"
+tooltip_text = "上一阶段"
+accessibility_name = "上一阶段"
 
-[node name="Choices" type="VBoxContainer" parent="Sheet/Columns/Events/ChoiceNavigation"]
+[node name="NextEvent" type="Button" parent="Sheet/Columns/Events/StoryPanel/EventArrows"]
 unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_constants/separation = 7
-
-[node name="NextChoice" type="Button" parent="Sheet/Columns/Events/ChoiceNavigation"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 44)
-layout_mode = 2
-size_flags_vertical = 4
+layout_mode = 1
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -29.0
+offset_top = -22.0
+offset_right = 9.0
+offset_bottom = 22.0
+grow_horizontal = 0
+grow_vertical = 2
 mouse_default_cursor_shape = 2
 theme_override_font_sizes/font_size = 26
 text = "›"
-tooltip_text = "下一个选项"
+tooltip_text = "下一阶段"
+accessibility_name = "下一阶段"
+
+[node name="Choices" type="VBoxContainer" parent="Sheet/Columns/Events"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 7
 
 [node name="RepairOptions" type="HBoxContainer" parent="Sheet/Columns/Events"]
 unique_name_in_owner = true
@@ -297,6 +339,25 @@ mouse_default_cursor_shape = 2
 theme_type_variation = &"Seal"
 theme_override_font_sizes/font_size = 20
 text = "铸造"
+
+[node name="UpgradePanel" type="PanelContainer" parent="Sheet/Columns/Events"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_type_variation = &"Story"
+
+[node name="UpgradeScroll" type="ScrollContainer" parent="Sheet/Columns/Events/UpgradePanel"]
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="UpgradeTree" type="VBoxContainer" parent="Sheet/Columns/Events/UpgradePanel/UpgradeScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+script = ExtResource("7_upgrades")
 
 [node name="Records" type="VBoxContainer" parent="Sheet/Columns"]
 custom_minimum_size = Vector2(260, 0)

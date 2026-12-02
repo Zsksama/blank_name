@@ -15,6 +15,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	root.add_child(battle)
@@ -29,6 +30,7 @@ func _run() -> void:
 	if tower != null:
 		await _test_watchtower(battle, tower)
 	battle.free()
+	_test_upgraded_watchtower()
 	await _test_part_break_replay()
 	await _test_last_ship_replay_queue()
 	_test_weather_profiles()
@@ -36,8 +38,58 @@ func _run() -> void:
 	quit(0 if _failed == 0 else 1)
 
 
+func _test_upgraded_watchtower() -> void:
+	var session := ManagementSession.new("easy")
+	var orders := [
+		[["A4", 1], ["A5", 1]], [["A4", 2]],
+		[["A5", 2], ["C2", 1], ["C2", 2]], [["A4", 3], ["A5", 3]],
+	]
+	for order in orders:
+		var start := session.retry_battle()
+		session.enter_rest({
+			"battle_id": start.battle_id, "won": true, "light": start.light,
+			"defeats_left": start.defeats_left, "ammo": start.ammo,
+			"ship_hp": start.ship_hp, "fort_hp": start.fort_hp,
+		})
+		session.advance_stage()
+		session.select("regular", "rest")
+		for stage in 3:
+			session.advance_stage()
+		for item in order:
+			_check(session.has_method("purchase_upgrade") and session.call("purchase_upgrade", item[0], item[1]),
+				"Watchtower ranks purchase in order")
+		session.advance_stage()
+		session.start_battle()
+
+	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
+	battle.management_session = session
+	battle.gate_launch_time = 0.0
+	root.add_child(battle)
+	var tower := battle.get_node("Fortress/Watchtower") as Watchtower
+	var ships: Array[EnemyShip] = []
+	for lane in range(5):
+		ships.append(battle.spawn_enemy(lane, FAST, 425.0 + lane * 150.0))
+	tower.refresh_target()
+	_check(ships.slice(0, 4).all(func(ship): return ship.combat.hit_damage_multiplier == 2.0)
+		and ships[4].combat.hit_damage_multiplier == 1.0, "Four distinct locks each double damage to the target ship")
+	tower.set_frozen(true)
+	ships[0].combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	_check(ships[0].combat.hit_damage_multiplier == 2.0 and ships[4].combat.hit_damage_multiplier == 1.0,
+		"All marks hold during boarding")
+	tower.set_frozen(false)
+	_check(ships[0].combat.hit_damage_multiplier == 1.0
+		and ships.slice(1).all(func(ship): return ship.combat.hit_damage_multiplier == 2.0),
+		"Breaking a marked part frees that slot and preserves the other locks")
+	tower.free()
+	_check(ships.all(func(ship): return ship.combat.hit_damage_multiplier == 1.0),
+		"Removing the tower releases every damage multiplier")
+	battle.free()
+
+
 func _test_part_break_replay() -> void:
 	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
 	battle.set_physics_process(false)
@@ -57,10 +109,14 @@ func _test_part_break_replay() -> void:
 	battle._on_boarding_active_changed(false)
 	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
 	_check(panel.visible and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE
-		and not paused and is_equal_approx(Engine.time_scale, 1.0),
-		"Player damage opens a nonblocking replay without changing combat time")
+		and not paused and Engine.time_scale < 1.0,
+		"Player damage opens a nonblocking replay and briefly slows the battle")
 	_hit_for_replay(battle, ship, ShipParts.Part.SAIL, true)
 	_hit_for_replay(battle, ship, ShipParts.Part.CANNON, true)
+	var speed_deadline := Time.get_ticks_msec() + 500
+	while not is_equal_approx(Engine.time_scale, 1.0) and Time.get_ticks_msec() < speed_deadline:
+		await process_frame
+	_check(is_equal_approx(Engine.time_scale, 1.0), "Repeated hits cannot leave battle speed reduced")
 	await create_timer(1.4, false).timeout
 	_check(panel.visible and caption.text == "帆：被破坏！", "The first replay freezes on the destroyed sail")
 	_check(panel.get_global_rect().position.y >= 88.0 and panel.z_index < battle.get_node("Crosshair").z_index,
@@ -92,6 +148,7 @@ func _test_last_ship_replay_queue() -> void:
 	level.budget = 0
 	level.must_spawn[EnemyShipConfig.Type.FAST] = 1
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_levels.assign([level])
 	battle.gate_launch_time = 0.0
 	battle.end_delay = 0.2
@@ -124,18 +181,19 @@ func _test_last_ship_replay_queue() -> void:
 
 
 func _test_weather_profiles() -> void:
-	for level_id in range(1, 6):
+	for level_id in range(1, 8):
 		var battle = BATTLE.instantiate()
+		battle.show_opening_dialogue = false
 		battle.management_session = ManagementSession.new("easy", level_id)
 		root.add_child(battle)
 		var sky := battle.get_node("DaySky") as TextureRect
 		var clouds := battle.get_node_or_null("Weather/Clouds") as ColorRect
 		var fort := battle.get_node("Fortress/FortVisual") as Node2D
 		var rain := battle.get_node("Rain") as CanvasLayer
-		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 5)
-		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 2),
+		var matchup := sky.visible and clouds != null and clouds.visible and rain.visible == (level_id == 7)
+		_check(matchup and (fort.self_modulate == Color.WHITE) == (level_id <= 3),
 			"Level %d applies its sky, clouds, fortress tint and rain through the battle entry" % level_id)
-		if level_id == 5 and matchup:
+		if level_id == 7 and matchup:
 			var lanes := battle.get_node("Lanes") as Lanes
 			var old_waterline := lanes.lane_bottom_y(0)
 			battle.weather_visuals_enabled = false
@@ -212,7 +270,7 @@ func _test_water(battle: Node, sea: Node) -> void:
 		"The hull locally reduces the swell on its active lane")
 	player.global_position = position_before
 	sea._process(0.0)
-	var weather := EnemySpawner.LEVELS[4]
+	var weather := EnemySpawner.LEVELS[6]
 	sea.set_weather(weather.wave_amplitude_scale(), weather.wave_speed_scale())
 	sea._process(0.0)
 	_check(is_equal_approx(1.8 * absf(before_pressure - base), absf(sea.surface_y(lane, 600.0) - base)),

@@ -20,6 +20,7 @@ var _seconds_background := StyleBoxFlat.new()
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_seconds_background.bg_color = Color("#142430")
 	_seconds_background.set_corner_radius_all(4)
 
@@ -97,19 +98,26 @@ func _draw() -> void:
 			points.append(center + Vector2.from_angle(angle) * SELECT_RADIUS)
 		var selected := index == weapon.ammo_selected
 		var empty := weapon.ammo[index] <= 0
-		var fill := Color("#725732") if selected else Color("#2d4555")
+		var fill := Color("#896b44") if selected else Color("#456579")
 		if empty:
 			fill = Color("#444b51")
-		if index == _flash_index and _flash_left > 0.0 and fposmod(_flash_left, 0.18) > 0.09:
+		var flashing := index == _flash_index and _flash_left > 0.0 and fposmod(_flash_left, 0.18) > 0.09
+		if flashing:
 			fill = Color("#a74b41")
 		draw_colored_polygon(points, fill)
 		if selected:
 			draw_arc(center, SELECT_RADIUS, start + 0.05, start + SECTOR_SIZE - 0.05, 24, GOLD, 2.0, true)
-		var tint := Color("#9ba7ad") if empty else (GOLD if selected else Color("#e5edf0"))
-		var switching := selected and weapon.switch_lock > 0.0
-		var slot_text := "%.1fs" % weapon.switch_lock if switching else str(index + 1)
-		_center_text(slot_text, center + Vector2.from_angle(start + SECTOR_SIZE * 0.5) * 20.0,
-			10 if switching else 15, tint)
+		var digit_at := center + Vector2.from_angle(start + SECTOR_SIZE * 0.5) * 21.0
+		var tint := GOLD if selected else Color.WHITE
+		if empty and not selected:
+			tint = Color("#a5b4bc")
+		if flashing:
+			tint = Color("#ffd7ce")
+		_center_text(str(index + 1), digit_at, 19, tint)
+	if weapon.switch_lock > 0.0:
+		var label_at := center + Vector2(0, -37)
+		draw_style_box(_seconds_background, Rect2(label_at - Vector2(14, 7), Vector2(28, 14)))
+		_center_text("%.1fs" % weapon.switch_lock, label_at, 10, LOADING)
 
 
 func _center_text(message: String, point: Vector2, font_size: int, tint: Color) -> void:

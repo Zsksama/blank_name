@@ -7,9 +7,10 @@ const ForgeQte := preload("res://Scripts/Management/management_forge_qte.gd")
 const RepairCard := preload("res://Scripts/Management/management_repair_card.gd")
 const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Session := preload("res://Scripts/Management/management_session.gd")
+const UpgradeTree := preload("res://Scripts/Management/management_upgrade_tree.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
+const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
 const MATERIAL_ICON := preload("res://Assets/Art/UI/Management/materials.png")
-const AMMO_ICON := preload("res://Assets/Art/UI/Management/ammo.png")
 const SHIP_ART := preload("res://Assets/Art/Characters/ship_player.png")
 const FORT_ART := preload("res://Assets/Art/Environment/fort_coastal_intact.png")
 
@@ -25,11 +26,13 @@ var _session: Session
 var _battle_scene: PackedScene
 var _day := -1
 var _shown_stage := -1
+var _review_stage := -1
 var _departure_queued := false
 var _ledger_index := -1
 var _ledger: Array[Dictionary] = []
 var _badges: Dictionary[String, Label] = {}
 var _buttons: Dictionary[String, Button] = {}
+var _compass_buttons: Dictionary[String, Button] = {}
 var _status_values: Dictionary[String, Label] = {}
 var _status_titles: Dictionary[String, Label] = {}
 var _lamp_tier := ""
@@ -48,12 +51,14 @@ var _flytext: Dictionary[String, Label] = {}
 @onready var _calendar_day: Label = %CalendarDay
 @onready var _stage_list: VBoxContainer = %StageList
 @onready var _compass: Compass = %Compass
+@onready var _compass_choices: HBoxContainer = %CompassChoices
 @onready var _compass_hint: RichTextLabel = %CompassHint
+@onready var _story_panel: PanelContainer = %StoryPanel
+@onready var _harbor: TextureRect = %Harbor
 @onready var _event_title: Label = %EventTitle
 @onready var _story: Label = %Story
-@onready var _choice_navigation: HBoxContainer = %ChoiceNavigation
-@onready var _previous_choice: Button = %PreviousChoice
-@onready var _next_choice: Button = %NextChoice
+@onready var _previous_event: Button = %PreviousEvent
+@onready var _next_event: Button = %NextEvent
 @onready var _choices: VBoxContainer = %Choices
 @onready var _repair_options: HBoxContainer = %RepairOptions
 @onready var _forge_options: VBoxContainer = %ForgeOptions
@@ -61,6 +66,8 @@ var _flytext: Dictionary[String, Label] = {}
 @onready var _forge_qte: ForgeQte = %ForgeQte
 @onready var _forge_button: Button = %ForgeButton
 @onready var _forge_guide: Label = %ForgeGuide
+@onready var _upgrade_panel: PanelContainer = %UpgradePanel
+@onready var _upgrade_tree: UpgradeTree = %UpgradeTree
 @onready var _ledger_date: Label = %LedgerDate
 @onready var _ledger_body: RichTextLabel = %LedgerBody
 @onready var _ledger_scroll: ScrollContainer = %LedgerScroll
@@ -75,15 +82,18 @@ var _flytext: Dictionary[String, Label] = {}
 func _ready() -> void:
 	_create_status_cells()
 	_create_activity_controls()
+	_create_compass_choices()
 	for title in Rules.STAGE_TITLES:
 		_stage_list.add_child(_label(title, &"Muted"))
-	_previous_choice.pressed.connect(_move_choice.bind(-1))
-	_next_choice.pressed.connect(_move_choice.bind(1))
+	_previous_event.pressed.connect(_move_event.bind(-1))
+	_next_event.pressed.connect(_move_event.bind(1))
 	_previous_entry.pressed.connect(_move_ledger.bind(-1))
 	_next_entry.pressed.connect(_move_ledger.bind(1))
 	_compass.choice_requested.connect(_choose)
+	_upgrade_tree.purchase_requested.connect(_purchase_upgrade)
 	_start.pressed.connect(_advance)
-	_start.gui_input.connect(_ignore_footer_double_click)
+	for button in [_previous_event, _next_event, _start]:
+		button.gui_input.connect(_ignore_navigation_double_click.bind(button))
 	GameAudio.play_music(&"bgm_management")
 	_refresh()
 
@@ -115,6 +125,7 @@ func _refresh() -> void:
 	if _day != state.day:
 		_day = state.day
 		_shown_stage = -1
+		_review_stage = -1
 		_departure_queued = false
 		_forge_selection.clear()
 		_last_forge_bonus = -1
@@ -127,9 +138,10 @@ func _refresh() -> void:
 
 	_render_status(state)
 	var stage := _session.get_stage()
-	var shown := mini(stage, Rules.Stage.UPGRADE)
+	var reviewing := _review_stage >= 0 and _review_stage < stage and stage < Rules.Stage.COMPLETE
+	var shown := _review_stage if reviewing else mini(stage, Rules.Stage.UPGRADE)
 	if _shown_stage != shown:
-		_show_stage(shown, state)
+		_show_stage(shown, state, reviewing)
 	_render_actions(stage, state)
 
 
@@ -137,9 +149,8 @@ func _create_status_cells() -> void:
 	_supplies.add_child(_resource_icon(MATERIAL_ICON, Vector2(38, 34)))
 	_add_status_cell(_supplies, "materials", "材料")
 	_supplies.add_child(VSeparator.new())
-	_supplies.add_child(_resource_icon(AMMO_ICON, Vector2(31, 31)))
 	for key in Rules.AMMO_NAMES:
-		_add_status_cell(_supplies, key, Rules.AMMO_NAMES[key])
+		_add_status_cell(_supplies, key, Rules.AMMO_NAMES[key], 1.0, AmmoArt.BY_STOCK[key])
 	_supplies.add_child(VSeparator.new())
 	# 工匠图标到货前用字印占位。
 	var artisan := _label("匠", &"Heading")
@@ -165,7 +176,9 @@ func _resource_icon(texture: Texture2D, minimum_size: Vector2) -> TextureRect:
 	return icon
 
 
-func _add_status_cell(parent: HBoxContainer, key: String, caption: String, ratio: float = 1.0) -> void:
+func _add_status_cell(
+	parent: HBoxContainer, key: String, caption: String, ratio: float = 1.0, art: Texture2D = null
+) -> void:
 	var stack := VBoxContainer.new()
 	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stack.size_flags_stretch_ratio = ratio
@@ -178,7 +191,18 @@ func _add_status_cell(parent: HBoxContainer, key: String, caption: String, ratio
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	value.mouse_filter = Control.MOUSE_FILTER_PASS
 	stack.add_child(title)
-	stack.add_child(value)
+	if art != null:
+		var count_row := HBoxContainer.new()
+		count_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		count_row.add_theme_constant_override("separation", 1)
+		var icon := _resource_icon(art, Vector2(25, 25))
+		icon.name = "Ammo_" + key
+		count_row.add_child(icon)
+		count_row.add_child(value)
+		stack.add_child(count_row)
+	else:
+		stack.add_child(value)
 	parent.add_child(stack)
 	_status_titles[key] = title
 	_status_values[key] = value
@@ -200,7 +224,7 @@ func _render_status(state: Dictionary) -> void:
 	var caps := Rules.ship_caps(state.ship_level)
 	var part_status := PackedStringArray()
 	for key in Rules.PART_NAMES:
-		part_status.append("%s %d%%" % [Rules.PART_NAMES[key], roundi(100.0 * state.ship_hp[key] / caps[key])])
+		part_status.append("%s %d%%" % [Rules.PART_SHORT_NAMES[key], roundi(100.0 * state.ship_hp[key] / caps[key])])
 	_status_titles.ship.text = "战船 · %d 级" % state.ship_level
 	_status_values.ship.add_theme_font_size_override("font_size", 15)
 	_status_values.ship.text = "  ".join(part_status)
@@ -232,6 +256,9 @@ func _create_activity_controls() -> void:
 		button.name = "Forge_" + kind
 		button.theme_type_variation = &"Choice"
 		button.custom_minimum_size.y = 52
+		button.icon = AmmoArt.BY_STOCK[kind]
+		button.expand_icon = true
+		button.add_theme_constant_override(&"icon_max_width", 34)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -243,67 +270,85 @@ func _create_activity_controls() -> void:
 	_forge_qte.efficiency_changed.connect(_show_efficiency)
 
 
-func _show_stage(stage: int, state: Dictionary) -> void:
+func _create_compass_choices() -> void:
+	for option in Rules.OPTIONS.regular:
+		var button := Button.new()
+		button.name = "Compass_" + option.id
+		button.text = "\n".join(option.title.split(""))
+		button.accessibility_name = option.title
+		button.size_flags_horizontal = SIZE_EXPAND_FILL
+		button.toggle_mode = true
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		button.pressed.connect(_choose.bind(option.id))
+		button.gui_input.connect(_on_choice_input.bind(button, option.id))
+		button.item_rect_changed.connect(_compass.update_pointer)
+		_compass_choices.add_child(button)
+		_compass_buttons[option.id] = button
+
+
+func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 	_shown_stage = stage
 	_last_mouse_choice = null
-	for index in _stage_list.get_child_count():
-		var step := _stage_list.get_child(index) as Label
-		var mark := "✓" if index < stage else ("●" if index == stage else "○")
-		step.text = "  %s   %s" % [mark, Rules.STAGE_TITLES[index]]
-		step.add_theme_color_override("font_color", SEAL if index == stage else MUTED)
-
 	_event_title.text = Rules.STAGE_TITLES[stage]
-	_choice_navigation.visible = stage in [Rules.Stage.STORY, Rules.Stage.REGULAR, Rules.Stage.UPGRADE]
-	_previous_choice.visible = _choice_navigation.visible and stage != Rules.Stage.STORY
-	_next_choice.visible = _previous_choice.visible
-	_repair_options.visible = stage == Rules.Stage.REPAIR
-	_forge_options.visible = stage == Rules.Stage.FORGE
+	_choices.visible = stage in [Rules.Stage.STORY, Rules.Stage.REGULAR]
+	_compass_choices.visible = stage == Rules.Stage.REGULAR
+	_repair_options.visible = stage == Rules.Stage.REPAIR and not reviewing
+	_forge_options.visible = stage == Rules.Stage.FORGE and not reviewing
+	_upgrade_panel.visible = stage == Rules.Stage.UPGRADE
+	_harbor.visible = not _upgrade_panel.visible
+	_story_panel.size_flags_vertical = SIZE_FILL if _upgrade_panel.visible else SIZE_EXPAND_FILL
+	_story.custom_minimum_size.y = 24 if _upgrade_panel.visible else 44
 	for child in _choices.get_children():
 		_choices.remove_child(child)
 		child.queue_free()
 	_buttons.clear()
 	_badges.clear()
 
-	var compass_choices: Array[String] = []
+	var compass_choices: Dictionary[String, Button] = {}
 	var recommendation := ""
 	match stage:
 		Rules.Stage.STORY:
 			var card := Rules.season_for(state.battle_id)
-			_event_title.text = "%s · %s" % [card.date, card.title]
-			_story.text = "%s\n今日免费获得  %s" % [card.story, _format_changes(card.reward, false)]
+			if _session.story_enabled:
+				_event_title.text = "%s · %s" % [card.date, card.title]
+				_story.text = card.story
+			else:
+				_event_title.text = "时令补给"
+				_story.text = "今日免费获得  %s" % _format_changes(card.reward, false)
 			var next := Button.new()
 			next.name = "ContinueStory"
 			next.text = "继续"
+			next.disabled = reviewing
 			next.theme_type_variation = &"Choice"
 			next.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			next.custom_minimum_size.y = 58
 			next.pressed.connect(_advance)
 			_choices.add_child(next)
-		Rules.Stage.REGULAR, Rules.Stage.UPGRADE:
-			var event: String = Rules.STAGE_IDS[stage]
-			if stage == Rules.Stage.REGULAR:
-				_story.text = "码头重新开市，等你定下这一日的营生。"
+		Rules.Stage.REGULAR:
+			_story.text = "码头重新开市，等你定下这一日的营生。"
+			compass_choices = _compass_buttons
+			if not reviewing:
 				recommendation = Rules.light_tier(state.light).recommendation
-			else:
-				_story.text = "船匠翻开图样，堡工也带来了工事清单。"
-			for option in Rules.OPTIONS[event]:
-				_add_option(option, event, state, option.id == recommendation)
-				if stage == Rules.Stage.REGULAR:
-					compass_choices.append(option.id)
+			for option in Rules.OPTIONS.regular:
+				_add_option(option, option.id == recommendation, reviewing)
 		Rules.Stage.REPAIR:
-			_story.text = "每次用 %d 材料，恢复上限的 %d%%。" % [Rules.REPAIR_COST, roundi(Rules.REPAIR_FRACTION * 100)]
+			_story.text = "本轮修理记录可在账本查看。" if reviewing else (
+				"每次用 %d 材料，恢复各部位上限的 %d%%。" % [Rules.REPAIR_COST, Rules.repair_percent(state)])
 		Rules.Stage.FORGE:
-			_story.text = "勾选要铸造的弹药，每种用 %d 材料（本轮第 %d 次铸造，每造一次成本翻倍）。" % [_forge_unit_cost(), _session.forge_crafts() + 1]
-	_compass.show_choices(compass_choices, _session.get_selection(), recommendation)
+			_story.text = "本轮铸造记录可在账本查看。" if reviewing else (
+				"勾选要铸造的弹药，每种用 %d 材料。" % Rules.FORGE_COST)
+		Rules.Stage.UPGRADE:
+			_story.text = "同一支按顺序解锁。研究点可留到下轮。"
+	_compass.show_choices(compass_choices, stage == Rules.Stage.REGULAR and not reviewing)
 
 
-func _add_option(option: Dictionary, event: String, state: Dictionary, recommended: bool) -> void:
+func _add_option(option: Dictionary, recommended: bool, reviewing: bool) -> void:
 	var button := Button.new()
 	button.name = option.id
 	button.theme_type_variation = &"Choice"
 	button.custom_minimum_size.y = 65
 	button.toggle_mode = true
-	button.disabled = not Rules.option_available(event, option.id, state)
+	button.disabled = reviewing
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.accessibility_name = option.title
 	button.accessibility_description = option.description
@@ -341,21 +386,15 @@ func _add_option(option: Dictionary, event: String, state: Dictionary, recommend
 	description.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	copy.add_child(description)
 
-	if event == "regular":
-		var output: Dictionary = option.yield
-		var result := "材料 +%d   研究 +%d   实心 +%d   破帆 +%d   爆炸 +%d" % [
-			output.materials, output.research, output.ammo.round, output.ammo.chain, output.ammo.grape,
-		]
-		copy.add_child(_label(result, &"Muted"))
-		if recommended:
-			var tag := _label("★ 推荐", &"Muted")
-			tag.add_theme_color_override("font_color", SEAL)
-			row.add_child(tag)
-	elif option.id != "skip":
-		var tag := "%d 研究点" % option.costs.research
-		if button.disabled:
-			tag = "已达上限" if state[option.asset + "_level"] >= Rules.MAX_LEVEL else "研究点不足"
-		row.add_child(_label(tag, &"Muted"))
+	var output: Dictionary = option.yield
+	var result := "材料 +%d   研究 +%d   实心 +%d   破帆 +%d   爆炸 +%d" % [
+		output.materials, output.research, output.ammo.round, output.ammo.chain, output.ammo.grape,
+	]
+	copy.add_child(_label(result, &"Muted"))
+	if recommended:
+		var tag := _label("★ 推荐", &"Muted")
+		tag.add_theme_color_override("font_color", SEAL)
+		row.add_child(tag)
 	_buttons[option.id] = button
 
 
@@ -372,10 +411,10 @@ func _on_choice_input(event: InputEvent, button: Button, choice: String) -> void
 
 func _choose(choice: String) -> bool:
 	var stage := _session.get_stage()
-	if stage not in [Rules.Stage.REGULAR, Rules.Stage.UPGRADE]:
+	if stage != _shown_stage or stage != Rules.Stage.REGULAR:
 		return false
 	var previous := _session.get_selection()
-	var selected := _session.select(Rules.STAGE_IDS[stage], choice)
+	var selected := _session.select("regular", choice)
 	if selected and previous != choice:
 		GameAudio.play(&"ui_management_choice")
 	# Toggle buttons can emit again even when their associated option is unchanged.
@@ -390,60 +429,79 @@ func _sync_choice(selection: String) -> void:
 		_buttons[id].set_pressed_no_signal(selected)
 		_badges[id].text = "◆" if selected else "◇"
 		_badges[id].add_theme_color_override("font_color", SEAL if selected else MUTED)
+	for id in _compass_buttons:
+		_compass_buttons[id].set_pressed_no_signal(id == selection)
 
 
-func _move_choice(offset: int) -> void:
-	var available := _available_choices()
-	var index := available.find(_session.get_selection())
-	if available.size() > 1 and index >= 0 and _choose(available[posmod(index + offset, available.size())]):
-		GameAudio.play(&"ui_management_page")
-
-
-func _available_choices() -> Array[String]:
-	var available: Array[String] = []
-	for id in _buttons:
-		if not _buttons[id].disabled:
-			available.append(id)
-	return available
+func _move_event(offset: int) -> void:
+	var stage := _session.get_stage()
+	if _session.is_forging() or stage >= Rules.Stage.COMPLETE:
+		return
+	var next := _shown_stage + offset
+	if next < 0:
+		return
+	if next > stage:
+		if stage < Rules.Stage.UPGRADE:
+			_advance()
+		return
+	_review_stage = next if next < stage else -1
+	_refresh()
+	GameAudio.play(&"ui_management_page")
 
 
 func _render_actions(stage: Rules.Stage, state: Dictionary) -> void:
-	_start.text = "经营结算" if stage >= Rules.Stage.UPGRADE else "下一阶段"
-	_start.disabled = not _session.can_advance()
+	var reviewing := _shown_stage < stage and stage < Rules.Stage.COMPLETE
+	_start.text = "返回当前阶段" if reviewing else ("经营结算" if stage >= Rules.Stage.UPGRADE else "下一阶段")
+	_start.disabled = not reviewing and not _session.can_advance()
 	_departure_status.text = ""
 	_compass_hint.text = ""
+	var leaving := stage >= Rules.Stage.COMPLETE or _session.is_forging()
+	_previous_event.disabled = leaving or _shown_stage == Rules.Stage.STORY
+	_next_event.disabled = leaving or (not reviewing and (stage == Rules.Stage.UPGRADE or not _session.can_advance()))
+	for index in _stage_list.get_child_count():
+		var step := _stage_list.get_child(index) as Label
+		var mark := "✓" if index < stage else ("●" if index == stage else "○")
+		step.text = "%s  %s" % [mark, Rules.STAGE_TITLES[index]]
+		step.add_theme_color_override("font_color", SEAL if index == _shown_stage else MUTED)
+
 	var selection := _session.get_selection()
-	var can_move := not selection.is_empty() and _available_choices().size() > 1 and stage < Rules.Stage.COMPLETE
-	_previous_choice.disabled = not can_move
-	_next_choice.disabled = not can_move
 	_sync_choice(selection)
 
-	match stage:
+	match stage if stage == Rules.Stage.COMPLETE else _shown_stage:
 		Rules.Stage.STORY:
 			var card := Rules.season_for(state.battle_id)
 			_compass_hint.text = "[b]今日补给[/b]\n" + _format_changes(card.reward)
 		Rules.Stage.REGULAR:
-			_render_regular_hint(state, selection)
+			_render_regular_hint(state, selection, reviewing)
 		Rules.Stage.REPAIR:
-			_render_repair(state)
+			if not reviewing:
+				_render_repair(state)
 		Rules.Stage.FORGE:
-			_render_forge(state)
+			if not reviewing:
+				_render_forge(state)
 		Rules.Stage.UPGRADE:
-			_compass_hint.text = "可用研究点  %d" % state.research
+			_upgrade_tree.render(state, true)
+			_compass_hint.text = "匠户可用材料招募"
 			var repair := Rules.auto_fort_repair(state, state.battle_id + 1)
 			if repair > 0:
 				_departure_status.text = "开战前自动修堡 +%d" % repair
 		Rules.Stage.COMPLETE:
-			for button in _buttons.values():
-				button.disabled = true
+			_upgrade_tree.render(state, false)
 			_compass_hint.text = "剩余研究点  %d" % state.research
 			_departure_status.text = "即将出战"
 			_queue_departure()
+	if reviewing:
+		_departure_status.text = "回看已完成阶段"
 
 
-func _render_regular_hint(state: Dictionary, selection: String) -> void:
-	_compass.set_selection(selection)
+func _render_regular_hint(state: Dictionary, selection: String, reviewing: bool) -> void:
+	for id in _compass_buttons:
+		_compass_buttons[id].disabled = reviewing
 	var recommendation: String = Rules.light_tier(state.light).recommendation
+	_compass.set_selection(recommendation if selection.is_empty() and not reviewing else selection)
+	if reviewing:
+		_compass_hint.text = "已选 %s" % Rules.option("regular", selection).get("title", "")
+		return
 	var favored := Rules.option("regular", recommendation)
 	_compass_hint.text = "[b]民意推荐 · %s[/b]\n%s" % [favored.title, _format_changes(favored.bonus)]
 	if selection.is_empty():
@@ -482,25 +540,20 @@ func _toggle_ammo(checked: bool, kind: String) -> void:
 	GameAudio.play(&"ui_management_choice")
 
 
-## 当前每种弹药的铸造材料成本（随本轮已铸造次数翻倍）。
-func _forge_unit_cost() -> int:
-	return Rules.FORGE_COST * int(pow(Rules.FORGE_COST_GROWTH, _session.forge_crafts()))
-
-
 func _render_forge(state: Dictionary) -> void:
 	var active := _session.is_forging()
+	var attempts := _session.forge_attempts_left()
 	var count := _forge_selection.size()
-	var unit := _forge_unit_cost()
-	var cost := count * unit
+	var cost := count * Rules.FORGE_COST
 	for kind in _forge_buttons:
 		var button := _forge_buttons[kind]
 		var checked := kind in _forge_selection
 		button.set_pressed_no_signal(checked)
-		button.disabled = active or (not checked and cost + unit > state.materials)
-		button.text = "%s %s   +%d 起   ·   %d 材料" % [
-			"✓" if checked else "□", Rules.AMMO_NAMES[kind], Rules.FORGE_BASE_AMMO[kind], unit,
+		button.disabled = active or attempts <= 0 or (not checked and cost + Rules.FORGE_COST > state.materials)
+		button.text = "%s %s   +%d 起" % [
+			"✓" if checked else "□", Rules.AMMO_NAMES[kind], Rules.forge_yield(state, kind),
 		]
-	_forge_button.disabled = active or count == 0 or cost > state.materials
+	_forge_button.disabled = not active and attempts <= 0
 	if active:
 		_forge_guide.text = "左键或空格停下浮标   ·   绿 +%d%%   黄 +%d%%   白 +0%%" % [
 			Rules.FORGE_GREEN_BONUS, Rules.FORGE_YELLOW_BONUS,
@@ -508,14 +561,17 @@ func _render_forge(state: Dictionary) -> void:
 		if not _forge_qte.is_processing():
 			_forge_qte.start()
 	else:
-		_forge_guide.text = "已选 %d 种   ·   材料 %d / %d" % [count, cost, state.materials]
+		_forge_guide.text = "铸造次数已用尽" if attempts <= 0 else (
+			"剩余 %d 次   ·   已选 %d 种   ·   材料 %d / %d" % [attempts, count, cost, state.materials])
 		_compass_hint.text = "等待铸造" if _last_forge_bonus < 0 else "[b]上批效率 +%d%%[/b]" % _last_forge_bonus
-		_departure_status.text = "铸造可跳过"
+		_departure_status.text = "铸造次数已用尽" if attempts <= 0 else "铸造可跳过"
 
 
 func _begin_forge() -> void:
 	if _session.begin_forge(_forge_selection):
 		GameAudio.play(&"ui_management_choice")
+	elif not _session.is_forging() and _forge_selection.is_empty():
+		_forge_guide.text = "材料不足" if _session.get_state().materials < Rules.FORGE_COST else "请选择要铸造的弹种"
 
 
 func _show_efficiency(percent: int) -> void:
@@ -528,13 +584,21 @@ func _finish_forge(position_fraction: float) -> void:
 	_session.finish_forge(position_fraction)
 
 
+func _purchase_upgrade(branch: String, rank: int) -> void:
+	if _session.purchase_upgrade(branch, rank):
+		GameAudio.play(&"ui_management_choice")
+
+
 func _on_settled(entry: Dictionary) -> void:
 	if not is_node_ready():
 		return
 	_ledger = _session.get_ledger()
 	_ledger_index = _ledger.size() - 1
 	_render_ledger(true)
-	_show_feedback(entry)
+	var day := _day
+	await get_tree().process_frame
+	if is_inside_tree() and visible and _day == day:
+		_show_feedback(entry)
 
 
 func _move_ledger(offset: int) -> void:
@@ -615,12 +679,17 @@ func _float_at(key: String, anchor: Label, amount: int, bonus: int) -> void:
 	tween.chain().tween_callback(label.queue_free)
 
 
-func _ignore_footer_double_click(event: InputEvent) -> void:
+func _ignore_navigation_double_click(event: InputEvent, button: Button) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and event.double_click:
-		_start.accept_event()
+		button.accept_event()
 
 
 func _advance() -> void:
+	if _review_stage >= 0:
+		_review_stage = -1
+		_refresh()
+		GameAudio.play(&"ui_management_page")
+		return
 	if _session.advance_stage() and _session.get_stage() != Rules.Stage.COMPLETE:
 		GameAudio.play(&"ui_management_page")
 

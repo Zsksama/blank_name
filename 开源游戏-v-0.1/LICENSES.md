@@ -26,6 +26,7 @@
 | 战斗与经营背景音乐 `Assets/Audio/BGM/bgm_battle.ogg`、`bgm_management.ogg` | 程序合成 | 本次比赛期间使用 Python DSP（Karplus-Strong 弹拨、箫笛泛音与战鼓模型）原创合成的五声音阶无缝循环 44.1 kHz 立体声 OGG Vorbis 曲目 |
 | 经营界面 `Assets/Art/UI/Management/` | 美术组交付 | `美术任务＆素材/素材/ui` 的框图、灯火、日历，以及 `美术任务＆素材/素材` 的材料、弹药图标、司南底与勺和四帧锤子 |
 | 主角船船身和木桨 | 美术组交付 | `美术任务＆素材/素材/主角船` 的 `zhujuechuan.png` 和 `chuanjiang.png`。后者以 `player_oar.png` 接入 |
+| 重船与敌船损伤、移动特效 | 美术组交付 | 源图位于 `美术任务＆素材/素材/敌船/`。重船沿用原创像素稿，交付版对齐水线并内收边缘。游戏接入使用交付的 PNG |
 
 ## 三、AI 生成内容
 
@@ -35,7 +36,8 @@
 | 工具 | 用途 | 生成内容 | 人工修改 |
 | --- | --- | --- | --- |
 | OpenAI ImageGen | 经营场景剧情背景 | `Assets/Art/UI/management_harbor.png`，参考纸墨木刻风格生成的沿海港口插画 | 使用生成原图，Godot 按视口比例裁切显示 |
-| OpenAI ImageGen | 三类敌船的共用船图 | `Assets/Art/Characters/ship_enemy_shared.png`，以现有船图为参考重画同一朝向、轮廓和甲板布局，使用可染色的中性帆布和木色 | 清理轮廓外的低透明度像素并缩放至 270×180，游戏内按船型着色 |
+| OpenAI ImageGen | 早期敌船共用船图 | `Assets/Art/Characters/ship_enemy_shared.png`，以现有船图为参考重画朝向、轮廓和甲板布局 | 清理轮廓外低透明度像素并缩放至 270×180，曾用于按船型染色的原型 |
+| OpenAI ImageGen | 火力船 1、火力船 2、首领船底稿 | 以主角船和敌船原型为参考，生成的底稿用于 `Assets/Art/Characters/Enemy/` 下的敌船素材 | 美术组透明去底、对齐像素网格、量化色盘并逐像素修整。快船和普通船沿用火力船舰体底模，手工去武器、改舷墙、换船首和帆 |
 | Codex、Godot Image | 主角船帆与划桨 | 基于美术组船身绘制 `Assets/Art/Characters/player_ship_sails.png`，包含完整、破损、毁坏三态。使用美术组木桨制作划水循环 | — |
 | OpenAI ImageGen | 沿海堡的破损、破坏、门毁三态 | `Assets/Art/Environment/fort_coastal_damaged.png`、`fort_coastal_broken.png`、`fort_coastal_open.png`，由美术组的堡图派生裂纹、坍塌和透明水门，门毁图沿用破坏态墙面 | 在 Godot 中裁取左侧 296×941，并与完整态统一显示范围 |
 | OpenAI ImageGen | 沿海堡的早期炮位原型 | `Assets/Art/Environment/fort_cannon_embrasure.png`，参考原堡图的石材颜色与视角绘制石砌矩形炮孔 | 试做时截取炮管和炮孔供场景联调 |

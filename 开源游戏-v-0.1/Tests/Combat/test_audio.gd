@@ -21,6 +21,7 @@ func _check(ok: bool, message: String) -> void:
 
 func _make_battle(level_index: int = 0) -> Node2D:
 	var battle := BATTLE.instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_interval_range = Vector2(9999, 9999)
 	var levels: Array[EnemySpawnLevel] = [EnemySpawner.LEVELS[level_index]]
@@ -47,7 +48,8 @@ func _test_assets_and_buses(audio: GameAudio) -> void:
 		_check(AudioServer.get_bus_index(bus_name) >= 0, "Audio bus exists: %s" % String(bus_name))
 
 	var all_events := GameAudio.EVENTS.size() + GameAudio.AMBIENT_TRACKS.size() + GameAudio.BGM_TRACKS.size()
-	_check(all_events == 53, "All 53 checklist sound entries are registered (found %d)" % all_events)
+	_check(all_events == 54 and GameAudio.BGM_TRACKS.has(&"bgm_boss"),
+		"The 53 checklist sound entries and the boss mix are registered (found %d)" % all_events)
 
 	var all_loaded := true
 	var missing_files: Array[String] = []
@@ -217,7 +219,7 @@ func _test_battle_player_enemy_fort(audio: GameAudio) -> void:
 		"Exiting battle stops battle ambience")
 
 	# Level 5 storm rain ambience
-	var storm_battle := _make_battle(4)
+	var storm_battle := _make_battle(6)
 	_check(audio.is_ambient_active(&"ambient_storm_rain"), "Storm level enables ambient_storm_rain")
 	storm_battle.rain_enabled = false
 	_check(not audio.is_ambient_active(&"ambient_storm_rain"), "Disabling rain stops ambient_storm_rain")
@@ -287,16 +289,17 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.count_of(&"ui_battle_win") == 1, "Battle win plays ui_battle_win")
 	b_win.free()
 
-	# Battle normal loss SFX
+	# The first fortress breach now opens an ending even with a retry available.
 	audio.reset_stats()
 	var b_loss := _make_battle(0)
 	b_loss.defeats_left = 2
 	b_loss._finish(false)
-	_check(audio.count_of(&"ui_battle_loss") == 1 and audio.count_of(&"ui_ending") == 0,
-		"Non-final battle loss plays ui_battle_loss")
+	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 1,
+		"An early fortress breach plays the ending cue")
 	b_loss.free()
 
 	# Final defeat -> ending SFX takes priority over battle_loss
+	audio.stop_all()
 	audio.reset_stats()
 	var b_end := _make_battle(0)
 	b_end.defeats_left = 1
@@ -321,8 +324,8 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.current_bgm == &"bgm_management", "Management scene switches to management BGM")
 	_check(audio.count_of(&"ui_management_open") == 1, "Entering management plays ui_management_open")
 
-	mgmt._move_choice(-1)
-	_check(audio.count_of(&"ui_management_page") == 0, "No available selection leaves the page cue silent")
+	mgmt._move_event(-1)
+	_check(audio.count_of(&"ui_management_page") == 0, "The first stage has no previous page cue")
 	mgmt._advance()
 	_check(audio.count_of(&"ui_management_page") == 1, "Advancing to the next management stage plays ui_management_page")
 
@@ -332,10 +335,10 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	mgmt._choose("rest")
 	_check(audio.count_of(&"ui_management_choice") == 1, "Re-selecting the same option does not re-trigger ui_management_choice")
 	audio._last_play_ms.erase(&"ui_management_page")
-	mgmt._move_choice(1)
-	_check(audio.count_of(&"ui_management_page") == 2, "Changing the displayed choice plays ui_management_page")
+	mgmt._move_event(1)
+	_check(audio.count_of(&"ui_management_page") == 2, "Changing the displayed event plays ui_management_page")
 
-	for step in 4:
+	for step in 3:
 		mgmt._advance()
 	_check(audio.count_of(&"ui_management_gong") == 1, "Confirming battle departure plays ui_management_gong")
 

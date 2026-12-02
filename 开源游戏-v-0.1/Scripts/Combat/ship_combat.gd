@@ -4,10 +4,14 @@ extends Node2D
 signal sunk
 signal blast_pushed(distance: float)
 signal struck(part: ShipParts.Part, point: Vector2, hp_loss: float)
+signal heading_changed(heading: float)
 
 enum Team { ALLY, ENEMY }
 
-const HITBOX_NAMES := [&"hit_sail", &"hit_hull", &"hit_cannon"]
+const HITBOX_NAMES := {
+	ShipParts.Part.SAIL: &"hit_sail", ShipParts.Part.HULL: &"hit_hull",
+	ShipParts.Part.CANNON: &"hit_cannon", ShipParts.Part.SECOND_SAIL: &"hit_second_sail",
+}
 const SAIL_SHADER := preload("res://Scripts/ship_sail.gdshader")
 const FLASH_TEXTURE := preload("res://Assets/Art/Effects/muzzle_flash.png")
 
@@ -18,12 +22,14 @@ var previous_lane := -1
 var min_gap := 0.0
 var targetable := true
 var size: Vector2
+var navigation_width: float
 var sprite_faces_left := false
 var muzzle_offset := Vector2(0.54, -0.08)
 var hit_damage_multiplier := 1.0
+var hittable_parts: Array[ShipParts.Part] = [ShipParts.Part.SAIL, ShipParts.Part.CANNON, ShipParts.Part.HULL]
 
-var _hitboxes: Array[CollisionShape2D] = []
-var _hitbox_centers: Array[Vector2] = []
+var _hitboxes: Dictionary[ShipParts.Part, CollisionShape2D] = {}
+var _hitbox_centers: Dictionary[ShipParts.Part, Vector2] = {}
 var _hitbox_bounds: Rect2
 var _heading := 0.0
 var _recoil: Tween
@@ -33,6 +39,8 @@ var _sail_material: ShaderMaterial
 var _sail_uv := Vector4.ZERO
 var hidden_sail_uv := Vector4.ZERO
 var _sail_overlay: Sprite2D
+var _second_sail: Sprite2D
+var _intact_second_sail: AtlasTexture
 var _hull_overlay: Sprite2D
 var _sail_torn_texture: Texture2D
 var _sail_ruined_texture: Texture2D
@@ -54,6 +62,7 @@ func configure(
 ) -> void:
 	parts = ShipParts.new(profile)
 	size = ship_size
+	navigation_width = ship_size.x
 	if texture != null:
 		_sprite.texture = texture
 	if _sprite.texture != null:
@@ -69,17 +78,22 @@ func configure(
 	area.monitoring = false
 	area.monitorable = false
 	add_child(area)
-	var boxes := [profile.sail_box, profile.hull_box, profile.cannon_box]
-	for index in range(boxes.size()):
-		var rect: Rect2 = boxes[index]
+	var boxes := {
+		ShipParts.Part.SAIL: profile.sail_box, ShipParts.Part.CANNON: profile.cannon_box,
+		ShipParts.Part.HULL: profile.hull_box, ShipParts.Part.SECOND_SAIL: profile.second_sail_box,
+	}
+	if parts.has_part(ShipParts.Part.SECOND_SAIL) and profile.second_sail_box.has_area():
+		hittable_parts.insert(1, ShipParts.Part.SECOND_SAIL)
+	for part in hittable_parts:
+		var rect: Rect2 = boxes[part]
 		var box := CollisionShape2D.new()
 		var shape := RectangleShape2D.new()
 		shape.size = rect.size * size
-		box.name = HITBOX_NAMES[index]
+		box.name = HITBOX_NAMES[part]
 		box.shape = shape
 		area.add_child(box)
-		_hitboxes.append(box)
-		_hitbox_centers.append(rect.get_center() * size)
+		_hitboxes[part] = box
+		_hitbox_centers[part] = rect.get_center() * size
 	face(heading)
 
 	_muzzle_flash = Sprite2D.new()
@@ -108,6 +122,18 @@ func configure_damage_art(torn: Texture2D, ruined: Texture2D, burned: Texture2D,
 			sail_cutout.end.x / texture_size.x, sail_cutout.end.y / texture_size.y)
 		_sail_material.set_shader_parameter("sail_region", _sail_uv)
 		_sprite.material = _sail_material
+	if _hitboxes.has(ShipParts.Part.SECOND_SAIL) and sail_cutout.has_area():
+		_intact_second_sail = AtlasTexture.new()
+		_intact_second_sail.atlas = _sprite.texture
+		# The second sail uses the same cloth and its yard from the shared placeholder art.
+		var art_bounds := Rect2(Vector2.ZERO, _sprite.texture.get_size())
+		_intact_second_sail.region = sail_cutout.grow_individual(6.0, 25.0, 3.0, 0.0).intersection(art_bounds)
+		_intact_second_sail.filter_clip = true
+		_second_sail = Sprite2D.new()
+		_second_sail.name = "SecondSail"
+		_sprite.add_child(_second_sail)
+		_refresh_damage_art(ShipParts.Part.SECOND_SAIL, parts.hp(ShipParts.Part.SECOND_SAIL),
+			parts.condition(ShipParts.Part.SECOND_SAIL))
 	if burned != null:
 		_hull_overlay = Sprite2D.new()
 		_hull_overlay.name = "HullOverlay"
@@ -129,6 +155,13 @@ func _refresh_damage_art(part: ShipParts.Part, _hp: float, condition: ShipParts.
 				_sail_overlay.texture = _sail_ruined_texture if ruined else _sail_torn_texture
 				_sail_overlay.visible = condition != ShipParts.Condition.NORMAL and _sail_overlay.texture != null
 				_align_overlay(_sail_overlay, part)
+		ShipParts.Part.SECOND_SAIL:
+			if _second_sail != null:
+				match condition:
+					ShipParts.Condition.NORMAL: _second_sail.texture = _intact_second_sail
+					ShipParts.Condition.DAMAGED: _second_sail.texture = _sail_torn_texture
+					ShipParts.Condition.DESTROYED: _second_sail.texture = _sail_ruined_texture
+				_align_overlay(_second_sail, part)
 		ShipParts.Part.HULL:
 			if _hull_overlay != null:
 				_hull_overlay.visible = condition != ShipParts.Condition.NORMAL
@@ -223,11 +256,13 @@ func receive_hit(
 					GameAudio.play(&"player_hit_wood", -1, -1.0, offset)
 				ShipParts.Part.CANNON:
 					GameAudio.play(&"player_hit_metal", -1, -1.0, offset)
-				ShipParts.Part.SAIL:
+				ShipParts.Part.SAIL, ShipParts.Part.SECOND_SAIL:
 					GameAudio.play(&"player_hit_sail", -1, -1.0, offset)
 	if finish_if_sunk():
 		return
 
+	if team != Team.ALLY:
+		return
 	if _hit_flash != null:
 		_hit_flash.kill()
 	_sprite.self_modulate = Color(1.6, 1.3, 1.15)
@@ -259,18 +294,20 @@ func face(heading: float) -> void:
 		return
 	_heading = heading
 	_sprite.flip_h = (heading < 0.0) != sprite_faces_left
-	for index in range(_hitboxes.size()):
-		var center := _hitbox_centers[index]
-		var box := _hitboxes[index]
+	for part in hittable_parts:
+		var center := _hitbox_centers[part]
+		var box := _hitboxes[part]
 		box.position = Vector2(center.x * _heading, center.y)
-		var art := _part_art.get(index as ShipParts.Part) as Node2D
+		var art := _part_art.get(part) as Node2D
 		if art != null:
 			art.position = box.position
 		var box_size := (box.shape as RectangleShape2D).size
 		var rect := Rect2(box.position - box_size * 0.5, box_size)
-		_hitbox_bounds = rect if index == 0 else _hitbox_bounds.merge(rect)
+		_hitbox_bounds = rect if part == ShipParts.Part.SAIL else _hitbox_bounds.merge(rect)
 	_align_overlay(_sail_overlay, ShipParts.Part.SAIL)
+	_align_overlay(_second_sail, ShipParts.Part.SECOND_SAIL)
 	_align_overlay(_hull_overlay, ShipParts.Part.HULL)
+	heading_changed.emit(heading)
 
 
 func muzzle_position(heading: float) -> Vector2:

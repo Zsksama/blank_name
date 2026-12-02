@@ -14,7 +14,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_level_rosters()
+	_test_first_arrivals()
+	_test_production_snake_centers()
+	_test_boss_opening()
 	_test_enemy_types()
+	_test_new_enemy_stats()
 	_test_retreat_speed()
 	_test_fast_ship_sway()
 	_test_same_lane_patrol()
@@ -35,27 +39,113 @@ func _run() -> void:
 
 
 func _test_level_rosters() -> void:
-	var spawner := _spawner(EnemySpawner.LEVELS[1], SEED)
+	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
+	var budgets := [30, 42, 55, 68, 80, 95, 110]
+	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
+	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5, 5, 5]]
+	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
+	_check(EnemySpawner.LEVELS.size() == 7, "The production campaign has seven enemy rosters")
+	for index in range(mini(EnemySpawner.LEVELS.size(), budgets.size())):
+		var level := EnemySpawner.LEVELS[index]
+		spawner.begin(level, "easy", SEED, Vector2(6, 6), "")
+		var cost := 0
+		for config in spawner.purchased:
+			cost += config.cost
+		var required_types := spawner.required.map(func(config): return config.enemy_type)
+		required_types.sort()
+		var allowed: Array = eligible[mini(index, eligible.size() - 1)]
+		_check(level.display_name == "第 %d 次来犯" % (index + 1) and level.level_id == index + 1,
+			"Level %d has the attack number in its display name" % (index + 1))
+		_check(level.budget == budgets[index] and required_types == guaranteed[index]
+			and level.formation_pool == formations[index] and level.allowed_types == allowed,
+			"Level %d has the specified formation pool, budget, and free/eligible ships" % (index + 1))
+		_check(level.time_of_day == ("day" if index < 3 else "night")
+			and (level.weather == "storm") == (index == 6)
+			and (level.wave_amplitude_scale() > 1.0) == (index == 6),
+			"Level %d uses the correct daylight, weather, and sea state" % (index + 1))
+		_check(cost >= budgets[index] - 2 and cost <= budgets[index]
+			and spawner.purchased.all(func(config): return allowed.has(config.enemy_type))
+			and spawner.enemy_total == spawner.purchased.size() + guaranteed[index].size(),
+			"Level %d spends the whole affordable budget on eligible ships only" % (index + 1))
+	spawner.begin(EnemySpawner.LEVELS[1], "easy", SEED, Vector2(6, 6), "")
 	var first_plan := spawner.purchased.duplicate()
-	var cost := 0
-	for config in first_plan:
-		cost += config.cost
-	_check(spawner.required.size() == 2 and spawner.required.all(
-		func(config): return config.enemy_type == EnemyShipConfig.Type.NORMAL),
-		"Level two includes two free normal ships")
-	_check(cost >= 43 and cost <= 45 and spawner.enemy_total == first_plan.size() + 2,
-		"The purchased roster independently spends the 45-point budget until less than three remains")
 	spawner.begin(EnemySpawner.LEVELS[1], "easy", SEED, Vector2(6, 6), "")
 	_check(spawner.purchased == first_plan, "The same seed reproduces the ordered roster")
 	spawner.begin(EnemySpawner.LEVELS[0], "normal", SEED, Vector2(6, 6), "")
 	_check(spawner.enemy_total == 15, "The normal multiplier applies to budget before purchasing")
 	spawner.begin(EnemySpawner.LEVELS[0], "hard", SEED, Vector2(6, 6), "")
 	_check(spawner.enemy_total == 20, "The hard multiplier applies to budget before purchasing")
-	var level_five := EnemySpawner.LEVELS[4]
-	_check(level_five.time_of_day == "night" and level_five.weather == "storm"
-		and level_five.wave_amplitude_scale() > 1.0, "The fifth level exports storm metadata and wave amplitude")
-	_check(EnemySpawner.LEVELS[3].budget == 62 and EnemySpawner.LEVELS[3].must_spawn.get(2) == 1
-		and level_five.must_spawn.get(2) == 2, "The adjusted fourth and fifth levels use their required heavy-ship counts")
+	spawner.free()
+
+
+func _test_first_arrivals() -> void:
+	var debuts := [
+		Vector2i(2, EnemyShipConfig.Type.FIREPOWER_2),
+		Vector2i(4, EnemyShipConfig.Type.NORMAL),
+		Vector2i(5, EnemyShipConfig.Type.HEAVY),
+	]
+	for opening: Vector2i in debuts:
+		var spawner := _spawner(EnemySpawner.LEVELS[opening.x - 1], SEED)
+		var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+		spawner.advance(6.0, occupied, false)
+		var batch := spawner.advance(0.66, occupied, false)
+		_check(not batch.is_empty() and batch[0].config.enemy_type == opening.y,
+			"Level %d introduces its new type in the first arrival" % opening.x)
+		spawner.free()
+
+
+func _test_production_snake_centers() -> void:
+	var level := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
+	level.formation_chance = 0.0
+	level.max_alive = 5
+	var spawner := _spawner(level, SEED)
+	var blocked := PackedInt32Array([1, 1, 1, 0, 0])
+	spawner.advance(6.0, blocked, false)
+	_check(spawner.advance(0.66, blocked, false).is_empty(),
+		"Level three keeps its forced opening snake together while fewer than four ships can enter")
+	var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+	spawner.advance(6.0, occupied, false)
+	var opening := spawner.advance(0.66, occupied, false)
+	_check(opening.size() >= 4 and opening[0].leads_snake
+		and opening[floori(opening.size() * 0.5)].config.enemy_type == EnemyShipConfig.Type.FIREPOWER_1,
+		"Level three opens with a snake centered on Firepower Ship 1 even when every chance roll would fail")
+	spawner.free()
+
+	for index in range(2, EnemySpawner.LEVELS.size()):
+		level = EnemySpawner.LEVELS[index].duplicate(true) as EnemySpawnLevel
+		level.formation_pool.assign([EnemySpawnLevel.Formation.SNAKE])
+		level.formation_chance = 1.0
+		spawner = _spawner(level, SEED)
+		var entered := 0
+		for turn in range(50):
+			occupied.fill(0)
+			spawner.advance(6.0, occupied, false)
+			var batch := spawner.advance(0.66, occupied, false)
+			if not batch.is_empty() and batch[0].leads_snake:
+				_check(batch[floori(batch.size() * 0.5)].config.enemy_type == EnemyShipConfig.Type.FIREPOWER_1,
+					"Every level %d snake has Firepower Ship 1 in its center" % (index + 1))
+			entered += batch.size()
+			if spawner.is_exhausted():
+				break
+		_check(entered == spawner.enemy_total and spawner.is_exhausted(),
+			"A level %d roster can finish entering after its last eligible snake center is used" % (index + 1))
+		spawner.free()
+
+
+func _test_boss_opening() -> void:
+	if EnemySpawner.LEVELS.size() < 7:
+		return
+	var spawner := _spawner(EnemySpawner.LEVELS.back(), SEED)
+	var occupied := PackedInt32Array([0, 0, 0, 0, 0])
+	spawner.advance(6.0, occupied, false)
+	var blocked := PackedInt32Array([2, 2, 2, 2, 2])
+	_check(spawner.advance(0.66, blocked, false).is_empty(), "The opening boss waits when its lane fills after the cue")
+	spawner.advance(6.0, occupied, false)
+	var opening := spawner.advance(0.66, occupied, false)
+	_check(opening.size() == 1 and opening[0].config.enemy_type == EnemyShipConfig.Type.BOSS and not opening[0].leads_snake,
+		"The level seven boss retries in its own opening batch outside all formations")
+	_check(spawner.resolve_unspawned() == spawner.enemy_total - opening.size() and spawner.is_exhausted(),
+		"Retreat still accounts for the whole pending roster after the opening boss enters")
 	spawner.free()
 
 
@@ -66,26 +156,24 @@ func _test_enemy_types() -> void:
 		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
 		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
-	var colors: Array[Color] = []
+	var textures: Array[Texture2D] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var projectiles := battle.get_node("Projectiles") as Node2D
-	var texture := EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL].sprite
-	for type in EnemyShipConfig.Type.values():
+	for type in [EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL, EnemyShipConfig.Type.HEAVY]:
 		var ship: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[type])
 		var stats: Array = expected[type]
 		ship.position.x = 60.0 + stats[7]
-		for part in ShipParts.Part.values():
+		for part in [ShipParts.Part.SAIL, ShipParts.Part.HULL, ShipParts.Part.CANNON, ShipParts.Part.RUDDER, ShipParts.Part.RAM]:
 			_check(ship.combat.parts.max_hp(part) == stats[part], "%s has the specified part HP" % ship.config.display_name)
 		_check(ship.config.cost == stats[6] and ship._speed() == stats[5] and ship.config.attack_range == stats[7],
 			"%s has the specified cost, speed and range" % ship.config.display_name)
-		_check(ship.config.sprite == texture, "All types use the same ship texture")
-		colors.append(ship.config.tint)
+		_check(ship.config.sprite not in textures, "Each type has its own source sprite")
+		textures.append(ship.config.sprite)
 		var deck := ship.combat.hitbox(ShipParts.Part.CANNON)
 		var hull := ship.combat.hitbox(ShipParts.Part.HULL)
-		var marker := ship.get_node("Combat/Visual/WeaponDeck") as Node2D
-		_check(deck.end.y <= hull.position.y and deck.get_center().x < ship.global_position.x
-			and marker.global_position.is_equal_approx(deck.get_center()),
-			"The visible weapons deck and HP bar follow the protruding hitbox")
+		_check(deck.position.y < hull.position.y and deck.get_center().x < ship.global_position.x
+			and deck.has_point(ship.combat.muzzle_position(-1.0)),
+			"The front-deck hitbox covers the weapon's launch point")
 		ship.step(0.01, player.combat, 60.0, true)
 		ship.step(0.31, player.combat, 60.0, true)
 		var shot := projectiles.get_child(-1) as Projectile
@@ -96,15 +184,45 @@ func _test_enemy_types() -> void:
 			var is_arrow: bool = stats[9] == Projectile.Visual.ARROW
 			_check(not sprite.visible if is_arrow else sprite.visible and sprite.scale.x < 0.31,
 				"Arrows use drawn strokes and matchlocks use smaller cannonball art")
-	_check(colors[0].g > colors[0].r and colors[1].r > colors[1].b and colors[1].g > colors[1].b
-		and colors[2].r > colors[2].g, "The three shared sprites have green, yellow, and red tints")
+	_check(textures.all(func(texture: Texture2D): return texture != null),
+		"All three enemy types load their source sprites")
 	battle.free()
+
+
+func _test_new_enemy_stats() -> void:
+	var types := EnemySpawner.TYPES
+	var expected := [
+		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
+		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
+		[EnemyShipConfig.Type.BOSS, [400.0, 1300.0, 1500.0, 30.0, 40.0, 400.0], 8.0, 260.0, 450.0, 300.0, 2.5, 25],
+	]
+	for stats: Array in expected:
+		var config: EnemyShipConfig = types.get(stats[0])
+		_check(config != null, "The spawner can create enemy type %d" % stats[0])
+		if config == null:
+			continue
+		_check(config.build_damage_profile().max_hp == PackedFloat64Array(stats[1])
+			and config.speed == stats[2] and config.stop_distance == stats[3] and config.attack_range == stats[4]
+			and config.boarding_power == stats[5] and config.boarding_tonnage == stats[6] and config.cost == stats[7],
+			"%s uses the specified hit points, cost, movement, and boarding stats" % config.display_name)
+	var firepower_1: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_1)
+	var firepower_2: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_2)
+	if firepower_1 != null and firepower_2 != null:
+		_check(firepower_1.attack_style == Projectile.Visual.MATCHLOCK and firepower_1.attack_damage == 6.0
+			and firepower_1.attack_interval == 3.0 and firepower_1.volley_size == 1,
+			"Firepower Ship 1 fires one six-damage matchlock shot every three seconds")
+		_check(firepower_2.attack_style == Projectile.Visual.ARROW and firepower_2.attack_damage == 4.0
+			and firepower_2.attack_interval == 4.0 and firepower_2.volley_size == 3
+			and firepower_2.player_stop_distance == 130.0,
+			"Firepower Ship 2 closes in for a three-arrow volley, four damage per arrow every four seconds")
 
 
 func _test_retreat_speed() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	for config: EnemyShipConfig in EnemySpawner.TYPES.values():
+		if config.enemy_type == EnemyShipConfig.Type.BOSS:
+			continue
 		var ship: EnemyShip = battle.spawn_enemy(0, config, 850.0)
 		ship.combat.parts.set_hp(ShipParts.Part.SAIL, ship.combat.parts.max_hp(ShipParts.Part.SAIL) * 0.5)
 		ship.step(0.5, player.combat, 60.0, true)
@@ -307,7 +425,7 @@ func _test_boarding_contact() -> void:
 
 
 func _test_capacity() -> void:
-	var level := EnemySpawner.LEVELS[2].duplicate() as EnemySpawnLevel
+	var level := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
 	level.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
 	level.formation_chance = 1.0
 	var spawner := _spawner(level, SEED)
@@ -332,7 +450,7 @@ func _test_capacity() -> void:
 
 
 func _test_formations() -> void:
-	var butterfly := EnemySpawner.LEVELS[2].duplicate() as EnemySpawnLevel
+	var butterfly := EnemySpawner.LEVELS[2].duplicate(true) as EnemySpawnLevel
 	butterfly.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
 	butterfly.formation_chance = 1.0
 	var spawner := _spawner(butterfly, SEED)
@@ -346,7 +464,7 @@ func _test_formations() -> void:
 	_check(group.size() == 5 and lanes.size() == 5, "The butterfly enters together across five different lanes")
 	spawner.free()
 
-	var snake := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+	var snake := _legacy_snake_level()
 	snake.formation_chance = 1.0
 	snake.max_alive = 5
 	spawner = _spawner(snake, SEED)
@@ -387,7 +505,7 @@ func _test_formations() -> void:
 
 
 func _test_required_snake_ends() -> void:
-	var level := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+	var level := _legacy_snake_level()
 	level.formation_chance = 0.0
 	var spawner := _spawner(level, SEED)
 	var last_batch: Array[EnemySpawner.Arrival] = []
@@ -407,7 +525,7 @@ func _test_required_snake_ends() -> void:
 
 func _test_snake_limits() -> void:
 	for limits: Vector2i in [Vector2i(0, 15), Vector2i(45, 3)]:
-		var level := EnemySpawner.LEVELS[1].duplicate() as EnemySpawnLevel
+		var level := _legacy_snake_level()
 		level.budget = limits.x
 		level.max_alive = limits.y
 		level.formation_chance = 1.0
@@ -428,7 +546,7 @@ func _test_snake_limits() -> void:
 
 
 func _test_snake_spacing() -> void:
-	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 2, SEED, "normal")
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 3, SEED, "normal")
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var lanes := battle.get_node("Lanes") as Lanes
 	var alert := battle.get_node("HUD/Alert") as Label
@@ -458,14 +576,17 @@ func _test_snake_spacing() -> void:
 			in_view = true
 			break
 	_check(snake.size() >= 4 and snake.size() <= 5 and in_view,
-		"The U-06 seed brings at least four same-batch ships on screen together")
+		"The third level brings all four or five ships in its opening snake on screen together")
 	_check(in_view and stays_in_line, "The same-lane ships stay ordered and separated during the whole approach")
 	_check(showed_cue, "The seeded snake announces its formation through the battle HUD")
 	battle.free()
 
 
 func _test_butterfly_alert() -> void:
-	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 4, 155830)
+	var level := EnemySpawner.LEVELS[3].duplicate(true) as EnemySpawnLevel
+	level.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
+	level.formation_chance = 1.0
+	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 4, SEED, "easy", level)
 	var alert := battle.get_node("HUD/Alert") as Label
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var saw := {"plain": false, "butterfly": false}
@@ -564,14 +685,28 @@ func _spawner(level: EnemySpawnLevel, fixed_seed: int) -> EnemySpawner:
 	return spawner
 
 
+func _legacy_snake_level() -> EnemySpawnLevel:
+	var level := EnemySpawnLevel.new()
+	level.budget = 45
+	level.allowed_types.assign([EnemyShipConfig.Type.FAST, EnemyShipConfig.Type.NORMAL])
+	level.must_spawn[EnemyShipConfig.Type.NORMAL] = 2
+	level.formation_pool.assign([EnemySpawnLevel.Formation.SNAKE])
+	level.reserve_required_for_snake = true
+	return level
+
+
 func _battle(sound_path: String = "res://Assets/Audio/SFX/enemy_spawn.ogg", level_id: int = 1,
-		fixed_seed: int = SEED, difficulty: String = "easy"):
+		fixed_seed: int = SEED, difficulty: String = "easy", level: EnemySpawnLevel = null):
 	var battle = BATTLE.instantiate()
 	battle.difficulty = difficulty
 	battle.management_session = MANAGEMENT_SESSION.new(difficulty, level_id)
 	battle.spawn_seed = fixed_seed
 	battle.spawn_sound_path = sound_path
 	battle.gate_launch_time = 0.0
+	battle.show_opening_dialogue = false
+	if level != null:
+		var levels: Array[EnemySpawnLevel] = [level]
+		battle.spawn_levels = levels
 	root.add_child(battle)
 	battle.set_physics_process(false)
 	return battle

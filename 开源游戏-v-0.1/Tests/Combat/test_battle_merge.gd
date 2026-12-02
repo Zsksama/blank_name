@@ -24,6 +24,7 @@ func _run() -> void:
 	_test_nested_fort_hits()
 	_test_next_battle_upgrades()
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
@@ -87,7 +88,7 @@ func _run() -> void:
 		_expect(projectile.global_position.distance_to(muzzle) < 0.01 and absf(projectile.velocity.length() - weapon.config.shell_speed[0]) < 0.01,
 			"The weapon enters the shared sweeper at the actual muzzle with the solid velocity")
 		var sprite := projectile.get_node("Sprite2D") as Sprite2D
-		_expect(sprite.texture.resource_path.ends_with("/Effects/cannonball.png"), "A flying solid shell uses the delivered cannonball texture")
+		_expect(sprite.texture.resource_path.ends_with("/Ammo/solid.png"), "A flying player shell uses the delivered solid ammo texture")
 		_expect(weapon.ammo[0] == opening_ammo[0] - 1 and player.position.x < start.x and player.position.y > start.y and player.lane_index == 1,
 			"The shot spends ammo and translates the player in its current lane")
 		var offset_x := player.position.x
@@ -133,9 +134,10 @@ func _run() -> void:
 		"An explosive hit damages nearby parts only in its own lane")
 	_expect(foe.position.x > 800.0 and stacked.position.x < 800.0 and other.position.x == 800.0,
 		"A centered blast pushes overlapping enemies apart and leaves the next lane alone")
-	var sail_overlay: Sprite2D = foe.combat.visual_sprite().get_node_or_null("SailOverlay")
 	foe.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 40.0)
-	_expect(sail_overlay != null and sail_overlay.visible, "The E-01 keeps the collaborator's damaged sail art")
+	var sail_frame := foe.combat.visual_sprite().texture as AtlasTexture
+	_expect(sail_frame != null and sail_frame.atlas == foe.config.sail_sheet and sail_frame.region.position.x == 128.0,
+		"The E-01's new art shows its destroyed sail after the hit")
 
 	var player_hull := player.combat.parts.hp(ShipParts.Part.HULL)
 	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 60.0)
@@ -199,6 +201,7 @@ func _run() -> void:
 
 func _test_fortress_integration() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	root.add_child(battle)
 	current_scene = battle
@@ -284,28 +287,13 @@ func _test_fortress_integration() -> void:
 	_expect(nearer.position.x < 345.0 and farther.position.x == 320.0,
 		"The enemy closest to the water gate sails in, even if another enemy has a smaller X")
 	await create_timer(battle.gate_breach_time + 0.2).timeout
-	_expect(finished == [false] and current_scene.scene_file_path.ends_with("/management.tscn"),
-		"Gate entry submits one defeat and opens the real management scene")
-	var rest := current_scene
-	var session = rest.get("_session")
-	if session != null:
-		var state: Dictionary = session.get_state()
-		var delta: Dictionary = session.get_ledger()[0].battle_delta
-		_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1,
-			"Management receives the actual fortress HP, stock, and remaining defeats")
-		var proceed := rest.get_node("%StartBattle") as Button
-		proceed.pressed.emit()
-		_expect(session.select("regular", "rest"), "The management transition opens story and then enables choices")
-		proceed.pressed.emit()
-		_expect(session.repair("fort"), "The rest session can repair an actual breach")
-		for stage in 3:
-			proceed.pressed.emit()
-		await create_timer(0.95).timeout
-		var returned := current_scene != null and current_scene.scene_file_path.ends_with("/battle.tscn")
-		_expect(returned and current_scene.defeats_left == 1,
-			"The settlement starts a new real battle with the same defeat allowance")
-		_expect(returned and current_scene.fortress_hp == 34.0,
-			"The next battle receives one manual and one automatic fortress repair")
+	_expect(finished == [false] and current_scene == battle and battle.get_node("CampaignDialogue").visible,
+		"Gate entry submits one defeat and opens the breach ending immediately")
+	var session: ManagementSession = battle.management_session
+	var state := session.get_state()
+	var delta: Dictionary = session.get_ledger()[0].battle_delta
+	_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1 and session.can_retry_defeat(),
+		"The ending receives the actual fortress HP, stock, and remaining retry reserve")
 	if current_scene != null:
 		current_scene.free()
 		current_scene = null
@@ -313,6 +301,7 @@ func _test_fortress_integration() -> void:
 
 func _test_fortress_fire_and_ending() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.difficulty = "hard"
 	battle.gate_launch_time = 0.0
 	battle.gate_breach_time = 0.1
@@ -370,7 +359,13 @@ func _test_fortress_fire_and_ending() -> void:
 
 func _test_next_battle_upgrades() -> void:
 	var session := ManagementSession.new("easy")
-	for upgrade in ["upgrade_fort", "upgrade_ship"]:
+	var orders := [
+		[["A1", 1], ["A2", 1]], [["A2", 2], ["A3", 1]],
+		[["A3", 2], ["B1", 1]], [["C2", 1], ["C2", 2], ["C2", 3], ["C2", 4], ["C2", 5],
+			["A3", 3], ["B2", 1], ["B2", 2], ["B3", 1]],
+		[], [],
+	]
+	for order in orders:
 		var start := session.retry_battle()
 		_expect(session.enter_rest({
 			"battle_id": start.battle_id, "won": true, "light": start.light,
@@ -380,37 +375,96 @@ func _test_next_battle_upgrades() -> void:
 		session.select("regular", "rest")
 		for stage in 3:
 			session.advance_stage()
-		_expect(session.select("upgrade", upgrade) and session.advance_stage(),
-			"The selected upgrade settles in the current rest")
+		for item in order:
+			_expect(session.has_method("purchase_upgrade") and session.call("purchase_upgrade", item[0], item[1]),
+				"Rank %s/%d can be purchased in the current rest" % item)
+		session.advance_stage()
 		if session.start_battle().is_empty():
 			_expect(false, "The next battle accepts an affordable upgrade order")
 			return
+		if start.battle_id == 1:
+			var first_upgrade = _spawn_upgraded_battle(session)
+			_expect(first_upgrade._turrets.map(func(cannon): return cannon.lane_index) == [0, 1, 3, 4, 0, 4],
+				"First cannon rank adds a real mount in each outer lane")
+			_expect(is_equal_approx(first_upgrade.turret_fire_interval, 3.0), "First cannon rank keeps the original cooldown")
+			first_upgrade.free()
+		elif start.battle_id == 2:
+			var second_upgrade = _spawn_upgraded_battle(session)
+			_expect(second_upgrade._turrets.size() == 6 and is_equal_approx(second_upgrade.turret_fire_interval, 2.55),
+				"The second cannon rank keeps six mounts and cuts lane cooldown by fifteen percent")
+			second_upgrade.free()
 
+	var battle = _spawn_upgraded_battle(session)
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var slots: Array = battle._turrets.map(func(cannon): return cannon.lane_index)
+	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4],
+		"Two cannon ranks keep six mounts independent of fortress durability")
+	_expect(is_equal_approx(battle.turret_fire_interval, 2.295) and is_equal_approx(battle.turret_damage, 7.8)
+		and is_equal_approx(battle.turret_fire_range, 544.8),
+		"Cannon damage, range and the two cooldown upgrades compose at battle start")
+	if slots.size() == 6:
+		var muzzles: Array = battle._turrets.map(func(cannon): return cannon.muzzle_position())
+		_expect(muzzles[0] != muzzles[4] and muzzles[3] != muzzles[5],
+			"The outer-lane cannons fire from distinct mounts")
+		var lanes := battle.get_node("Lanes") as Lanes
+		for lane in [0, 1, 3, 4]:
+			battle.spawn_enemy(lane, null, lanes.sea_left + 500.0)
+		battle._turret_timers.fill(0.0)
+		battle._update_turrets(0.0)
+		var shots := battle.get_node("Projectiles") as Node2D
+		_expect(shots.get_child_count() == 4, "Only one cannon per occupied lane fires in the first volley")
+		if shots.get_child_count() == 4:
+			_expect(shots.get_child(0).global_position.is_equal_approx(muzzles[0])
+				and shots.get_child(3).global_position.is_equal_approx(muzzles[3]),
+				"The first outer-lane shots leave the original mounts")
+			battle._update_turrets(battle.turret_fire_interval - 0.01)
+			_expect(shots.get_child_count() == 4, "Neither gun can fire during its lane's shared cooldown")
+			battle._update_turrets(0.02)
+			_expect(shots.get_child_count() == 8 and shots.get_child(4).global_position.is_equal_approx(muzzles[4])
+				and shots.get_child(7).global_position.is_equal_approx(muzzles[5]),
+				"The next shot in each outer lane leaves the other mount")
+		player.position.x = 800.0
+		var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
+		var boarding := battle.get_node("Boarding") as BoardingFight
+		_expect(boarding.try_engage(boarder, 0.0, false) and boarding.entry_snapshot.player.power == 110.0,
+			"Militia training upgrades the power used to start boarding")
+		boarding.cancel()
+	_expect(player.combat.parts.max_hp(ShipParts.Part.HULL) == 110.0
+		and player.combat.parts.max_hp(ShipParts.Part.SAIL) == 70.0
+		and player.combat.parts.max_hp(ShipParts.Part.CANNON) == 70.0
+		and player.combat.parts.max_hp(ShipParts.Part.RUDDER) == 50.0
+		and player.combat.parts.max_hp(ShipParts.Part.RAM) == 50.0,
+		"A ship upgrade adds exactly ten durability to all five parts in actual combat")
+	_expect(is_equal_approx(player.move_speed, 29.0) and player.try_change_lane(player.lane_index - 1)
+		and is_equal_approx(player._switch_duration, 0.6), "Two mobility ranks independently increase speed and shorten lane change")
+	battle._on_fortress_hit(20.0)
+	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 8.0)
+	player.combat.parts.set_hp(ShipParts.Part.RUDDER, 32.0)
+	player.combat.parts.set_hp(ShipParts.Part.RAM, 37.0)
+	var result: Dictionary = battle._build_result(true)
+	_expect(result.ship_hp.hull == 102 and result.fort_hp >= 221 and result.fort_hp <= 224
+		and result.ship_hp.get("rudder") == 32 and result.ship_hp.get("ram") == 37,
+		"Returning a battle result preserves the units used for upgraded durability")
+	var ending := [0]
+	battle.ending_reached.connect(func(): ending[0] += 1)
+	battle._finish(true)
+	_expect(ending[0] == 1 and not session.is_resting() and session.retry_battle().is_empty(),
+		"The seventh actual battle signals the ending and never opens a seventh rest")
+	battle.free()
+
+
+func _spawn_upgraded_battle(session: ManagementSession) -> Node:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.management_session = session
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
-	var player: PlayerShip = battle.get_node("PlayerShip")
-	_expect(battle.fortress_hp_cap == 240.0 and battle.turret_lanes.has(battle.water_gate_lane),
-		"A fortress upgrade adds durability and a cannon in the water-gate lane")
-	var gate_cannon: FortCannon = battle._turrets[4]
-	_expect(gate_cannon.lane_index == battle.water_gate_lane
-		and gate_cannon.muzzle_position() == Vector2(200.0, 294.0),
-		"The gate lane upgrade fires from the lower part of the second marked face")
-	_expect(player.combat.parts.max_hp(ShipParts.Part.HULL) == 110.0,
-		"A ship upgrade increases durability in actual combat")
-	_expect(player.try_change_lane(player.lane_index - 1) and is_equal_approx(player._switch_duration, 0.6),
-		"A ship upgrade restores the 0.6-second lane change")
-	battle._on_fortress_hit(20.0)
-	player.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 8.0)
-	var result: Dictionary = battle._build_result(true)
-	_expect(result.ship_hp.hull == 102 and result.fort_hp == 110,
-		"Returning a battle result preserves the units used for upgraded durability")
-	battle.free()
+	return battle
 
 
 func _test_nested_fort_hits() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
 	var finish_count := [0]

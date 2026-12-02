@@ -31,7 +31,7 @@ func _ready() -> void:
 func debris(point: Vector2, part: ShipParts.Part) -> void:
 	var tint := WOOD
 	match part:
-		ShipParts.Part.SAIL: tint = CLOTH
+		ShipParts.Part.SAIL, ShipParts.Part.SECOND_SAIL: tint = CLOTH
 		ShipParts.Part.CANNON: tint = METAL
 	for index in range(5):
 		_emit(point, Vector2(_rng.randf_range(-32.0, 32.0), _rng.randf_range(-49.0, -18.0)),

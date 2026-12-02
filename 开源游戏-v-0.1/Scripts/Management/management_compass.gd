@@ -3,39 +3,46 @@ extends Control
 signal choice_requested(id: String)
 
 const BOARD := preload("res://Assets/Art/UI/Management/sinandi.png")
-const SPOON := preload("res://Assets/Art/UI/Management/sinanshao.png")
-const FIRST_DIRECTION := -PI * 0.5
+# 贴图以勺腹为轴，勺柄末端指向当前选项。
+const SPOON_PIVOT := Vector2(67.5, 61.0)
+const SPOON_HANDLE_TIP := Vector2(13.5, 62.5)
 
-var _choices: Array[String] = []
-var _recommended := ""
-var _target_angle := 0.0
-var _spoon_angle := 0.0
+var _choices: Dictionary[String, Button] = {}
+var _selection := ""
 var _dragging := false
 
+@onready var _spoon: Sprite2D = $Spoon
 
-func show_choices(choices: Array[String], selection: String, recommendation: String) -> void:
+
+func _ready() -> void:
+	_spoon.offset = -SPOON_PIVOT
+	item_rect_changed.connect(update_pointer)
+	update_pointer()
+
+
+func show_choices(choices: Dictionary[String, Button], interactive: bool) -> void:
 	_choices = choices
-	_recommended = recommendation
+	_selection = ""
 	_dragging = false
-	mouse_filter = MOUSE_FILTER_IGNORE if choices.is_empty() else MOUSE_FILTER_STOP
-	mouse_default_cursor_shape = CURSOR_ARROW if choices.is_empty() else CURSOR_DRAG
-	set_selection(selection)
-	_spoon_angle = _target_angle
-	queue_redraw()
+	mouse_filter = MOUSE_FILTER_STOP if interactive else MOUSE_FILTER_IGNORE
+	mouse_default_cursor_shape = CURSOR_DRAG if interactive else CURSOR_ARROW
+	update_pointer()
 
 
 func set_selection(selection: String) -> void:
-	var index := _choices.find(_recommended if selection.is_empty() else selection)
-	# 勺柄原图朝左。旋转后让勺柄对准选项所在的方位。
-	_target_angle = 0.0 if index < 0 else FIRST_DIRECTION + TAU * index / _choices.size() - PI
-	set_process(true)
+	_selection = selection
+	update_pointer()
 
 
-func _process(delta: float) -> void:
-	_spoon_angle = lerp_angle(_spoon_angle, _target_angle, 1.0 - exp(-18.0 * delta))
-	if absf(angle_difference(_spoon_angle, _target_angle)) < 0.01:
-		_spoon_angle = _target_angle
-		set_process(false)
+func update_pointer() -> void:
+	_spoon.position = size * 0.5
+	_spoon.scale = Vector2.ONE * (minf(size.x, size.y) / BOARD.get_width())
+	var direction := Vector2.UP
+	var selected := _choices.get(_selection) as Button
+	if is_instance_valid(selected):
+		var target := get_global_transform().affine_inverse() * selected.get_global_rect().get_center()
+		direction = target - _spoon.position
+	_spoon.rotation = (SPOON_HANDLE_TIP - SPOON_PIVOT).angle_to(direction)
 	queue_redraw()
 
 
@@ -44,8 +51,6 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		_dragging = event.pressed
-		if _dragging:
-			_choose_point(event.position)
 		accept_event()
 	elif event is InputEventMouseMotion and _dragging:
 		_dragging = (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
@@ -55,17 +60,13 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _choose_point(point: Vector2) -> void:
-	var direction := point - size * 0.5
-	if direction.length_squared() < 225.0:
-		return
-	var angle := wrapf(direction.angle() - FIRST_DIRECTION, 0.0, TAU)
-	var index := roundi(angle * _choices.size() / TAU) % _choices.size()
-	choice_requested.emit(_choices[index])
+	var global_point := get_global_transform() * point
+	for id in _choices:
+		if _choices[id].get_global_rect().has_point(global_point):
+			choice_requested.emit(id)
+			return
 
 
 func _draw() -> void:
-	var side := minf(size.x, size.y)
-	var square := Vector2.ONE * side
+	var square := Vector2.ONE * minf(size.x, size.y)
 	draw_texture_rect(BOARD, Rect2((size - square) * 0.5, square), false)
-	draw_set_transform(size * 0.5, _spoon_angle)
-	draw_texture_rect(SPOON, Rect2(-square * 0.5, square), false, Color(1.5, 1.5, 1.5))

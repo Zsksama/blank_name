@@ -12,7 +12,6 @@ const BLACK_TRANSITION := 0.25
 const SLIDE_TIME := 0.18
 const HOLD_TIME := 0.72
 const SCREEN_MARGIN := Vector2(24.0, 90.0)
-const SAIL_SHADER := preload("res://Scripts/ship_sail.gdshader")
 
 
 class ShipPose:
@@ -21,9 +20,12 @@ class ShipPose:
 	var tilt: float
 	var flip: bool
 	var tint: Color
-	var hidden_sail: Vector4
+	var texture: Texture2D
 	var sail_texture: Texture2D
 	var sail_transform: Transform2D
+	var second_sail_texture: Texture2D
+	var second_sail_transform: Transform2D
+	var hull_texture: Texture2D
 	var hull_transform: Transform2D
 	var hull_alpha := 0.0
 
@@ -34,13 +36,18 @@ class ShipPose:
 		tilt = art.global_rotation
 		flip = art.flip_h
 		tint = art.modulate
-		hidden_sail = combat.hidden_sail_uv
+		texture = art.texture
 		var sail := art.get_node_or_null("SailOverlay") as Sprite2D
 		if sail != null and sail.visible:
 			sail_texture = sail.texture
 			sail_transform = sail.transform
+		var second_sail := art.get_node_or_null("SecondSail") as Sprite2D
+		if second_sail != null and second_sail.visible:
+			second_sail_texture = second_sail.texture
+			second_sail_transform = second_sail.transform
 		var hull := art.get_node_or_null("HullOverlay") as Sprite2D
 		if hull != null and hull.visible:
+			hull_texture = hull.texture
 			hull_transform = hull.transform
 			hull_alpha = hull.self_modulate.a
 
@@ -68,8 +75,6 @@ class ShipHistory:
 class Clip:
 	var samples: Array[ShipPose]
 	var part: ShipParts.Part
-	var hull_texture: Texture2D
-	var texture: Texture2D
 	var art_scale: Vector2
 	var zoom: float
 	var focus: Vector2
@@ -82,12 +87,10 @@ class Clip:
 			samples.pop_front()
 		samples.append(ShipPose.new(ship.combat, timestamp))
 		part = destroyed_part
-		texture = art.texture
-		hull_texture = ship.config.hull_burn_texture
-		var art_size := texture.get_size() * art.scale
+		var art_size := art.texture.get_size() * art.scale
 		zoom = minf(128.0 / art_size.x, 66.0 / art_size.y)
 		art_scale = art.scale * zoom
-		var visible_part := part if part <= ShipParts.Part.CANNON else ShipParts.Part.HULL
+		var visible_part := part if part in ship.combat.hittable_parts else ShipParts.Part.HULL
 		focus = art.to_local(ship.combat.visible_part_position(visible_part))
 
 
@@ -95,7 +98,6 @@ var _histories: Dictionary[int, ShipHistory] = {}
 var _waiting: Array[Clip] = []
 var _current: Clip
 var _animation: Tween
-var _sail_material: ShaderMaterial
 var _clock := 0.0
 var _sample_time := 0.0
 var _open := 0.0
@@ -104,6 +106,7 @@ var _suspended := false
 @onready var _trace: ColorRect = $Trace
 @onready var _art: Sprite2D = $Trace/Ship
 @onready var _sail: Sprite2D = $Trace/Ship/Sail
+@onready var _second_sail: Sprite2D = $Trace/Ship/SecondSail
 @onready var _hull: Sprite2D = $Trace/Ship/Hull
 @onready var _crack: Line2D = $Trace/Crack
 @onready var _black: ColorRect = $Trace/Black
@@ -113,9 +116,7 @@ var _suspended := false
 func _ready() -> void:
 	# Read the visible ship pose after SeaSurface applies its wave tilt.
 	process_priority = 10
-	_sail_material = ShaderMaterial.new()
-	_sail_material.shader = SAIL_SHADER
-	_art.material = _sail_material
+	_art.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func watch(ship: EnemyShip) -> void:
@@ -182,9 +183,7 @@ func _play_next() -> void:
 		return
 	var play_time := PLAY_TIME * 0.875 if is_playing() else PLAY_TIME
 	_current = _waiting.pop_front()
-	_art.texture = _current.texture
 	_art.scale = _current.art_scale
-	_hull.texture = _current.hull_texture
 	_crack.hide()
 	_caption.text = ""
 	_black.color.a = 0.0
@@ -238,14 +237,18 @@ func _draw_pose(progress: float) -> void:
 	_art.rotation = lerp_angle(pose.tilt, next.tilt, weight)
 	_art.flip_h = pose.flip
 	_art.modulate = pose.tint
-	_sail_material.set_shader_parameter(&"sail_region", pose.hidden_sail)
-	_sail_material.set_shader_parameter(&"sail_destroyed", pose.hidden_sail != Vector4.ZERO)
+	_art.texture = pose.texture
 	_sail.texture = pose.sail_texture
 	if pose.sail_texture != null:
 		_sail.transform = pose.sail_transform
 		_sail.flip_h = pose.flip
-	_hull.visible = pose.hull_alpha > 0.0
+	_second_sail.texture = pose.second_sail_texture
+	if pose.second_sail_texture != null:
+		_second_sail.transform = pose.second_sail_transform
+		_second_sail.flip_h = pose.flip
+	_hull.visible = pose.hull_texture != null
 	if _hull.visible:
+		_hull.texture = pose.hull_texture
 		_hull.transform = pose.hull_transform
 		_hull.flip_h = pose.flip
 		_hull.self_modulate.a = pose.hull_alpha
@@ -255,6 +258,6 @@ func _freeze_pose() -> void:
 	_crack.position = _art.transform * _current.focus
 	_crack.show()
 	_caption.text = "%s：被破坏！" % ShipParts.PART_NAMES[_current.part]
-	var variant := 0 if _current.part == ShipParts.Part.SAIL else (
+	var variant := 0 if ShipParts.is_sail(_current.part) else (
 		2 if _current.part in [ShipParts.Part.CANNON, ShipParts.Part.RAM] else 1)
 	GameAudio.play(&"ui_part_replay_break", variant)
