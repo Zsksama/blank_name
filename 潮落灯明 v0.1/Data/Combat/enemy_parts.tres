@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="ShipDamageProfile" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/ship_damage_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+max_hp = PackedFloat64Array(30, 55, 38, 10, 20)
+sail_box = Rect2(-0.125, -0.34375, 0.359375, 0.515625)
+hull_box = Rect2(-0.40625, 0.234375, 0.796875, 0.171875)
+cannon_box = Rect2(0.171875, 0.125, 0.21875, 0.125)

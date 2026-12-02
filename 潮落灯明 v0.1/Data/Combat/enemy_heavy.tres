@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/zhongchuan.png" id="3_art"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/zhongchuan_sails.png" id="4_sail"]
+[ext_resource type="Script" path="res://Scripts/Combat/ship_damage_profile.gd" id="2_parts"]
+
+[sub_resource type="Resource" id="Parts"]
+script = ExtResource("2_parts")
+max_hp = PackedFloat64Array(30, 55, 38, 10, 20)
+sail_box = Rect2(-0.453125, -0.390625, 0.796875, 0.453125)
+hull_box = Rect2(-0.46875, 0.109375, 0.9375, 0.296875)
+cannon_box = Rect2(0.265625, 0.046875, 0.203125, 0.109375)
+
+[resource]
+script = ExtResource("1")
+id = &"E-03"
+display_name = "重船"
+enemy_type = 2
+cost = 8
+sprite = ExtResource("3_art")
+sail_sheet = ExtResource("4_sail")
+size = Vector2(88, 88)
+tint = Color(1, 1, 1, 1)
+sprite_faces_left = true
+art_keel_ratio = 0.398
+wake_x = Vector2(8, 58)
+oarlocks = PackedVector2Array(14, 43, 21, 43, 29, 43, 37, 43, 45, 43, 53, 43)
+muzzle_offset = Vector2(0.421875, 0.09375)
+speed = 10.0
+stop_distance = 437.0
+player_stop_distance = 130.0
+attack_style = 2
+attack_range = 460.0
+attack_damage = 10.0
+boarding_tonnage = 1.5
+boarding_power = 110.0
+part_hp = PackedFloat64Array(50, 110, 77, 10, 30)
+damage_profile = SubResource("Parts")

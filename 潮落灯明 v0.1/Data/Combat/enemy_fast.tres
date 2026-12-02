@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/kuaichuan.png" id="3_art"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/kuaichuan_sails.png" id="4_sail"]
+[ext_resource type="Script" path="res://Scripts/Combat/ship_damage_profile.gd" id="2_parts"]
+
+[sub_resource type="Resource" id="Parts"]
+script = ExtResource("2_parts")
+max_hp = PackedFloat64Array(30, 55, 38, 10, 20)
+sail_box = Rect2(-0.203125, -0.296875, 0.328125, 0.46875)
+hull_box = Rect2(-0.375, 0.265625, 0.75, 0.140625)
+cannon_box = Rect2(0.15625, 0.171875, 0.203125, 0.109375)
+
+[resource]
+script = ExtResource("1")
+id = &"E-02"
+display_name = "快船"
+enemy_type = 0
+cost = 3
+sprite = ExtResource("3_art")
+sail_sheet = ExtResource("4_sail")
+size = Vector2(76, 76)
+tint = Color(1, 1, 1, 1)
+sprite_faces_left = true
+art_keel_ratio = 0.398
+wake_x = Vector2(10, 55)
+oarlocks = PackedVector2Array(16, 50, 24, 50, 32, 50, 40, 50)
+muzzle_offset = Vector2(0.34375, 0.21875)
+speed = 24.0
+stop_distance = 275.0
+sway_fortress_range = 300.0
+sway_advance = 18.0
+sway_advance_hz = 0.16
+attack_range = 430.0
+approaches_for_boarding = true
+boarding_power = 65.0
+part_hp = PackedFloat64Array(30, 30, 38, 10, 20)
+damage_profile = SubResource("Parts")

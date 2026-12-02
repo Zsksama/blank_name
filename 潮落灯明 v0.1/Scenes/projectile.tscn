@@ -1,0 +1,30 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://Scripts/projectile.gd" id="1_proj"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Effects/cannonball.png" id="2_ball"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Effects/smoke_puff.png" id="3_puff"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_ball"]
+radius = 2.5
+
+[sub_resource type="Gradient" id="Gradient_fuse"]
+offsets = PackedFloat32Array(0, 0.24, 0.64, 1)
+colors = PackedColorArray(1, 0.98, 0.68, 1, 1, 0.7, 0.17, 1, 1, 0.33, 0.05, 0.72, 0.89, 0.19, 0.04, 0)
+
+[node name="Projectile" type="Area2D"]
+z_index = 6
+process_physics_priority = 20
+collision_layer = 0
+collision_mask = 0
+monitoring = false
+monitorable = false
+script = ExtResource("1_proj")
+puff_texture = ExtResource("3_puff")
+spark_colors = SubResource("Gradient_fuse")
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+scale = Vector2(0.31, 0.31)
+texture = ExtResource("2_ball")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_ball")
