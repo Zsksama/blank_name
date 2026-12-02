@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const ReloadDial := preload("res://Scripts/ui/reload_ring.gd")
 const BattlePauseMenu := preload("res://Scripts/ui/battle_pause_menu.gd")
+const BattleNotices := preload("res://Scripts/ui/battle_notices.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
@@ -78,6 +79,7 @@ var _boarding_tween: Tween
 var _mode_tween: Tween
 var _kills_tween: Tween
 var _empty_tween: Tween
+var _notices := BattleNotices.new()
 
 
 func _ready() -> void:
@@ -85,6 +87,9 @@ func _ready() -> void:
 	_build_battle_readouts()
 	_build_weapons()
 	_build_pause()
+	_notices.name = "BattleNotices"
+	add_child(_notices)
+	_notices.configure($BossHint)
 	_empty_click = AudioStreamPlayer.new()
 	_empty_click.name = "EmptyClick"
 	_empty_click.stream = EMPTY_CLICK
@@ -144,6 +149,22 @@ func set_enemy_morale(ratio: float) -> void:
 	if ratio < EnemyShip.RETREAT_MORALE_THRESHOLD:
 		percent = mini(percent, roundi(EnemyShip.RETREAT_MORALE_THRESHOLD * 100.0) - 1)
 	_morale_percent.text = "%d%%" % percent
+
+
+func notify_battle(topic: StringName) -> bool:
+	return _notices.notify(topic)
+
+
+func advance_battle_notices(delta: float, fort_hp: float) -> void:
+	_notices.advance(delta, fort_hp)
+
+
+func dismiss_battle_notice(id: StringName) -> void:
+	_notices.dismiss(id)
+
+
+func stop_battle_notices() -> void:
+	_notices.stop()
 
 
 func fit_fort_clearance(edge: float) -> void:

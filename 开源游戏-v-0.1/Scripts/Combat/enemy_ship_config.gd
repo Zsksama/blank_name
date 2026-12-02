@@ -25,6 +25,8 @@ const MAX_SPEED := 24.0
 @export var oarlocks := PackedVector2Array([Vector2(15, 49), Vector2(22, 49),
 	Vector2(29, 49), Vector2(36, 49), Vector2(43, 49)])
 @export var brazier_anchor := Vector2.ZERO
+## 接舷船员在原图上的落脚点，船首和船尾各两个，按横坐标从小到大填写。
+@export var boarding_deck_points := PackedVector2Array()
 
 @export_group("航行")
 ## 保留换道间距和靠岸距离使用的宽度，贴图大小单独设置。

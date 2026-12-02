@@ -4,6 +4,7 @@ extends Area2D
 signal sunk(ship: EnemyShip)
 signal retreated(ship: EnemyShip)
 signal fired(origin: Vector2, velocity: Vector2, lane: int, damage: float)
+signal fortress_position_reached
 signal barrage_fired(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual)
 signal barrage_warning_shown
 signal barrage_interrupted
@@ -65,6 +66,7 @@ var _patrol_goal_x := 0.0
 var _patrol_speed := 0.0
 var _flag: CentipedeFlag
 var _destroyed_sails := 0
+var _reached_fortress_position := false
 var _barrage: BossBarrage
 
 @onready var combat: ShipCombat = $Combat
@@ -160,6 +162,9 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 		_navigate(delta, stop_x, allow_sway, Vector2(fortress_front, fortress_front + patrol_range))
 		if absf(global_position.x - fortress_front) <= config.attack_range:
 			_aim_and_fire(Vector2(fortress_front, lanes.lane_center_y(lane_index)))
+		if not _reached_fortress_position and (global_position.x <= stop_x or is_equal_approx(global_position.x, stop_x)):
+			_reached_fortress_position = true
+			fortress_position_reached.emit()
 	else:
 		_select_target(Target.NONE)
 		combat.face(-1.0)

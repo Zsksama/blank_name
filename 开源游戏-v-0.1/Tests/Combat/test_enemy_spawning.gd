@@ -31,7 +31,7 @@ func _run() -> void:
 	_test_required_snake_ends()
 	_test_snake_limits()
 	_test_snake_spacing()
-	_test_butterfly_alert()
+	await _test_butterfly_notice()
 	await _test_victory_after_retreat()
 	await _test_global_retreat_skips_pending_roster()
 	print("Enemy spawning checks: %d/%d passed" % [_checks - _failures, _checks])
@@ -549,7 +549,7 @@ func _test_snake_spacing() -> void:
 	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 3, SEED, "normal")
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var lanes := battle.get_node("Lanes") as Lanes
-	var alert := battle.get_node("HUD/Alert") as Label
+	var important := battle.get_node("HUD/BattleNotices/Important") as Control
 	var snake: Array[EnemySpawner.Arrival] = []
 	spawner.batch_announced.connect(func(kind, arrivals):
 		if kind == EnemySpawnLevel.Formation.SNAKE and snake.is_empty():
@@ -560,7 +560,7 @@ func _test_snake_spacing() -> void:
 	var showed_cue := false
 	for tick in range(800):
 		battle._physics_process(0.1)
-		showed_cue = showed_cue or (alert.text.contains("长蛇阵") and alert.modulate.a > 0.0)
+		showed_cue = showed_cue or important.has_node("I1")
 		if snake.is_empty() or not snake.all(func(arrival):
 			return is_instance_valid(arrival.ship) and arrival.ship.combat.targetable):
 			continue
@@ -582,32 +582,42 @@ func _test_snake_spacing() -> void:
 	battle.free()
 
 
-func _test_butterfly_alert() -> void:
+func _test_butterfly_notice() -> void:
 	var level := EnemySpawner.LEVELS[3].duplicate(true) as EnemySpawnLevel
 	level.formation_pool.assign([EnemySpawnLevel.Formation.BUTTERFLY])
 	level.formation_chance = 1.0
 	var battle = _battle("res://Assets/Audio/SFX/enemy_spawn.ogg", 4, SEED, "easy", level)
-	var alert := battle.get_node("HUD/Alert") as Label
+	var hud := battle.get_node("HUD") as BattleHUD
+	var important := hud.get_node("BattleNotices/Important") as Control
 	var spawner := battle.get_node("EnemySpawner") as EnemySpawner
 	var saw := {"plain": false, "butterfly": false}
-	var previous_text := [alert.text]
+	var previous_notices := [important.get_child_count()]
 	spawner.batch_announced.connect(func(kind, _arrivals):
 		if kind == EnemySpawnLevel.Formation.NONE:
-			saw.plain = alert.text == previous_text[0]
+			saw.plain = important.get_child_count() == previous_notices[0]
 		elif kind == EnemySpawnLevel.Formation.BUTTERFLY:
-			saw.butterfly = alert.text.contains("蝴蝶阵") and alert.modulate.a > 0.0
+			saw.butterfly = important.has_node("I2")
 	)
+	var spaced_opening := false
 	for i in range(240):
-		previous_text[0] = alert.text
+		previous_notices[0] = important.get_child_count()
 		battle._update_spawn(0.1)
+		if not spaced_opening and important.has_node("A1"):
+			# Give the opening arrival and the later formation separate notice slots.
+			spaced_opening = true
+			await process_frame
+			await process_frame
+			hud.advance_battle_notices(1.6, battle.fortress_hp)
+			await process_frame
+			await process_frame
 		if saw.butterfly and saw.plain:
 			break
-	_check(saw.plain, "Ordinary batches do not show a formation alert")
+	_check(saw.plain, "Ordinary batches do not show a formation notice")
 	_check(saw.butterfly, "The seeded butterfly announces its formation through the battle HUD")
 	battle.morale_bias = -0.91
 	battle._physics_process(0.01)
-	_check(is_zero_approx(alert.modulate.a) and not spawner.get_node("Conch").playing,
-		"Global retreat dismisses the cancelled formation alert and stops its conch")
+	_check(not important.has_node("I2") and not spawner.get_node("Conch").playing,
+		"Global retreat dismisses the cancelled formation notice and stops its conch")
 	battle.free()
 
 

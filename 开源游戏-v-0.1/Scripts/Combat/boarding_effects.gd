@@ -1,6 +1,7 @@
 extends Node2D
 
 const DUST_COUNT := 30
+const BOARDERS_PER_SHIP := 2
 const IMPACT_BEAT := 0.20
 const SHAKE_TIME := 0.10
 const OUR_CRIES := ["杀！", "杀贼！", "杀！", "毋恐！"]
@@ -17,6 +18,7 @@ class Chip:
 
 
 var _ships: Array[ShipCombat] = []
+var _enemy_deck_points := PackedVector2Array()
 var _contact := Vector2.ZERO
 var _player_direction := 1.0
 var _clock := 0.0
@@ -37,8 +39,9 @@ func _ready() -> void:
 	hide()
 
 
-func begin(player: ShipCombat, enemy: ShipCombat) -> void:
+func begin(player: ShipCombat, enemy: ShipCombat, enemy_deck_points: PackedVector2Array) -> void:
 	_ships.assign([player, enemy])
+	_enemy_deck_points = enemy_deck_points
 	_clock = 0.0
 	_thrust = 0.0
 	_shake_left = 0.0
@@ -60,6 +63,7 @@ func end() -> void:
 		if is_instance_valid(ship):
 			ship.set_boarding_pose(Vector2.ZERO, 1.0)
 	_ships.clear()
+	_enemy_deck_points = PackedVector2Array()
 	for chip in _chips:
 		chip.life = 0.0
 	for label in get_children():
@@ -165,13 +169,26 @@ func _draw() -> void:
 				Color(chip.color, chip.life / chip.duration), 1.45, true)
 
 
-func _draw_boarders(ship: ShipCombat, direction: float) -> void:
+func _boarder_foot_position(ship: ShipCombat, direction: float, index: int) -> Vector2:
+	if _enemy_deck_points.size() == BOARDERS_PER_SHIP * 2 and ship == _ships[1]:
+		var art := ship.visual_sprite()
+		var flip := -1.0 if art.flip_h else 1.0
+		var deck_index := index if direction * flip < 0.0 else _enemy_deck_points.size() - 1 - index
+		var rect := art.get_rect()
+		var foot_from_center := _enemy_deck_points[deck_index] - rect.size * 0.5
+		foot_from_center.x *= flip
+		return to_local(art.to_global(rect.get_center() + foot_from_center))
+
 	var deck := to_local(ship.visible_part_position(ShipParts.Part.HULL))
 	var bow := deck.x + direction * ship.size.x * 0.31
+	return Vector2(bow - direction * index * 8.0, deck.y - ship.size.y * 0.145)
+
+
+func _draw_boarders(ship: ShipCombat, direction: float) -> void:
 	var ink := Color(0.13, 0.12, 0.11)
 	var frame := floori(_clock * 8.0) % 2
-	for index in range(2):
-		var foot := Vector2(bow - direction * index * 8.0, deck.y - ship.size.y * 0.145)
+	for index in range(BOARDERS_PER_SHIP):
+		var foot := _boarder_foot_position(ship, direction, index)
 		var lean := direction * (1.5 if (frame + index) % 2 == 0 else 0.0)
 		var head := foot + Vector2(lean, -7.5)
 		var arm := head + Vector2(direction * 4.8, -2.5 if lean == 0.0 else 3.8)

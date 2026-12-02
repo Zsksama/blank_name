@@ -22,6 +22,7 @@ var _defeat_checkpoint: Dictionary
 var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
 var _fort_breached_this_battle := false
+var _fort_notices: Dictionary[StringName, bool] = {}
 
 
 func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
@@ -82,6 +83,14 @@ func get_battle_report() -> Dictionary:
 		for field in REPORT_FIELDS:
 			totals[field] += report.get(field, 0)
 	return totals
+
+
+func has_shown_fort_notice(topic: StringName) -> bool:
+	return _fort_notices.has(topic)
+
+
+func record_fort_notice(topic: StringName) -> void:
+	_fort_notices[topic] = true
 
 
 func select(event: String, choice: String) -> bool:

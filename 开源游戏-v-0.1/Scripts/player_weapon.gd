@@ -11,6 +11,7 @@ const TEXTURE_MUZZLE := Vector2(0.92, 0.54)
 signal shot_requested(origin: Vector2, launch_velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo)
 signal fired(shots: int)
 signal state_changed
+signal ammo_depleted
 
 @export_group("炮台")
 @export var turret_count: int = 2
@@ -211,9 +212,12 @@ func try_fire() -> void:
 		reload_left[index] = _reload_duration[index]
 	GameAudio.play(&"player_reload_work")
 	ammo[ammo_selected] -= ready.size()
+	var ran_out := ammo[ammo_selected] == 0
 	_ship.add_recoil(heading_x)
 	state_changed.emit()
 	fired.emit(ready.size())
+	if ran_out:
+		ammo_depleted.emit()
 
 
 func select_ammo(index: int) -> void:

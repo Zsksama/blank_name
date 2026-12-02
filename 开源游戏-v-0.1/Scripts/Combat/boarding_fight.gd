@@ -136,7 +136,7 @@ func try_engage(enemy: EnemyShip, closing_speed: float, lane_overlap: bool) -> b
 	starting.emit()
 	_saved_time_scale = Engine.time_scale
 	Engine.time_scale = boarding_time_scale
-	_effects.begin(player_combat, enemy_combat)
+	_effects.begin(player_combat, enemy_combat, enemy.config.boarding_deck_points)
 	_set_presentation(true)
 	_show_impact("撞击！")
 	_exchange_timer.start()

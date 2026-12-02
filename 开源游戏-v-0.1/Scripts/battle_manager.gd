@@ -103,7 +103,6 @@ const BOSS_ENTRY_BEAT := 0.24
 @onready var _boss_hint: Panel = $HUD/BossHint
 @onready var _boss_hint_text: Label = $HUD/BossHint/Text
 @onready var _banner: Label = $HUD/Banner
-@onready var _alert_label: Label = $HUD/Alert
 @onready var _weather: BattleWeather = $Weather
 @onready var _rain = $Rain
 @onready var _boarding: BoardingFight = $Boarding
@@ -136,10 +135,10 @@ var _breach_started := false
 var _fort_reduction := Vector2i.ZERO
 var _battle_start: Dictionary
 var _worst_fort_tier := 0
+var _enemy_arrival_announced := false
 var _fort_attack_announced := false
-var _fort_hit_announced := false
-var _alert_tween: Tween
-var _formation_alert := false
+var _visible_enemy_types: Dictionary[EnemyShipConfig.Type, bool] = {}
+var _visible_bosses: Dictionary[int, bool] = {}
 var _boss: EnemyShip
 var _boss_entrance_started := false
 var _shown_boss_hints: Dictionary[String, bool] = {}
@@ -176,6 +175,9 @@ func _ready() -> void:
 	_apply_battle_start()
 	_player.enable_part_break_audio()
 	_hud.bind(_player, _weapon)
+	_player.combat.parts.part_destroyed.connect(_on_player_part_destroyed)
+	_weapon.ammo_depleted.connect(_notify_battle.bind(&"D3"))
+	_turret_root.watchtower.target_locked.connect(_notify_battle.bind(&"D1"))
 	_boss_hint.add_theme_stylebox_override("panel", _part_replay.get_theme_stylebox("panel"))
 	_prepare_spawning()
 	GameAudio.play_music(&"bgm_battle")
@@ -285,15 +287,19 @@ func _physics_process(delta: float) -> void:
 	var morale := enemy_morale
 	_hud.set_enemy_morale(morale)
 	var ship_morale := 0.0 if _retreat_started else morale
+	var view_right := get_viewport_rect().end.x
 	for child in _enemies.get_children():
 		var ship := child as EnemyShip
 		if ship != null:
 			ship.step(delta, _player.combat, _turret_root.target_x(ship.lane_index), fortress_hp > 0.0, ship_morale)
+			_check_enemy_appearance(ship, view_right)
 
 	_update_turrets(delta)
 	_check_boarding(delta)
 	_update_spawn(delta)
 	_check_for_victory()
+	if not is_over:
+		_hud.advance_battle_notices(delta, fortress_hp)
 
 
 func _prepare_spawning() -> void:
@@ -318,13 +324,11 @@ func _refresh_weather() -> void:
 
 
 func _on_spawn_batch_announced(formation: EnemySpawnLevel.Formation, _arrivals: Array[EnemySpawner.Arrival]) -> void:
-	if _alert_tween != null and _alert_tween.is_running():
-		return
 	match formation:
 		EnemySpawnLevel.Formation.SNAKE:
-			_show_alert("长蛇阵 · 同道鱼贯", true)
+			_notify_battle(&"I1")
 		EnemySpawnLevel.Formation.BUTTERFLY:
-			_show_alert("蝴蝶阵 · 分道来袭", true)
+			_notify_battle(&"I2")
 
 
 ## 其他流程可暂停刷怪。正式接舷自动保留批次和海螺的剩余时间。
@@ -390,18 +394,41 @@ func spawn_enemy(
 	ship.sunk.connect(_on_enemy_sunk)
 	ship.retreated.connect(_on_enemy_retreated)
 	ship.fired.connect(_on_enemy_fired.bind(ship))
-	ship.barrage_fired.connect(_on_boss_barrage)
+	ship.fortress_position_reached.connect(_notify_battle.bind(&"D4"))
 	_enemies.add_child(ship)
+	if not _enemy_arrival_announced:
+		_enemy_arrival_announced = true
+		_notify_battle(&"A1")
 	if ship.config.enemy_type == EnemyShipConfig.Type.BOSS:
 		_boss = ship
 		var barrage := ship.get_node("BossBarrage") as BossBarrage
 		barrage.waiting_for_entrance = spawn_level.level_id == 7 and not _boss_entrance_started
+		ship.barrage_fired.connect(_on_boss_barrage.bind(barrage))
 		ship.barrage_warning_shown.connect(_show_boss_hint.bind("telegraph"))
+		ship.barrage_warning_shown.connect(_notify_battle.bind(&"E2-1"))
 		ship.barrage_interrupted.connect(_show_boss_hint.bind("interrupted"))
+		ship.barrage_interrupted.connect(_notify_battle.bind(&"E3"))
 	ship.combat.struck.connect(_on_enemy_struck)
 	ship.combat.parts.part_changed.connect(_on_enemy_part_changed)
+	ship.combat.parts.part_destroyed.connect(_on_enemy_part_destroyed)
 	_part_replay.watch(ship)
 	return ship
+
+
+func _check_enemy_appearance(ship: EnemyShip, view_right: float) -> void:
+	var type := ship.config.enemy_type
+	var new_type := not _visible_enemy_types.has(type)
+	var ship_id := ship.get_instance_id()
+	var new_boss := type == EnemyShipConfig.Type.BOSS and not _visible_bosses.has(ship_id)
+	if not (new_type or new_boss) or not ship.combat.targetable \
+		or ship.get_global_transform_with_canvas().origin.x > view_right:
+		return
+	if new_boss:
+		_visible_bosses[ship_id] = true
+		_notify_battle(&"E1")
+	if new_type:
+		_visible_enemy_types[type] = true
+		_notify_battle(&"F1")
 
 
 func _on_enemy_sunk(ship: EnemyShip) -> void:
@@ -418,6 +445,8 @@ func _on_enemy_sunk(ship: EnemyShip) -> void:
 	_refresh_status()
 	enemy_sunk.emit(ship)
 	_check_for_victory()
+	if not _victory_pending:
+		_notify_battle(&"B3")
 
 
 func _on_enemy_retreated(ship: EnemyShip) -> void:
@@ -435,6 +464,20 @@ func _on_enemy_part_changed(_part: ShipParts.Part, _hp: float, condition: ShipPa
 		_parts_destroyed += 1
 
 
+func _on_enemy_part_destroyed(part: ShipParts.Part) -> void:
+	if ShipParts.is_sail(part):
+		_notify_battle(&"B1")
+	elif part == ShipParts.Part.CANNON:
+		_notify_battle(&"B2")
+
+
+func _on_player_part_destroyed(part: ShipParts.Part) -> void:
+	if ShipParts.is_sail(part):
+		_notify_battle(&"C1")
+	elif part == ShipParts.Part.CANNON:
+		_notify_battle(&"C2")
+
+
 func _check_for_victory() -> void:
 	if not is_over and not _victory_pending and not _boarding.active and _spawner.is_exhausted() and _live_enemies().is_empty():
 		# 同一物理帧的击沉、溃退全部记账后再停战。
@@ -443,9 +486,8 @@ func _check_for_victory() -> void:
 
 
 func _on_enemy_fired(origin: Vector2, velocity: Vector2, lane: int, damage: float, ship: EnemyShip) -> void:
-	if ship.action == EnemyShip.Action.ATTACK_FORTRESS and not _fort_attack_announced:
-		_fort_attack_announced = true
-		_show_alert("贼船出没")
+	if ship.action == EnemyShip.Action.ATTACK_FORTRESS:
+		_notify_fort_attack()
 	if ship.config.attack_style == Projectile.Visual.ARROW:
 		GameAudio.play(&"enemy_arrow_fire")
 	else:
@@ -454,7 +496,11 @@ func _on_enemy_fired(origin: Vector2, velocity: Vector2, lane: int, damage: floa
 		ship.config.projectile_gravity, ship.config.attack_style)
 
 
-func _on_boss_barrage(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual) -> void:
+func _on_boss_barrage(
+	origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual, barrage: BossBarrage
+) -> void:
+	if barrage.targets_fortress:
+		_notify_fort_attack()
 	GameAudio.play(&"enemy_arrow_fire" if visual == Projectile.Visual.ARROW else &"enemy_matchlock_fire")
 	for landing in landings:
 		var heading := Projectile.velocity_for_time(origin, landing.point, BossBarrage.FLIGHT_TIME, BossBarrage.GRAVITY)
@@ -500,12 +546,11 @@ func _on_fortress_hit(damage: float) -> void:
 		on_fort_damaged_tier.emit(crossed)
 	if fortress_hp <= 0.0:
 		_start_gate_breach()
-	elif previous_hp > fortress_hp_cap * 0.5 and fortress_hp <= fortress_hp_cap * 0.5:
-		_fort_hit_announced = true
-		_show_alert("台已半圮")
-	elif not _fort_hit_announced:
-		_fort_hit_announced = true
-		_show_alert("贼攻城")
+	else:
+		if previous_hp > 50.0 and fortress_hp <= 50.0:
+			_notify_fort_damage(&"A4")
+		if previous_hp > 120.0 and fortress_hp <= 120.0:
+			_notify_fort_damage(&"A3")
 
 
 func fort_tier() -> int:
@@ -517,15 +562,20 @@ func fort_tier() -> int:
 	return 1 if ratio <= 0.6 else 0
 
 
-func _show_alert(message: String, formation := false) -> void:
-	if _alert_tween != null:
-		_alert_tween.kill()
-	_formation_alert = formation
-	_alert_label.text = message
-	_alert_label.modulate.a = 1.0
-	_alert_tween = create_tween()
-	_alert_tween.tween_interval(1.6)
-	_alert_tween.tween_property(_alert_label, "modulate:a", 0.0, 0.9)
+func _notify_battle(topic: StringName) -> void:
+	if not is_over:
+		_hud.notify_battle(topic)
+
+
+func _notify_fort_attack() -> void:
+	if not _fort_attack_announced:
+		_fort_attack_announced = true
+		_notify_battle(&"A2")
+
+
+func _notify_fort_damage(topic: StringName) -> void:
+	if not management_session.has_shown_fort_notice(topic) and _hud.notify_battle(topic):
+		management_session.record_fort_notice(topic)
 
 
 func _play_boss_entrance() -> void:
@@ -595,6 +645,7 @@ func _launch_player_from_gate() -> void:
 
 
 func _on_player_sunk(player: PlayerShip) -> void:
+	_notify_battle(&"I3")
 	print("[水门] 沉没 %d ms 位置 %s" % [Time.get_ticks_msec(), player.global_position])
 	GameAudio.play(&"player_ship_sink")
 	lamp_value = maxi(0, lamp_value - player_sunk_light_loss)
@@ -605,6 +656,7 @@ func _on_player_sunk(player: PlayerShip) -> void:
 	if not is_over and player.combat.parts.is_sunk():
 		await _launch_player_from_gate()
 		if player.combat.targetable:
+			_notify_battle(&"D6")
 			print("[水门] 复活 %d ms 位置 %s" % [Time.get_ticks_msec(), player.global_position])
 
 
@@ -612,12 +664,13 @@ func _start_gate_breach() -> void:
 	if _breach_started:
 		return
 	_breach_started = true
+	_notify_fort_damage(&"A5")
+	_hud.stop_battle_notices()
 	GameAudio.play(&"fort_breach")
 	GameAudio.duck_music(-12.0, 2.8)
 	_part_replay.set_suspended(true)
 	if not is_over:
 		_freeze_combat()
-	_show_alert("城陷矣")
 	var entrance := _gate_entrance()
 	var closest: EnemyShip
 	var closest_distance := INF
@@ -744,11 +797,11 @@ func _begin_retreat_if_needed() -> void:
 		return
 	_retreat_started = true
 	GameAudio.play(&"enemy_retreat_start")
+	if not _live_enemies().is_empty():
+		_notify_battle(&"D2-2")
 	var resolved := _spawner.resolve_unspawned()
-	if _formation_alert:
-		_alert_tween.kill()
-		_alert_label.modulate.a = 0.0
-		_formation_alert = false
+	_hud.dismiss_battle_notice(&"I1")
+	_hud.dismiss_battle_notice(&"I2")
 	if resolved > 0:
 		enemies_defeated += resolved
 		_refresh_status()
@@ -791,6 +844,8 @@ func launch_projectile(
 	ball.visual = visual
 	ball.from_player = from_player
 	ball.lanes = _lanes
+	if from_player:
+		ball.missed_water.connect(_notify_battle.bind(&"D5-1"))
 	if team == ShipCombat.Team.ALLY and is_nan(gravity):
 		ball.drag_k = _config.drag_k
 		ball.pierce_left = _config.pierce_count[ammo_type]
@@ -833,6 +888,9 @@ func _finish(won: bool) -> void:
 		return
 	_settled = true
 	_end_intro_pause()
+	if won:
+		_notify_battle(&"A6")
+	_hud.stop_battle_notices()
 	if not is_over:
 		_freeze_combat()
 	if not won:
