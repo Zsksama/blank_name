@@ -99,10 +99,21 @@ func _test_campaign() -> void:
 	weapon.ammo[0] = 11
 	battle.end_delay = 0
 	battle._finish(true)
-	if not await _wait_for_scene("/management.tscn"):
+	var port: Control = await _wait_for_management_overlay(battle)
+	if port == null:
 		return
-	var port := current_scene
+	if port.is_transitioning():
+		await port.enter_transition_finished
 	var session: Session = port.get("_session")
+	_key(KEY_ESCAPE)
+	await process_frame
+	var port_pause := port.find_child("PauseMenu", true, false) as Control
+	_check(paused and port_pause != null and port_pause.visible,
+		"Pressing Escape in management over battle opens the management pause menu")
+	_key(KEY_ESCAPE)
+	await process_frame
+	_check(not paused and port_pause != null and not port_pause.visible,
+		"Pressing Escape again closes the management pause menu and resumes")
 	var advance := _button(port, "StartBattle")
 	advance.pressed.emit()
 	session.select("regular", "rest")
@@ -115,9 +126,9 @@ func _test_campaign() -> void:
 	session.purchase_upgrade("A1", 1)
 	advance.pressed.emit()
 	var second_save := FileAccess.get_file_as_string(SAVE)
-	_check(current_scene == port and second_save != first_save,
+	_check(current_scene == battle and second_save != first_save,
 		"Completing port settlement saves the next opening before its departure animation")
-	if not await _wait_for_scene("/battle.tscn"):
+	if not await _wait_for_scene("/battle.tscn", battle):
 		return
 	battle = current_scene
 	_check(battle.spawn_level.level_id == 2 and battle.fortress_hp == 161,
@@ -140,7 +151,7 @@ func _test_campaign() -> void:
 	var report: Dictionary = session.get_battle_report()
 	_check(paused and battle.spawn_level.level_id == 2 and battle.difficulty == "easy"
 		and battle.fortress_hp == 161 and state.fort_level == 2 and state.light == 67
-		and state.ammo.round == 28 and state.materials == 16 and state.research == 9
+		and state.ammo.round == 28 and state.materials == 16 and state.research == 8
 		and state.defeats_left == 2 and state.upgrade_ranks == {"A1": 1},
 		"Reload preserves the settled stock, fort repair, upgrades, light and reserves")
 	_check(ledger.size() == 1 and ledger[0].items.size() == 6
@@ -150,6 +161,7 @@ func _test_campaign() -> void:
 		"Reload preserves the previous breach and campaign notification history")
 	await _test_defeat(battle)
 	await _test_confirm_overwrite(second_save, first_save)
+	await _test_inferno_save_and_reload()
 
 
 func _test_pause_submenus(battle: Node) -> void:
@@ -311,6 +323,62 @@ func _test_confirm_overwrite(second_save: String, first_save: String) -> void:
 		"Confirming overwrite starts fresh and removes the previous campaign's fallback")
 
 
+func _test_inferno_save_and_reload() -> void:
+	var rules := preload("res://Scripts/Management/management_rules.gd")
+	rules.unlock_inferno(SETTINGS)
+	var menu := _show_menu()
+	_button(menu, "Start").pressed.emit()
+	_button(menu, "DifficultyInferno").pressed.emit()
+	(menu.find_child("InfernoCostSlider", true, false) as HSlider).value = 1.6
+	(menu.find_child("InfernoHullSlider", true, false) as HSlider).value = 1.8
+	_button(menu, "DifficultyConfirm").pressed.emit()
+	var overwrite := _button(menu, "OverwriteConfirm")
+	if overwrite != null and overwrite.is_visible_in_tree():
+		overwrite.pressed.emit()
+	if not await _wait_for_scene("/battle.tscn"):
+		return
+	var battle := current_scene
+	var saved_text := FileAccess.get_file_as_string(SAVE)
+	var saved_doc: Variant = JSON.parse_string(saved_text)
+	_check(battle.difficulty == "inferno"
+		and is_equal_approx(battle.cost_multiplier, 1.6)
+		and is_equal_approx(battle.enemy_hull_multiplier, 1.8)
+		and saved_doc is Dictionary
+		and is_equal_approx(float(saved_doc.state.get("cost_multiplier", 0.0)), 1.6)
+		and is_equal_approx(float(saved_doc.state.get("enemy_hull_multiplier", 0.0)), 1.8),
+		"Inferno campaign saves both 1.6x cost and 1.8x enemy hull multipliers into save_auto.json")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	_button(battle, "MainMenu").pressed.emit()
+	if not await _wait_for_scene("/main_menu.tscn"):
+		return
+	menu = current_scene
+	_button(menu, "Continue").pressed.emit()
+	if not await _wait_for_scene("/battle.tscn"):
+		return
+	battle = current_scene
+	var state: Dictionary = battle.management_session.get_state()
+	var sample_cfg: EnemyShipConfig = EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL]
+	var base_hull := sample_cfg.build_damage_profile().max_hp[ShipParts.Part.HULL]
+	var enemy: EnemyShip = battle.spawn_enemy(0, sample_cfg, 880.0)
+	_check(battle.difficulty == "inferno"
+		and is_equal_approx(battle.cost_multiplier, 1.6)
+		and is_equal_approx(battle.enemy_hull_multiplier, 1.8)
+		and is_equal_approx(state.cost_multiplier, 1.6)
+		and is_equal_approx(state.enemy_hull_multiplier, 1.8)
+		and is_equal_approx(enemy.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.8),
+		"Continuing an Inferno save restores both multipliers and scales spawned enemy hull HP")
+	# Invalid inferno multiplier in save must be rejected.
+	if saved_doc is Dictionary:
+		var bad: Dictionary = saved_doc.duplicate(true)
+		bad.state.cost_multiplier = 1.15
+		_write(SAVE, JSON.stringify(bad))
+		_write(BACKUP, "[]")
+		menu = _show_menu()
+		_check(not _button(menu, "Continue").visible,
+			"Invalid non-0.1-step Inferno multiplier in save is rejected cleanly")
+
+
 func _watch_ending() -> void:
 	for i in range(32):
 		_key(KEY_ENTER)
@@ -327,6 +395,18 @@ func _show_menu() -> Control:
 func _free_scene() -> void:
 	if is_instance_valid(current_scene):
 		current_scene.free()
+
+
+func _wait_for_management_overlay(battle: Node) -> Control:
+	var deadline := Time.get_ticks_msec() + 2500
+	while Time.get_ticks_msec() < deadline:
+		await process_frame
+		if is_instance_valid(battle) and battle.has_method("active_management_view"):
+			var overlay: Control = battle.active_management_view()
+			if overlay != null:
+				return overlay
+	_check(false, "Management overlay should mount over the battle scene")
+	return null
 
 
 func _wait_for_scene(suffix: String, previous: Node = null) -> bool:

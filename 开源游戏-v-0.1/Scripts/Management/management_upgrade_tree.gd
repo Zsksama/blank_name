@@ -105,13 +105,13 @@ func render(state: Dictionary, active: bool) -> void:
 			button.disabled = not active or status != Upgrades.Status.AVAILABLE
 			button.mouse_default_cursor_shape = CURSOR_ARROW if button.disabled else CURSOR_POINTING_HAND
 			var mark: String = ["◇", "·", "✓", "○"][status]
-			var tier := Upgrades.tier(branch, rank)
-			button.text = "%s %d\n%d %s\n%s" % [mark, rank, tier.cost, currency, Upgrades.caption(branch, rank)]
+			var tier_cost := Upgrades.cost(state, branch, rank)
+			button.text = "%s %d\n%d %s\n%s" % [mark, rank, tier_cost, currency, Upgrades.caption(branch, rank)]
 			var reason: String = ["", "前置未满足", "已升级", "材料不足" if costs_materials else "研究点不足"][status]
 			var prerequisite := "无" if rank == 1 else "%s 第 %d 档" % [Upgrades.BRANCHES[branch].title, rank - 1]
 			var details := PackedStringArray([
 				button.accessibility_name,
-				"花费 %d %s" % [tier.cost, "材料" if costs_materials else "研究点"],
+				"花费 %d %s" % [tier_cost, "材料" if costs_materials else "研究点"],
 				_description(branch, rank),
 				"前置  %s" % prerequisite,
 			])
@@ -135,13 +135,15 @@ func _description(branch: String, rank: int) -> String:
 			var previous := Upgrades.fort_reduction_range(rank - 1)
 			var reduced := Upgrades.fort_reduction_range(rank)
 			var previous_text := "0" if previous == Vector2i.ZERO else "%d–%d" % [previous.x, previous.y]
-			return "堡体耐久上限 %d → %d\n每次受击随机减免 %s → %d–%d 点\n最多抵扣本次伤害的 %d%%" % [
+			var previous_cap := roundi(Upgrades.fort_reduction_cap(rank - 1) * 100.0)
+			var next_cap := roundi(Upgrades.fort_reduction_cap(rank) * 100.0)
+			return "堡体耐久上限 %d → %d\n每次受击随机减免 %s → %d–%d 点\n单次减免上限 %d%% → %d%%" % [
 				Rules.fort_cap(rank), Rules.fort_cap(rank + 1), previous_text, reduced.x, reduced.y,
-				roundi(Upgrades.FORT_REDUCTION_CAP * 100),
+				previous_cap, next_cap,
 			]
 		"A2":
 			return ("炮位 4 → 6 门\n最外侧两条航道各添 1 门" if rank == 1
-				else "增加炮位\n堡炮火力由 6 门提高到约 9 门的水平")
+				else "炮位 6 → 7 门\n水门道加装 1 门炮，全部炮口射击间隔缩短 15%")
 		"A3":
 			return _fort_gun_description(before, after, rank)
 		"A4":

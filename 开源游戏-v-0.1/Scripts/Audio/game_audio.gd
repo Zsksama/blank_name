@@ -321,7 +321,7 @@ const AMBIENT_TRACKS: Dictionary = {
 
 const BGM_TRACKS: Dictionary = {
 	&"bgm_battle": {"path": BGM_DIR + "bgm_battle.ogg", "volume_db": -8.5},
-	&"bgm_boss": {"path": BGM_DIR + "bgm_battle.ogg", "volume_db": -6.5, "pitch": 1.16},
+	&"bgm_boss": {"path": BGM_DIR + "bgm_boss.ogg", "volume_db": -7.0},
 	&"bgm_management": {"path": BGM_DIR + "bgm_management.ogg", "volume_db": -7.5},
 }
 

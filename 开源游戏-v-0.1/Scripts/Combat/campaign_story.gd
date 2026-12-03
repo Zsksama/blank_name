@@ -150,7 +150,7 @@ static func briefing(
 	if previous_fort_breach or (battle_id == 7 and defeats_left == 1):
 		lines[0] = BREACH_OPENINGS.get(battle_id, lines[0])
 	if battle_id == 5:
-		# 炮位二档只缩短冷却。水门炮台词以中道实装为准。
+		# 炮位二档会为水门道加装一门炮并缩短冷却；台词仍以中道实装为准。
 		var cannon_line := 2 if water_gate_armed else clampi(int(upgrade_ranks.get("A2", 0)), 0, 1)
 		lines[2] = CANNON_LINES[cannon_line]
 	if battle_id == 7 and int(upgrade_ranks.get("A4", 0)) >= 1:

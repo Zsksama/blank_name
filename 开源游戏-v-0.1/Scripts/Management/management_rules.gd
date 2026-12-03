@@ -21,6 +21,7 @@ const FORGE_COST := 1
 const FORGE_BATCH_LIMIT := 1
 const FORGE_BASE_AMMO := {"round": 8, "chain": 12, "grape": 4}
 const CHAIN_FORGE_YIELD_PERCENT := 70
+const GRAPE_FORGE_YIELD_PERCENT := 50
 const FORGE_ONE_WAY_SECONDS := 0.6
 const FORGE_GREEN_WIDTH := 0.12
 const FORGE_YELLOW_WIDTH := 0.12 # 单侧
@@ -68,7 +69,16 @@ const DIFFICULTIES := {
 	"easy": {"light": 75, "defeats_left": 3, "fort_auto_repair": 32},
 	"normal": {"light": 60, "defeats_left": 2, "fort_auto_repair": 24},
 	"hard": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
+	"inferno": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
 }
+const INFERNO_DIFFICULTY := "inferno"
+const INFERNO_MIN_MULTIPLIER := 1.1
+const INFERNO_MAX_MULTIPLIER := 2.0
+const INFERNO_STEP := 0.1
+const INFERNO_DEFAULT_MULTIPLIER := 1.1
+const SETTINGS_PATH := "user://settings.cfg"
+const INFERNO_UNLOCK_SECTION := "progress"
+const INFERNO_UNLOCK_KEY := "inferno_unlocked"
 const SHIP_BASE_HP := {"hull": 100, "rigging": 60, "guns": 60, "rudder": 40, "ram": 40}
 const FORT_BASE_HP := 200
 const FORT_AUTO_REPAIR_BY_BATTLE: Dictionary[int, int] = {}
@@ -76,6 +86,49 @@ const BALANCES := ["materials", "research"]
 const CHANGING_SCALARS := [
 	"materials", "research", "light", "ship_level", "fort_level", "fort_hp", "defeats_left",
 ]
+
+
+static func resolve_inferno_multiplier(difficulty: String, value: float) -> float:
+	if difficulty != INFERNO_DIFFICULTY:
+		return 1.0
+	var clamped := clampf(value, INFERNO_MIN_MULTIPLIER, INFERNO_MAX_MULTIPLIER)
+	return roundf(clamped * 10.0) / 10.0
+
+
+static func cost_multiplier(state: Dictionary) -> float:
+	return resolve_inferno_multiplier(str(state.get("difficulty", "")), float(state.get("cost_multiplier", 1.0)))
+
+
+static func enemy_hull_multiplier(state: Dictionary) -> float:
+	return resolve_inferno_multiplier(str(state.get("difficulty", "")), float(state.get("enemy_hull_multiplier", 1.0)))
+
+
+static func scaled_cost(state: Dictionary, base_cost: int) -> int:
+	return Upgrades.scale_cost(base_cost, cost_multiplier(state))
+
+
+static func repair_cost(state: Dictionary) -> int:
+	return scaled_cost(state, REPAIR_COST)
+
+
+static func forge_batch_cost(state: Dictionary, count: int) -> int:
+	return scaled_cost(state, maxi(0, count) * FORGE_COST)
+
+
+static func is_inferno_unlocked(path: String = SETTINGS_PATH) -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return false
+	return bool(cfg.get_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, false))
+
+
+static func unlock_inferno(path: String = SETTINGS_PATH) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(path)
+	if bool(cfg.get_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, false)):
+		return
+	cfg.set_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, true)
+	cfg.save(path)
 
 
 static func light_tier(light: int) -> Dictionary:
@@ -165,7 +218,11 @@ static func forge_limit(state: Dictionary) -> int:
 
 static func forge_yield(state: Dictionary, kind: String, bonus_percent: int = 0) -> int:
 	var output: int = Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_yield_pct", 0)
-	var ammo_percent := CHAIN_FORGE_YIELD_PERCENT if kind == "chain" else 100
+	var ammo_percent := 100
+	if kind == "chain":
+		ammo_percent = CHAIN_FORGE_YIELD_PERCENT
+	elif kind == "grape":
+		ammo_percent = GRAPE_FORGE_YIELD_PERCENT
 	@warning_ignore("integer_division")
 	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) * ammo_percent / 1_000_000
 
@@ -181,7 +238,7 @@ static func forge_bonus_percent(position: float) -> int:
 
 
 static func apply_upgrade(state: Dictionary, branch: String, rank: int, upgrade: Dictionary) -> void:
-	state[Upgrades.currency(branch)] -= upgrade.cost
+	state[Upgrades.currency(branch)] -= Upgrades.cost(state, branch, rank)
 	state.research += upgrade.get("research", 0)
 	state.upgrade_ranks[branch] = rank
 	var effects: Dictionary = upgrade.get("effects", {})

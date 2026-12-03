@@ -85,6 +85,23 @@ expand_margin_right = 3.0
 expand_margin_bottom = 3.0
 anti_aliasing = false
 
+[sub_resource type="StyleBoxFlat" id="InfernoBox_panel"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.91, 0.85, 0.74, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.65, 0.25, 0.18, 0.62)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+anti_aliasing = false
+
 [node name="MainMenu" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -349,11 +366,11 @@ horizontal_alignment = 1
 [node name="DifficultyOptions" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 9
+theme_override_constants/separation = 7
 
 [node name="DifficultyEasy" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 toggle_mode = true
 alignment = 0
@@ -361,7 +378,7 @@ text = "晏年　—　风平浪静，容错最多"
 
 [node name="DifficultyNormal" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 toggle_mode = true
 alignment = 0
@@ -369,11 +386,97 @@ text = "常年　—　年景寻常，难度标准"
 
 [node name="DifficultyHard" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 toggle_mode = true
 alignment = 0
 text = "警年　—　烽警频仍，寸土必争"
+
+[node name="DifficultyInferno" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+toggle_mode = true
+alignment = 0
+text = "炼狱　—　焚城绝境，自定倍增"
+
+[node name="InfernoSettings" type="PanelContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_styles/panel = SubResource("InfernoBox_panel")
+
+[node name="Rows" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="CostGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="CostHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup"]
+layout_mode = 2
+
+[node name="CostLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup/CostHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "所有费用倍率"
+
+[node name="InfernoCostValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup/CostHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 16
+text = "×1.1"
+horizontal_alignment = 2
+
+[node name="InfernoCostSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+min_value = 1.1
+max_value = 2.0
+step = 0.1
+value = 1.1
+
+[node name="HullGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="HullHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup"]
+layout_mode = 2
+
+[node name="HullLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup/HullHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "敌人舰体血量倍率"
+
+[node name="InfernoHullValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup/HullHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 16
+text = "×1.1"
+horizontal_alignment = 2
+
+[node name="InfernoHullSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+min_value = 1.1
+max_value = 2.0
+step = 0.1
+value = 1.1
+
+[node name="InfernoNote" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
+layout_mode = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 12
+text = "费用乘在升级、铸造、修理等消耗；血量乘在所有敌船舰体耐久"
+autowrap_mode = 2
 
 [node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
 layout_mode = 2

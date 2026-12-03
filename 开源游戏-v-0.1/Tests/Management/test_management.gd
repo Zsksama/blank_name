@@ -20,6 +20,7 @@ func _initialize() -> void:
 	_check_militia_reserve()
 	_check_campaign_end()
 	_check_battle_result_validation()
+	_check_inferno_cost_scaling()
 	print("Management checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
 
@@ -118,7 +119,7 @@ func _check_forge_and_departure() -> void:
 	kinds.clear()
 	_check(not session.finish_forge(NAN) and session.finish_forge(0.5)
 		and not session.finish_forge(0.5), "A valid stop settles the locked batch exactly once")
-	_check(session.get_state().ammo == {"round": 25, "chain": 22, "grape": 10}
+	_check(session.get_state().ammo == {"round": 25, "chain": 22, "grape": 7}
 		and session.get_state().materials == 15, "Green applies the type-specific yield to the selected types")
 	_check(_items(session).size() == 5 and _items(session).back().bonus_percent == 50, "The batch posts one ledger entry")
 	_check(not session.begin_forge(["chain"]) and session.get_state().materials == 15,
@@ -134,7 +135,7 @@ func _check_forge_and_departure() -> void:
 	_check(session.advance_stage() and session.get_stage() == 4 and session.start_battle().is_empty(),
 		"Departure waits for the final upgrade confirmation")
 	_check(_buy(session, "A1", 1) and _items(session).back().delta == {
-		"research": -1, "fort_level": 1, "fort_hp": 40,
+		"research": -2, "fort_level": 1, "fort_hp": 40,
 	}, "A fortress node immediately spends research and adds forty durability")
 	_check(_buy(session, "B1", 1) and session.get_state().ship_hp == {
 		"hull": 86, "rigging": 52, "guns": 59, "rudder": 31, "ram": 45,
@@ -143,7 +144,7 @@ func _check_forge_and_departure() -> void:
 	_check(session.advance_stage(), "Management can settle after multiple purchases")
 	var start: Dictionary = session.start_battle()
 	_check(start.get("battle_id") == 2 and start.get("fort_hp") == 200 and start.get("fort_level") == 2
-		and start.get("ammo") == {"round": 25, "chain": 22, "grape": 10} and start.get("light") == 70,
+		and start.get("ammo") == {"round": 25, "chain": 22, "grape": 7} and start.get("light") == 70,
 		"BattleStart carries immediately settled resources and one automatic fort repair")
 	if start.is_empty():
 		return
@@ -169,9 +170,11 @@ func _check_chain_forge_rounding() -> void:
 	var rank_two := {"upgrade_ranks": {"C3": 2}}
 	var yields := [Rules.forge_yield(rank_two, "round", 50), Rules.forge_yield(rank_two, "chain", 50),
 		Rules.forge_yield(rank_two, "grape", 50)]
-	_check(yields == [14, 15, 7], "Rank two and green output is [14, 15, 7], measured %s" % [yields])
+	_check(yields == [14, 15, 3], "Rank two and green output is [14, 15, 3], measured %s" % [yields])
 	var unbonused := Rules.forge_yield(rank_two, "chain")
 	_check(unbonused == 10, "Rank two still grants 10 chain on a missed QTE, measured %d" % unbonused)
+	var unbonused_grape := Rules.forge_yield(rank_two, "grape")
+	_check(unbonused_grape == 2, "Rank two grants 2 grape on a missed QTE at 50%% yield, measured %d" % unbonused_grape)
 
 
 func _check_upgrade_exchange() -> void:
@@ -233,7 +236,7 @@ func _check_upgrade_workshops() -> void:
 	var before: Dictionary = session.get_state().ammo
 	_check(session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
 		and session.begin_forge(["chain"]) and session.finish_forge(0.9) and not session.begin_forge(["round"])
-		and session.get_state().ammo == {"round": before.round + 15, "chain": before.chain + 26, "grape": before.grape + 7},
+		and session.get_state().ammo == {"round": before.round + 15, "chain": before.chain + 26, "grape": before.grape + 3},
 		"Rank three adds a second batch and applies cumulative output before QTE rounding")
 	session.advance_stage()
 	_check(_buy(session, "C4", 2), "The second repair rank can be purchased in the next opportunity")
@@ -311,6 +314,42 @@ func _check_battle_result_validation() -> void:
 	_check(legacy_session.enter_rest(legacy) and legacy_session.get_state().fort_hp == 136
 		and legacy_session.get_state().ship_hp == {"hull": 76, "rigging": 39, "guns": 49, "rudder": 40, "ram": 40},
 		"Legacy three-part results keep the old fortress and sail ratios and preserve untouched parts")
+
+
+func _check_inferno_cost_scaling() -> void:
+	var session := Session.new("inferno", 1, {}, 1.4, 1.7)
+	var opening: Dictionary = session.retry_battle()
+	_check(opening.difficulty == "inferno" and is_equal_approx(opening.cost_multiplier, 1.4)
+		and is_equal_approx(opening.enemy_hull_multiplier, 1.7)
+		and opening.light == 45 and opening.defeats_left == 1,
+		"Inferno session starts with hard baseline and configured multipliers")
+	var result := _result()
+	result.light = 45
+	result.defeats_left = 1
+	_enter_repair(session, result)
+	var mat_before_repair: int = session.get_state().materials
+	_check(Rules.repair_cost(session.get_state()) == 2 and session.repair("fort")
+		and session.get_state().materials == mat_before_repair - 2,
+		"Inferno 1.4x scales repair cost from 1 to 2 materials")
+	session.advance_stage()
+	var mat_before_forge: int = session.get_state().materials
+	_check(Rules.forge_batch_cost(session.get_state(), 3) == 5
+		and session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
+		and session.get_state().materials == mat_before_forge - 5,
+		"Inferno 1.4x scales 3-kind forge batch from 3 to 5 materials")
+	session.advance_stage()
+	var res_before_upgrade: int = session.get_state().research
+	var mat_before_c2: int = session.get_state().materials
+	_check(_buy(session, "A1", 1) and session.get_state().research == res_before_upgrade - 3,
+		"Inferno 1.4x scales A1 rank 1 research cost from 2 to 3")
+	_check(_buy(session, "C2", 1) and session.get_state().materials == mat_before_c2 - 3,
+		"Inferno 1.4x scales C2 rank 1 material cost from 2 to 3")
+	var maxed := Session.new("inferno", 1, {}, 2.0, 2.0)
+	_check(is_equal_approx(maxed.get_state().cost_multiplier, 2.0)
+		and is_equal_approx(maxed.get_state().enemy_hull_multiplier, 2.0)
+		and Rules.forge_batch_cost(maxed.get_state(), 3) == 6
+		and Rules.scaled_cost(maxed.get_state(), 4) == 8,
+		"Inferno 2.0x scales all costs cleanly by 2x")
 
 
 func _enter_repair(session: Session, result: Dictionary) -> void:

@@ -25,17 +25,23 @@ var _fort_breached_this_battle := false
 var _fort_notices: Dictionary[StringName, bool] = {}
 
 
-func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
+func _init(
+	difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {},
+	cost_multiplier: float = 1.0, enemy_hull_multiplier: float = 1.0
+) -> void:
 	first_battle_id = maxi(1, first_battle_id)
 	if not Rules.DIFFICULTIES.has(difficulty):
 		difficulty = "normal"
 	var settings: Dictionary = Rules.DIFFICULTIES[difficulty]
+	var resolved_cost := Rules.resolve_inferno_multiplier(difficulty, cost_multiplier)
+	var resolved_hull := Rules.resolve_inferno_multiplier(difficulty, enemy_hull_multiplier)
 	_state = Rules.INITIAL_STOCK.duplicate(true)
 	for kind in _state.ammo:
 		if opening_ammo.has(kind):
 			_state.ammo[kind] = maxi(0, int(opening_ammo[kind]))
 	_state.merge({
 		"battle_id": first_battle_id - 1, "day": 0, "difficulty": difficulty,
+		"cost_multiplier": resolved_cost, "enemy_hull_multiplier": resolved_hull,
 		"light": settings.light, "defeats_left": settings.defeats_left,
 		"ship_level": 1, "ship_hp": Rules.ship_caps(1),
 		"fort_level": 1, "fort_hp": Rules.fort_cap(1),
@@ -162,14 +168,15 @@ func purchase_upgrade(branch: String, rank: int) -> bool:
 
 
 func repair(target: String) -> bool:
-	if _stage != Rules.Stage.REPAIR or _state.materials < Rules.REPAIR_COST:
+	var cost := Rules.repair_cost(_state)
+	if _stage != Rules.Stage.REPAIR or _state.materials < cost:
 		return false
 	var delta := Rules.repair_delta(_state, target)
 	if delta.is_empty():
 		return false
 
 	var before := _state.duplicate(true)
-	_state.materials -= Rules.REPAIR_COST
+	_state.materials -= cost
 	_state.fort_hp += delta.get("fort_hp", 0)
 	for part in delta.get("ship_hp", {}):
 		_state.ship_hp[part] += delta.ship_hp[part]
@@ -189,7 +196,7 @@ func forge_attempts_left() -> int:
 func begin_forge(kinds: Array[String]) -> bool:
 	if _stage != Rules.Stage.FORGE or is_forging() or forge_attempts_left() <= 0 or kinds.is_empty():
 		return false
-	if _state.materials < kinds.size() * Rules.FORGE_COST:
+	if _state.materials < Rules.forge_batch_cost(_state, kinds.size()):
 		return false
 	var seen := {}
 	for kind in kinds:
@@ -207,7 +214,7 @@ func finish_forge(position: float) -> bool:
 
 	var before := _state.duplicate(true)
 	var bonus := Rules.forge_bonus_percent(position)
-	_state.materials -= _forge_batch.size() * Rules.FORGE_COST
+	_state.materials -= Rules.forge_batch_cost(_state, _forge_batch.size())
 	for kind in _forge_batch:
 		_state.ammo[kind] += Rules.forge_yield(_state, kind, bonus)
 	_forge_batch.clear()
@@ -298,6 +305,8 @@ func battle_checkpoint() -> Dictionary:
 ## Rebuilds the opening without applying repairs or paying port income again.
 func restore_battle_checkpoint(checkpoint: Dictionary) -> void:
 	_state = checkpoint.state
+	_state["cost_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("cost_multiplier", 1.0)))
+	_state["enemy_hull_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("enemy_hull_multiplier", 1.0)))
 	_ledger.assign(checkpoint.ledger)
 	story_enabled = checkpoint.story_enabled
 	_auto_fort_repair = checkpoint.auto_fort_repair
@@ -367,7 +376,10 @@ func _publish(stage: Rules.Stage, title: String, before: Dictionary, details: Di
 
 func _make_battle_start(battle_id: int) -> Dictionary:
 	return {
-		"battle_id": battle_id, "difficulty": _state.difficulty, "light": _state.light,
+		"battle_id": battle_id, "difficulty": _state.difficulty,
+		"cost_multiplier": Rules.cost_multiplier(_state),
+		"enemy_hull_multiplier": Rules.enemy_hull_multiplier(_state),
+		"light": _state.light,
 		"ammo": _state.ammo.duplicate(), "ship_level": _state.ship_level, "ship_hp": _state.ship_hp.duplicate(),
 		"fort_level": _state.fort_level, "fort_hp": _state.fort_hp, "defeats_left": _state.defeats_left,
 		"upgrade_ranks": _state.upgrade_ranks.duplicate(), "previous_fort_breach": _fort_breached_this_battle,

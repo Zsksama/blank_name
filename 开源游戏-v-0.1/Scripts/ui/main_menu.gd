@@ -7,6 +7,7 @@ const CODEX_SCENE := "res://Scenes/codex.tscn"
 const DEFAULT_DIFFICULTY := "normal"
 
 const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
+const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const SettingsPanel := preload("res://Scripts/ui/settings_panel.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const PlayerOars := preload("res://Scripts/Combat/player_oars.gd")
@@ -159,27 +160,6 @@ class SeaShowcase extends Control:
 		draw_circle(lamp_pos, 18.0 * pulse, Color(0.98, 0.76, 0.32, 0.11))
 		draw_circle(lamp_pos, 6.0 * pulse, Color(1.0, 0.86, 0.48, 0.38))
 
-		# Animated waving masthead pennant attached to the live ship.
-		var ship_scale := _ship_pivot.scale.x
-		var mast_local := Vector2(-4.0, -25.0)
-		var mast_world := _ship_pivot.position + mast_local.rotated(_ship_pivot.rotation) * ship_scale
-		var flag_len := 15.0 * ship_scale
-		var flag_h := 4.2 * ship_scale
-		var flag_top := PackedVector2Array()
-		var flag_bot := PackedVector2Array()
-		for seg in range(7):
-			var u := float(seg) / 6.0
-			var wave := sin(_clock * 6.8 - u * 4.5) * (2.6 * ship_scale * u)
-			var dx := -u * flag_len
-			var taper := lerpf(1.0, 0.25, u)
-			flag_top.append(mast_world + Vector2(dx, wave - flag_h * 0.5 * taper))
-			flag_bot.append(mast_world + Vector2(dx, wave + flag_h * 0.5 * taper))
-		flag_bot.reverse()
-		flag_top.append_array(flag_bot)
-		draw_colored_polygon(flag_top, Color(0.76, 0.24, 0.16, 0.94))
-		draw_line(mast_world + Vector2(0, 2.0 * ship_scale), mast_world + Vector2(0, -flag_h * 0.6),
-			Color(0.24, 0.15, 0.09), maxf(1.5, ship_scale * 0.5))
-
 		# Smooth left-side coastal dark scrim so title & buttons remain crisp without banding.
 		var scrim_w := minf(view.x * 0.54, 660.0)
 		draw_texture_rect(_scrim_grad, Rect2(0.0, 0.0, scrim_w, view.y), false)
@@ -202,6 +182,8 @@ class SeaShowcase extends Control:
 
 
 var _selected_difficulty := DEFAULT_DIFFICULTY
+var _inferno_cost_multiplier := ManagementRules.INFERNO_DEFAULT_MULTIPLIER
+var _inferno_hull_multiplier := ManagementRules.INFERNO_DEFAULT_MULTIPLIER
 var _difficulty_group := ButtonGroup.new()
 var _difficulty_buttons: Dictionary[String, Button] = {}
 var _active_modal: Control
@@ -220,6 +202,12 @@ var _return_focus: Control
 @onready var _difficulty_easy: Button = %DifficultyEasy
 @onready var _difficulty_normal: Button = %DifficultyNormal
 @onready var _difficulty_hard: Button = %DifficultyHard
+@onready var _difficulty_inferno: Button = %DifficultyInferno
+@onready var _inferno_settings: PanelContainer = %InfernoSettings
+@onready var _inferno_cost_slider: HSlider = %InfernoCostSlider
+@onready var _inferno_cost_value: Label = %InfernoCostValue
+@onready var _inferno_hull_slider: HSlider = %InfernoHullSlider
+@onready var _inferno_hull_value: Label = %InfernoHullValue
 @onready var _difficulty_confirm: Button = %DifficultyConfirm
 @onready var _difficulty_cancel: Button = %DifficultyCancel
 @onready var _settings_panel: SettingsPanel = %SettingsPanel
@@ -249,12 +237,18 @@ func _ready() -> void:
 		"easy": _difficulty_easy,
 		"normal": _difficulty_normal,
 		"hard": _difficulty_hard,
+		"inferno": _difficulty_inferno,
 	}
 	for diff_key in _difficulty_buttons:
 		var btn: Button = _difficulty_buttons[diff_key]
 		btn.button_group = _difficulty_group
 		btn.pressed.connect(_select_difficulty.bind(diff_key))
 		btn.gui_input.connect(_on_difficulty_gui_input.bind(diff_key))
+
+	SettingsPanel.style_sliders([_inferno_cost_slider, _inferno_hull_slider])
+	_inferno_cost_slider.value_changed.connect(_on_inferno_cost_changed)
+	_inferno_hull_slider.value_changed.connect(_on_inferno_hull_changed)
+	_refresh_inferno_option()
 
 	_difficulty_confirm.pressed.connect(_confirm_difficulty)
 	_difficulty_cancel.pressed.connect(_close_modal)
@@ -265,7 +259,7 @@ func _ready() -> void:
 
 	for btn in [
 		_start_btn, _continue_btn, _codex_btn, _settings_btn, _quit_btn,
-		_difficulty_easy, _difficulty_normal, _difficulty_hard,
+		_difficulty_easy, _difficulty_normal, _difficulty_hard, _difficulty_inferno,
 		_difficulty_confirm, _difficulty_cancel, _overwrite_confirm, _overwrite_cancel,
 	]:
 		GameAudio.bind_button(btn)
@@ -293,17 +287,49 @@ func _play_title_intro() -> void:
 
 func _open_difficulty_modal() -> void:
 	_return_focus = _start_btn
+	_refresh_inferno_option()
+	_reset_inferno_sliders()
 	_set_modal(_difficulty_panel)
 	_selected_difficulty = DEFAULT_DIFFICULTY
 	_difficulty_normal.button_pressed = true
+	_inferno_settings.visible = false
 	_difficulty_normal.grab_focus()
 
 
+func _refresh_inferno_option() -> void:
+	var unlocked := ManagementRules.is_inferno_unlocked(SettingsPanel.SETTINGS_PATH)
+	_difficulty_inferno.visible = unlocked
+	if not unlocked:
+		_inferno_settings.visible = false
+
+
+func _reset_inferno_sliders() -> void:
+	_inferno_cost_multiplier = ManagementRules.INFERNO_DEFAULT_MULTIPLIER
+	_inferno_hull_multiplier = ManagementRules.INFERNO_DEFAULT_MULTIPLIER
+	_inferno_cost_slider.set_value_no_signal(_inferno_cost_multiplier)
+	_inferno_hull_slider.set_value_no_signal(_inferno_hull_multiplier)
+	_inferno_cost_value.text = "×%.1f" % _inferno_cost_multiplier
+	_inferno_hull_value.text = "×%.1f" % _inferno_hull_multiplier
+
+
+func _on_inferno_cost_changed(value: float) -> void:
+	_inferno_cost_multiplier = ManagementRules.resolve_inferno_multiplier(ManagementRules.INFERNO_DIFFICULTY, value)
+	_inferno_cost_value.text = "×%.1f" % _inferno_cost_multiplier
+
+
+func _on_inferno_hull_changed(value: float) -> void:
+	_inferno_hull_multiplier = ManagementRules.resolve_inferno_multiplier(ManagementRules.INFERNO_DIFFICULTY, value)
+	_inferno_hull_value.text = "×%.1f" % _inferno_hull_multiplier
+
+
 func _select_difficulty(diff_key: String) -> void:
+	if diff_key == ManagementRules.INFERNO_DIFFICULTY and not _difficulty_inferno.visible:
+		return
 	_selected_difficulty = diff_key
 	var btn: Button = _difficulty_buttons.get(diff_key)
 	if btn != null:
 		btn.button_pressed = true
+	_inferno_settings.visible = _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY and _difficulty_inferno.visible
 
 
 func _on_difficulty_gui_input(event: InputEvent, diff_key: String) -> void:
@@ -325,6 +351,9 @@ func _start_campaign() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SettingsPanel.SETTINGS_PATH)
 	cfg.set_value("game", "difficulty", _selected_difficulty)
+	if _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY:
+		cfg.set_value("game", "inferno_cost_multiplier", _inferno_cost_multiplier)
+		cfg.set_value("game", "inferno_enemy_hull_multiplier", _inferno_hull_multiplier)
 	cfg.save(SettingsPanel.SETTINGS_PATH)
 	_open_battle()
 
@@ -345,6 +374,9 @@ func _open_battle(session: RefCounted = null) -> void:
 	battle.management_session = session
 	if session == null:
 		battle.difficulty = _selected_difficulty
+		if _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY:
+			battle.cost_multiplier = _inferno_cost_multiplier
+			battle.enemy_hull_multiplier = _inferno_hull_multiplier
 		battle.replace_autosave_on_open = true
 	var error := get_tree().change_scene_to_node(battle)
 	if error != OK:

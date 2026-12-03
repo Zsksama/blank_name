@@ -52,6 +52,9 @@ func _ready() -> void:
 		_back_btn.grab_focus()
 	else:
 		GameAudio.stop_music(0.35)
+		modulate.a = 0.0
+		var fade := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		fade.tween_property(self, "modulate:a", 1.0, 0.24)
 	_stage = CodexStage.new()
 	_stage.name = "CodexStage"
 	_stage_frame.add_child(_stage)

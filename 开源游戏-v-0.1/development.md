@@ -490,3 +490,50 @@ Godot 4.7.2 独立副本冷导入通过，战斗主场景与经营演示均能�
 窗口比例变高时，底部 HUD 随视口下移，海面图层和墙体仍止于 720，露出背景底图。现在近景海面和反射遮罩使用实际可见高度，墙脚以现有石墙纹理连续延伸。航道、炮位、水门和碰撞仍以设计画幅为准。
 
 Godot 4.7.2 的 17 套测试共通过 1,399 项检查。OpenGL 与 Forward+ 渲染核对了 16:9、16:10、4:3 和暴雨关。解压更新后的 OpenGL 试玩包，并在 OpenGL 下直接加载包内 PCK 复核同样的场景。
+
+## 第四轮优化：数值定稿、炼狱难度、行为修正与闭环补全 · 2026-12-04
+
+按《待派 · 第四轮优化（田）· 12-04》完成全部可无人值守项（§三数值、§四炼狱难度、§五行为、§六闭环、§七 M1 接舷剪影与 §八交付物 D1/D2）；§〇 4 项视觉实机确认项（V1 主界面多余飘旗、V2 堡炮炮管视觉、V3 气焰条位置、M2 双方帆旗动画）按要求留待开着游戏逐项实时复核。
+
+### Boss 战 BGM 与音效核对表（C6 / D1）
+
+- **Boss 战 BGM 文件名与路径**：
+  - 文件名：`bgm_boss.ogg`
+  - 仓库存放路径：`开源游戏-v-0.1/Assets/Audio/BGM/bgm_boss.ogg`
+  - 工程资源路径：`res://Assets/Audio/BGM/bgm_boss.ogg`
+  - 规格与生成工具：44.1 kHz 立体声 OGG Vorbis，时长 `26.67 s` 无缝循环；由 Gemini 辅助编写 Python DSP 脚本（`NumPy + SoundFile`）原创合成，已登记至 [LICENSES.md](LICENSES.md) §二。
+  - 接入与触发：`Scripts/Audio/game_audio.gd` 在 `BGM_TRACKS` 注册 `&"bgm_boss"`（默认 `-7.0 dB`），在 `Scripts/battle_manager.gd::_play_boss_entrance()` 卡在第 7 关首领视觉入场瞬间调用 `GameAudio.play_music(&"bgm_boss", 0.3)` 以 0.3 秒交叉淡入切入。
+- **音效核对表（D1）**：新增 [音效核对表](音效核对表.md) 并同步更新 [音效点位清单](音效点位清单.md)，逐条核对全部 54 个注册点位（86 份有效 `.ogg`）的文件名、脚本与函数触发入口及生成工具，同时显式标明运行态由 `ui_ending` 接管的预留事件 `ui_battle_loss` 与磁盘遗留未引用占位文件 `Assets/Audio/SFX/empty_ammo.wav`。按本轮边界不做主菜单 BGM。
+
+### 数值定稿（N1–N8）
+
+- **N1 城墙减伤上限**：`Scripts/Management/management_upgrades.gd` 将 A1 单次受击减伤上限由单一 `35%` 改为按档 `5% / 10% / 20%`（`FORT_REDUCTION_CAPS = [0.0, 0.05, 0.10, 0.20]`、`fort_reduction_cap(rank)`），接入 `battle_manager.gd` 与 `management_upgrade_tree.gd`。
+- **N2 / N3 A1 研究点与全树总花费**：A1 三档研究点花费由 `1 / 2 / 2` 调为 `2 / 4 / 4`，全树总研究点花费由 62 调至 **67**，并同步更新 `策划细节/20-经营/56-升级树设计-v2.md` §八与 [升级说明表](升级说明表.md)。
+- **N4 第 5 关预算**：`Data/Combat/Levels/level_05.tres` 预算由 84 回调至 **80**。
+- **N5 首领船舰体耐久**：`Data/Combat/enemy_boss.tres` 舰体耐久由 1040 提至 **1248**（×1.2）。
+- **N6 爆炸弹铸造产量**：`Scripts/Management/management_rules.gd` 新增 `GRAPE_FORGE_YIELD_PERCENT = 50`，铸造爆炸弹产量减半，同步更新 [升级说明表](升级说明表.md)。
+- **N7 重船移速**：`Data/Combat/enemy_heavy.tres` 航速改为 `16.0`，`Scripts/enemy_ship.gd` 的 `RETREAT_SPEED_BY_TYPE[HEAVY]` 调为 `1.15`，推进与撤退均与普通船一致。
+- **N8 接舷战胜利气焰**：`Scripts/Combat/boarding_fight.gd` 移除 `Result.WIN` 附加的额外 `-10` 气焰扣减（战败与脱身规则不变）。
+
+### 新系统：炼狱难度（§四）
+
+- **解锁与入口**：`Scripts/Management/management_rules.gd` 新增 `INFERNO_DIFFICULTY = "inferno"` 与 `is_inferno_unlocked()` / `unlock_inferno()`，持久化于 `user://settings.cfg` 的 `[progress] inferno_unlocked`；仅在「警年」（`hard`）通关胜出时解锁（`battle_manager.gd::_finish()`）。`Scenes/main_menu.tscn` 与 `Scripts/ui/main_menu.gd` 在难度弹层新增第四档「炼狱」（未解锁时完全隐藏、不灰显），选中后展开两项滑块（复用 `SettingsPanel.style_sliders()`）：**所有费用倍率**（`cost_multiplier`）与**敌人舰体血量倍率**（`enemy_hull_multiplier`），取值 `1.1–2.0`、步长 `0.1`、默认 `1.1`。
+- **规则与存档**：费用倍率经 `ManagementUpgrades.scale_cost()`（`ceili(base * mult - 0.0001)`）作用于全部升级研究点、C2 匠户材料、修理与铸造消耗；血量倍率经 `EnemyShip.hull_hp_multiplier` 仅乘在所有敌船舰体最大耐久（`ShipParts.Part.HULL`）上；第 7 关首领数与预算倍率沿用警年口径（3 艘、`2.0×`）。`ManagementSession` 与 `CampaignSave` 将两项倍率以浮点字段写入 `user://save_auto.json` 并在读档时校验 `[1.1, 2.0]` 范围与 `0.1` 步长（向下兼容旧存档），重开/续关全程保持。
+
+### 战斗行为修正（B1–B3）
+
+- **B1 敌人超越慢船**：`Scripts/lanes.gd` 新增 `friendly_ahead(ship)`，`Scripts/enemy_ship.gd` 新增 `_can_overtake()` 与 `_is_clearing_ahead()`，允许更快或射程更近的敌船超越前方慢船或停位游弋船，同时保留长蛇阵队形间距、接舷锁定让行及同速巡航 `>= 90 px` 间距。
+- **B2 水门炮（A2-2）**：按排查回话后的确认方案，点满 A2 第二档改为真正给水门道（`lane 2`）新增第 7 门堡炮（`MAX_TURRETS = 7`），同时保留全部炮位冷却 `-15%` 叠加；同步更新 `management_upgrades.gd`、`battle_manager.gd`、`management_upgrade_tree.gd`、`campaign_story.gd` 与 [升级说明表](升级说明表.md)。
+- **B3 首领锁气焰视觉提示**：保留场上或待出队列存在首领时敌军气焰保底 `15%`（`battle_manager.gd::boss_morale_floor()`，止跌且不触发 `10%` 溃退），并在 `Scripts/ui/battle_hud.gd` 气焰条补充黄铜 15% 止跌卡槽、0–15% 斜纹封锁区、铜锁图标、`HUD/Morale/LockTag`（「锁底15%」/「已锁15%」）与触底金光脉冲。
+
+### 闭环补全与接舷战人物剪影（C1–C5 / M1）
+
+- **C1 场景转场**：`battle_manager.gd::refresh_after_end()` 保留战斗场景在底层，通过透明背景 `ManagementOverlay`（`CanvasLayer` `layer = 25`）挂载 `management_view.gd`（`overlay_mode`）；顶部日历、左侧司南、中央/右侧账本与底部按钮按 6 个区块、相邻错开 `70 ms`、单块 `0.42 s`（总计 `0.77 s`）滑入并在转场期间锁输入，鸣金出港按逆序滑出。战斗场景与独立图鉴进场补充柔和暗墨淡入。
+- **C2 / C3 结局流程与制作名单**：新增 `Scripts/ui/credits_roll.gd`（`CreditsRoll`，`layer = 32`），预置分组占位文案 `SECTIONS`（待主策划替换终稿），支持平滑滚动、按住 4× 加速、滚轮/方向键微调、跳过与播完后选择「主界面 / 图鉴」；由 `campaign_dialogue.gd` 与 `battle_manager.gd` 接入终局流程，保留有兜底败场的重守入口。
+- **C4 窗口图标**：由唬船贴图按 Nearest 缩放生成 256×256 `icon.png`，在 `project.godot` 设置 `config/icon="res://icon.png"`。
+- **C5 经营场景暂停**：扩展 `Scripts/ui/battle_pause_menu.gd` 支持 `title_text`，在 `management_view.gd` 挂载 `PauseLayer`（`layer = 40`，标题「休整暂停」），`Esc` 弹出并复用继续、设置、图鉴、返回主菜单与退出游戏流程。
+- **M1 接舷战人物剪影**：依据《永昌堡》《纪效新书》《筹海图编》与《倭寇图卷》史料绘制 64×48（2 角色 × 2 帧）像素剪影表 `Assets/Art/Effects/boarding_militia.png`（前排斗笠藤牌腰刀、后排巾帻长枪）与 `Assets/Art/Effects/boarding_wokou.png`（前排月代头双手长倭刀、后排额带乱发双刀），接入 `Scripts/Combat/boarding_effects.gd` 并登记于 [LICENSES.md](LICENSES.md) §二。
+
+### 阶段验证（待 §〇 4 项实机复核后补全量 17 套回归）
+
+- Godot 4.6.2 无头冷导入通过；专项及关联回归均已通过：`test_audio` 69/69（核验全 54 点位与 `bgm_boss.ogg`）、`test_boarding` 65/65、`test_battle_merge` 99/99、`test_battle_presentation` 105/105、`test_main_menu` 43/43、`test_campaign_save` 44/44、`test_management` 112/112、`test_management_ui` 73/73、`test_enemy_spawning` 160/160、`test_enemy_ship` 141/141、`test_campaign` 72/72。待完成 §〇 4 项实机联调后再跑全量 17 套回归并补记最终计数。

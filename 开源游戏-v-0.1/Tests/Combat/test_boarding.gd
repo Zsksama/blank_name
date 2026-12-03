@@ -155,6 +155,17 @@ func _test_active_and_passive_approach() -> void:
 
 func _test_fast_boarders_on_deck(boarding: BoardingFight, fast: EnemyShip) -> void:
 	var effects := boarding._effects
+	var player := boarding.get_node("../PlayerShip") as PlayerShip
+	_check(effects.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
+		"Boarding effects use nearest filtering for pixel silhouettes")
+	var militia_sheet: Texture2D = effects._boarder_sheet(player.combat)
+	var wokou_sheet: Texture2D = effects._boarder_sheet(fast.combat)
+	_check(militia_sheet != null and wokou_sheet != null and militia_sheet != wokou_sheet
+		and militia_sheet.get_size() == Vector2(64, 48) and wokou_sheet.get_size() == Vector2(64, 48),
+		"Boarding effects load distinct 64x48 militia and wokou silhouette sprite sheets")
+	_check(effects._boarder_frame_rect(0, 0) == Rect2(0, 0, 32, 24)
+		and effects._boarder_frame_rect(1, 1) == Rect2(32, 24, 32, 24),
+		"Boarding silhouette atlas maps both roles and attack frames to 32x24 cells")
 	var art := fast.combat.visual_sprite()
 	var image := fast.config.sprite.get_image()
 	var bounds := Rect2i(Vector2i(0, 2), image.get_size() - Vector2i(0, 2))
@@ -262,13 +273,13 @@ func _test_victory_and_respawns() -> void:
 	battle._check_boarding(0.0)
 	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 1000.0)
 	await create_timer(0.05, true, false, true).timeout
-	_check(results == [0] and battle.kills == 1 and battle.enemies_defeated == 1 and is_equal_approx(battle.morale_bias, -0.10),
-		"Boarding victory via the existing projectile path records one sink and one morale penalty")
+	_check(results == [0] and battle.kills == 1 and battle.enemies_defeated == 1 and is_equal_approx(battle.morale_bias, 0.0),
+		"Boarding victory via the existing projectile path records one sink without extra morale bias")
 	var immediate: float = battle.enemy_morale
 	battle._advance_morale(2.0)
 	_check(immediate > battle.enemy_morale and is_equal_approx(battle.enemy_morale,
-		float(battle.enemy_total - 1) / float(battle.enemy_total) - 0.10),
-		"The ship's morale penalty completes over two seconds on top of the boarding penalty")
+		float(battle.enemy_total - 1) / float(battle.enemy_total)),
+		"The ship's morale penalty completes over two seconds without extra boarding reduction")
 	battle.gate_launch_time = 0.2
 	var launch_point: Vector2 = battle._gate_approach(player.combat.size.x)
 	for index in range(3):
@@ -288,7 +299,7 @@ func _test_victory_and_respawns() -> void:
 			and player.global_position.distance_to(launch_point) < 1.0 and player.combat.parts.hp(ShipParts.Part.HULL) == 100.0,
 			"The water gate relaunches the ship after loss %d" % (index + 1))
 		foe.free()
-	_check(battle.lamp_value == 30 and is_equal_approx(battle.morale_bias, -0.10),
+	_check(battle.lamp_value == 30 and is_equal_approx(battle.morale_bias, 0.0),
 		"Three losses charge lamp value once each without changing boarding morale bias")
 	battle.free()
 
@@ -349,7 +360,7 @@ func _test_last_enemy() -> void:
 	var boarding = battle.get_node("Boarding")
 	var sequence: Array[String] = []
 	battle.boarding_finished.connect(func(result: int):
-		if result == 0 and is_equal_approx(battle.morale_bias, -0.10):
+		if result == 0 and is_equal_approx(battle.morale_bias, 0.0):
 			sequence.append("boarding")
 	)
 	battle.on_battle_finished.connect(func(won: bool, _by_breach: bool):

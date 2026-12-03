@@ -27,10 +27,14 @@ const MORALE_HIGH := Color("#f0654a")
 const MORALE_MID := Color("#f0a54e")
 const MORALE_LOW := Color("#e4ce6a")
 const MORALE_CRIT := Color("#dc4e49")
+const MORALE_LOCK := Color("#f2c15a")
+const MORALE_BACKING_HEIGHT := 226.0
+const MORALE_LOCKED_BACKING_HEIGHT := 244.0
 
 
 class MoraleBackdrop extends Control:
 	var ratio := 1.0
+	var morale_floor := 0.0
 	var tint := Color("#f0a54e")
 	var bar_rect := Rect2(24, 56, 14, 152)
 	var _clock := 0.0
@@ -43,18 +47,24 @@ class MoraleBackdrop extends Control:
 
 	func _draw() -> void:
 		var box := Rect2(Vector2.ZERO, size)
-		var crit := ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var locked := morale_floor > 0.0
+		var at_floor := locked and ratio <= morale_floor + 0.001
+		var crit := not locked and ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
 		var low := ratio < 0.30
-		var pulse := 0.5 + 0.5 * sin(_clock * (7.5 if crit else (3.6 if low else 2.2)))
+		var pulse := 0.5 + 0.5 * sin(_clock * (7.5 if crit else (4.6 if at_floor else (3.6 if low else 2.2))))
 
 		# Lacquered dark wood & sea-ink military tally frame
 		draw_rect(box, Color("#0d1a24f0"), true)
 		if crit:
 			draw_rect(box, Color(MORALE_CRIT, 0.14 + 0.16 * pulse), true)
+		elif at_floor:
+			draw_rect(box, Color(MORALE_LOCK, 0.09 + 0.09 * pulse), true)
 		elif ratio > 0.85:
 			draw_rect(box, Color(MORALE_HIGH, 0.07 + 0.04 * pulse), true)
-		var border := MORALE_CRIT.lightened(0.2 * pulse) if crit else (MORALE_LOW if low else BRASS.darkened(0.18))
-		draw_rect(box, border, false, 1.8 if crit else 1.4, true)
+		var border := (MORALE_CRIT.lightened(0.2 * pulse) if crit
+			else (MORALE_LOCK.lightened(0.18 * pulse) if at_floor
+			else (MORALE_LOW if low else (MORALE_LOCK.darkened(0.16) if locked else BRASS.darkened(0.18)))))
+		draw_rect(box, border, false, 1.8 if (crit or at_floor) else 1.4, true)
 		draw_rect(box.grow(-3.0), Color(border, 0.32), false, 1.0, true)
 
 		# Ming corner brackets
@@ -85,37 +95,76 @@ class MoraleBackdrop extends Control:
 
 		# Retreat threshold line (10%) with well-padded "溃" tag on left
 		var retreat_y := bar_rect.position.y + bar_rect.size.y * (1.0 - EnemyShip.RETREAT_MORALE_THRESHOLD)
-		var retreat_col := Color("#ffe6a8", 0.85 + 0.15 * pulse) if crit else Color("#f4c4a2e0")
-		var retreat_line_col := Color("#ff6a5c", 0.78 + 0.22 * pulse) if crit else Color("#f0a287cc")
+		var retreat_alpha := 0.45 if locked else 1.0
+		var retreat_col := Color("#ffe6a8", (0.85 + 0.15 * pulse) * retreat_alpha) if crit else Color("#f4c4a2", 0.88 * retreat_alpha)
+		var retreat_line_col := Color("#ff6a5c", (0.78 + 0.22 * pulse) * retreat_alpha) if crit else Color("#f0a287", 0.80 * retreat_alpha)
 		draw_line(Vector2(bar_rect.position.x - 5.0, retreat_y), Vector2(bar_rect.end.x + 6.0, retreat_y), retreat_line_col, 1.8 if crit else 1.4, true)
 		var font := ThemeDB.fallback_font
-		draw_string(font, Vector2(6.0, retreat_y + 4.0), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, Color("#0a141c"))
+		draw_string(font, Vector2(6.0, retreat_y + 4.0), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, Color("#0a141c", retreat_alpha))
 		draw_string(font, Vector2(5.0, retreat_y + 3.5), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, retreat_col)
+
+		if locked:
+			var floor_y := bar_rect.position.y + bar_rect.size.y * (1.0 - clampf(morale_floor, 0.0, 1.0))
+			var lock_col := MORALE_LOCK.lightened(0.24 * pulse) if at_floor else MORALE_LOCK
+			# Sealed zone underneath the 15% boss morale floor
+			var sealed := Rect2(bar_rect.position.x, floor_y, bar_rect.size.x, maxf(0.0, bar_rect.end.y - floor_y))
+			draw_rect(sealed, Color("#2c1d13", 0.62 if at_floor else 0.40), true)
+			var stripe_y := floor_y + 4.0
+			while stripe_y < bar_rect.end.y - 1.0:
+				draw_line(Vector2(bar_rect.position.x + 1.5, stripe_y), Vector2(bar_rect.end.x - 1.5, stripe_y),
+					Color(lock_col, 0.42 if at_floor else 0.24), 1.0, true)
+				stripe_y += 4.5
+			# Brass floor stop clamp blocking morale from dropping to 10%
+			if at_floor:
+				draw_line(Vector2(bar_rect.position.x - 6.0, floor_y), Vector2(bar_rect.end.x + 6.0, floor_y),
+					Color(MORALE_LOCK, 0.28 + 0.24 * pulse), 4.4, true)
+			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y),
+				lock_col, 2.2 if at_floor else 1.8, true)
+			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.position.x - 5.5, floor_y - 3.5), lock_col, 1.6, true)
+			draw_line(Vector2(bar_rect.end.x + 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y - 3.5), lock_col, 1.6, true)
+
+			# Bottom lock compartment with brass padlock icon
+			var footer_top := 215.0
+			draw_line(Vector2(8.0, footer_top), Vector2(size.x - 8.0, footer_top), Color(lock_col, 0.55 if at_floor else 0.36), 1.0, true)
+			var pill := Rect2(5.0, footer_top + 3.0, size.x - 10.0, maxf(0.0, size.y - footer_top - 8.0))
+			if pill.size.y > 4.0:
+				draw_rect(pill, Color("#3a2216", 0.88 if at_floor else 0.62), true)
+				draw_rect(pill, Color(lock_col, 0.82 if at_floor else 0.48), false, 1.1, true)
+				_draw_padlock(Vector2(13.0, pill.get_center().y + 1.0), lock_col)
 
 		# Rising ember aura right at the active fill meniscus
 		var fill_y := bar_rect.position.y + bar_rect.size.y * (1.0 - clampf(ratio, 0.0, 1.0))
 		if ratio > 0.02:
 			var glow_r := 9.0 + 3.0 * pulse
-			draw_circle(Vector2(bar_rect.get_center().x, fill_y), glow_r, Color(tint, 0.16 + 0.10 * pulse), true, -1.0, true)
+			var glow_col := MORALE_LOCK if at_floor else tint
+			draw_circle(Vector2(bar_rect.get_center().x, fill_y), glow_r, Color(glow_col, 0.16 + 0.10 * pulse), true, -1.0, true)
+
+	func _draw_padlock(center: Vector2, color: Color) -> void:
+		draw_arc(center + Vector2(0.0, -3.2), 2.5, PI, TAU, 12, color, 1.3, true)
+		var body := Rect2(center.x - 3.6, center.y - 2.6, 7.2, 6.2)
+		draw_rect(body, color, true)
+		draw_rect(body, Color("#2a170e"), false, 0.9, true)
+		draw_circle(center + Vector2(0.0, -0.2), 1.0, Color("#1a100c"), true, -1.0, true)
+		draw_line(center + Vector2(0.0, 0.4), center + Vector2(0.0, 2.2), Color("#1a100c"), 1.0, true)
 
 
 class MoralePennant extends Control:
 	var tint := Color("#f0a54e")
 	var ratio := 1.0
+	var locked_at_floor := false
 	var _clock := 0.0
 
 	func _process(delta: float) -> void:
 		if not is_visible_in_tree():
 			return
-		var speed := 8.5 if ratio > 0.85 else (6.2 if ratio >= 0.30 else 3.8)
+		var speed := 8.5 if ratio > 0.85 else (6.2 if ratio >= 0.30 or locked_at_floor else 3.8)
 		_clock = fposmod(_clock + delta * speed, TAU * 8.0)
 		queue_redraw()
 
 	func _draw() -> void:
-		var crit := ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
-		var low := ratio < 0.30
-		var droop := 0.0 if ratio > 0.50 else lerpf(0.0, 4.0, 1.0 - ratio * 2.0)
-		var amp := 2.2 if ratio > 0.85 else (1.5 if ratio >= 0.30 else 0.9)
+		var crit := not locked_at_floor and ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var droop := 0.0 if (ratio > 0.50 or locked_at_floor) else lerpf(0.0, 4.0, 1.0 - ratio * 2.0)
+		var amp := 2.2 if ratio > 0.85 else (1.5 if (ratio >= 0.30 or locked_at_floor) else 0.9)
 		var pole_x := 4.0
 		var top_y := 2.0
 		var bot_y := 13.0
@@ -146,6 +195,9 @@ class MoralePennant extends Control:
 		if crit:
 			var flash := 0.5 + 0.5 * sin(_clock * 2.4)
 			draw_tint = tint.lerp(Color("#ffd6b5"), 0.35 * flash)
+		elif locked_at_floor:
+			var shimmer := 0.5 + 0.5 * sin(_clock * 1.4)
+			draw_tint = MORALE_LOCK.lerp(Color("#fff1bd"), 0.22 * shimmer)
 		draw_colored_polygon(poly, draw_tint)
 
 		# Inner gilt chevron accent stripe on the banner
@@ -161,6 +213,8 @@ class MoralePennant extends Control:
 		draw_line(Vector2(pole_x, 0.5), Vector2(pole_x, bot_y + 3.0), Color("#f2e3c2"), 2.0, true)
 		draw_line(Vector2(pole_x, 0.5), Vector2(pole_x, bot_y + 3.0), Color("#503824"), 0.8, true)
 		draw_circle(Vector2(pole_x, 0.5), 2.1, Color("#ffe39a"), true, -1.0, true)
+		if locked_at_floor:
+			draw_arc(Vector2(pole_x, 0.5), 3.6, 0.0, TAU, 16, Color(MORALE_LOCK, 0.85), 1.1, true)
 		draw_line(Vector2(pole_x, 2.2), Vector2(pole_x - 2.2, 5.8 + sin(_clock) * 0.7), Color("#d94436"), 1.3, true)
 
 
@@ -253,10 +307,12 @@ var _fort_level: Label
 var _morale_backdrop: MoraleBackdrop
 var _morale_bar: ProgressBar
 var _morale_percent: Label
+var _morale_lock_tag: Label
 var _morale_flag: MoralePennant
 var _morale_fill: StyleBoxFlat
 var _morale_clock := 0.0
 var _morale_ratio := 1.0
+var _morale_floor := 0.0
 var _ring = ReloadDial.new()
 var _mode_group: Control
 var _mode_glow: Panel
@@ -316,9 +372,18 @@ func bind(player: PlayerShip, weapon: PlayerWeapon, save_before_exit: Callable =
 func _process(delta: float) -> void:
 	if _morale_bar == null:
 		return
-	if _morale_ratio < 0.30:
+	var at_floor := _morale_floor > 0.0 and _morale_ratio <= _morale_floor + 0.001
+	if at_floor:
 		_morale_clock = fposmod(_morale_clock + delta, TAU * 4.0)
-		var crit := _morale_ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var pulse := 0.5 + 0.5 * sin(_morale_clock * 4.6)
+		_morale_fill.bg_color = MORALE_LOCK.lightened(0.18 * pulse)
+		var label_tint := MORALE_LOCK.lerp(Color("#fff3c9"), 0.55 + 0.45 * pulse)
+		_morale_percent.add_theme_color_override(&"font_color", label_tint)
+		if _morale_lock_tag != null:
+			_morale_lock_tag.add_theme_color_override(&"font_color", label_tint)
+	elif _morale_ratio < 0.30:
+		_morale_clock = fposmod(_morale_clock + delta, TAU * 4.0)
+		var crit := _morale_floor <= 0.0 and _morale_ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
 		var pulse := 0.5 + 0.5 * sin(_morale_clock * (7.5 if crit else 3.6))
 		var base_tint := MORALE_CRIT if crit else MORALE_LOW
 		_morale_fill.bg_color = base_tint.lightened(0.24 * pulse if crit else 0.10 * pulse)
@@ -358,24 +423,39 @@ func set_battle_status(
 	_last_kills = kills
 
 
-func set_enemy_morale(ratio: float) -> void:
-	if _morale_bar.value == ratio and not _morale_percent.text.is_empty():
+func set_enemy_morale(ratio: float, morale_floor: float = 0.0) -> void:
+	if _morale_bar.value == ratio and is_equal_approx(_morale_floor, morale_floor) and not _morale_percent.text.is_empty():
 		return
 	_morale_ratio = ratio
+	_morale_floor = maxf(0.0, morale_floor)
+	var locked := _morale_floor > 0.0
+	var at_floor := locked and ratio <= _morale_floor + 0.001
 	_morale_bar.value = ratio
 	var percent := roundi(ratio * 100.0)
 	# 四舍五入不能把已经触发撤退的气焰显示成 10%。
-	if ratio < EnemyShip.RETREAT_MORALE_THRESHOLD:
+	if not locked and ratio < EnemyShip.RETREAT_MORALE_THRESHOLD:
 		percent = mini(percent, roundi(EnemyShip.RETREAT_MORALE_THRESHOLD * 100.0) - 1)
 	_morale_percent.text = "%d%%" % percent
-	var tint := _morale_tier_color(ratio)
+	var tint := MORALE_LOCK if at_floor else _morale_tier_color(ratio)
 	_morale_fill.bg_color = tint
 	_morale_percent.add_theme_color_override(&"font_color", tint.lightened(0.32))
 	_morale_backdrop.ratio = ratio
+	_morale_backdrop.morale_floor = _morale_floor
 	_morale_backdrop.tint = tint
+	_morale_backdrop.offset_bottom = -3.0 + (MORALE_LOCKED_BACKING_HEIGHT if locked else MORALE_BACKING_HEIGHT)
 	_morale_backdrop.queue_redraw()
+	if _morale_lock_tag != null:
+		var floor_pct := roundi(_morale_floor * 100.0)
+		_morale_lock_tag.visible = locked
+		if locked:
+			_morale_lock_tag.text = "已锁%d%%" % floor_pct if at_floor else "锁底%d%%" % floor_pct
+			_morale_lock_tag.add_theme_color_override(&"font_color", Color("#fff1bd") if at_floor else Color("#e6c478"))
+	var morale := get_node("Morale") as Control
+	morale.tooltip_text = ("敌军气焰 %d%% · 首领压阵锁底 %d%%（不触发 10%% 溃退）" % [percent, roundi(_morale_floor * 100.0)]
+		if locked else "敌军气焰 %d%%" % percent)
 	_morale_flag.tint = tint
 	_morale_flag.ratio = ratio
+	_morale_flag.locked_at_floor = at_floor
 	_morale_flag.position.y = _morale_bar.position.y + _morale_bar.size.y * (1.0 - _morale_bar.value) - 8.0
 	_morale_flag.queue_redraw()
 
@@ -505,11 +585,13 @@ func _build_battle_readouts() -> void:
 	var morale := get_node("Morale") as Control
 	_morale_backdrop = MoraleBackdrop.new()
 	_morale_backdrop.bar_rect = Rect2(24, 56, 12, 154)
-	_place(_morale_backdrop, morale, "Backing", Vector2.ZERO, Rect2(-8, -3, 72, 226))
+	_place(_morale_backdrop, morale, "Backing", Vector2.ZERO, Rect2(-8, -3, 72, MORALE_BACKING_HEIGHT))
 	_label(morale, "Title", Vector2.ZERO, Rect2(-8, 1, 72, 22), 15, GOLD).text = "气焰"
 	_morale_percent = _label(morale, "Percent", Vector2.ZERO, Rect2(-8, 23, 72, 23), 16)
 	_morale_bar = _bar(morale, "Bar", Rect2(24, 56, 12, 154), MORALE_MID)
 	_morale_fill = _morale_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
+	_morale_lock_tag = _label(morale, "LockTag", Vector2.ZERO, Rect2(10, 215, 48, 20), 11, MORALE_LOCK)
+	_morale_lock_tag.hide()
 	_morale_flag = MoralePennant.new()
 	_place(_morale_flag, morale, "Flag", Vector2.ZERO, Rect2(33, 48, 28, 18))
 

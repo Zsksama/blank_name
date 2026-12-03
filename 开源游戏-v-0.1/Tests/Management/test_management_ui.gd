@@ -40,7 +40,7 @@ func _run() -> void:
 
 func _check_upgrade_costs() -> void:
 	var prices := {
-		"A1": [1, 2, 2], "A2": [2, 3], "A3": [2, 2, 3], "A4": [2, 2, 3], "A5": [2, 2, 3],
+		"A1": [2, 4, 4], "A2": [2, 3], "A3": [2, 2, 3], "A4": [2, 2, 3], "A5": [2, 2, 3],
 		"B1": [1, 2, 2], "B2": [2, 2], "B3": [2, 2, 3],
 		"C1": [1, 2, 2], "C2": [2, 4, 6, 7, 8], "C3": [2, 2, 3], "C4": [1, 2],
 	}
@@ -53,8 +53,8 @@ func _check_upgrade_costs() -> void:
 			if Upgrades.currency(branch) == "research":
 				research_total += cost
 		_check(costs == prices[branch], "%s uses the approved costs for every rank" % branch)
-	_check(research_total == 62 and Upgrades.currency("C2") == "materials",
-		"The entire upgrade tree costs 62 research points with artisans paid in materials")
+	_check(research_total == 67 and Upgrades.currency("C2") == "materials",
+		"The entire upgrade tree costs 67 research points with artisans paid in materials")
 
 
 func _check_seasonal_cards() -> void:
@@ -220,7 +220,7 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(not session.is_forging() and session.get_state().materials == before.materials - 3
 		and session.get_state().ammo.round >= before.ammo.round + 8
 		and session.get_state().ammo.chain >= before.ammo.chain + 8
-		and session.get_state().ammo.grape >= before.ammo.grape + 4,
+		and session.get_state().ammo.grape >= before.ammo.grape + 2,
 		"Space stops the shared timing bar and grants all selected ammunition")
 	var receipts: Array = session.get_ledger().back().items
 	_check(receipts.filter(func(entry: Dictionary) -> bool: return entry.stage == "forge").size() == 1,
@@ -249,22 +249,42 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		return
 	_check(ship.is_visible_in_tree() and not ship.disabled and next_ship.disabled and top_ship.disabled,
 		"An unbought branch offers only its first rank")
+	var fort_two := _button(view, "Upgrade_A1_2")
+	var fort_three := _button(view, "Upgrade_A1_3")
 	_check(ship.tooltip_text.contains("舰体 100 → 110") and next_ship.tooltip_text.contains("船体 第 1 档")
-		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("35%"),
-		"Hover text gives before and after durability, the reduction cap and the exact prerequisite")
+		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("0% → 5%")
+		and fort_two.tooltip_text.contains("5% → 10%") and fort_three.tooltip_text.contains("10% → 20%"),
+		"Hover text gives before and after durability, the tiered reduction caps and the exact prerequisite")
 	await _click(ship)
 	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2
 		and ledger.text.contains("船体") and departures.is_empty(), "A purchase applies instantly and opens the next rank without leaving")
 	await _click(fort)
-	_check(session.get_state().fort_level == 2 and session.get_state().research == 8,
+	_check(session.get_state().fort_level == 2 and session.get_state().research == 7,
 		"The player can buy on the other branch in the same opportunity")
 	await _click(artisan)
-	_check(session.get_state().research == 9 and session.get_state().materials == 10,
+	_check(session.get_state().research == 8 and session.get_state().materials == 10,
 		"An artisan node spends materials and makes research immediately available")
 	await _click(previous)
 	_check(session.get_stage() == 4 and not _button(view, "ForgeButton").is_visible_in_tree()
 		and (view.get_node("%Story") as Label).text.contains("账本"), "Revisiting forge shows the history without offering another batch")
 	await _click(next)
+	_press_escape()
+	await process_frame
+	var pause_menu := view.find_child("PauseMenu", true, false) as Control
+	var pause_settings := view.find_child("Settings", true, false) as Button
+	_check(paused and pause_menu != null and pause_menu.visible and pause_settings != null
+		and view.find_child("MainMenu", true, false) != null and view.find_child("Quit", true, false) != null,
+		"Pressing Escape in management opens the shared pause menu with resume, settings, main menu and quit")
+	if pause_settings != null:
+		pause_settings.pressed.emit()
+		await process_frame
+		_press_escape()
+		await process_frame
+		_check(paused and pause_menu.visible, "Escape closes management pause settings back to the pause actions")
+	_press_escape()
+	await process_frame
+	_check(not paused and pause_menu != null and not pause_menu.visible,
+		"Pressing Escape again resumes management cleanly")
 	await _click(start)
 	await create_timer(0.95).timeout
 	_check(departures.size() == 1 and departures[0].ship_level == 2 and not view.visible, "Settlement automatically leaves for battle once")
@@ -318,6 +338,15 @@ func _press_space() -> void:
 		var key := InputEventKey.new()
 		key.keycode = KEY_SPACE
 		key.physical_keycode = KEY_SPACE
+		key.pressed = pressed
+		root.push_input(key, true)
+
+
+func _press_escape() -> void:
+	for pressed in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = KEY_ESCAPE
+		key.physical_keycode = KEY_ESCAPE
 		key.pressed = pressed
 		root.push_input(key, true)
 

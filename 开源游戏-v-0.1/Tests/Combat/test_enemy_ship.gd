@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_template_and_overlap()
+	_test_overtake_slower_ship()
 	_test_targets_and_recoil()
 	_test_damage_and_conduction()
 	_test_explosive_push_at_right_edge()
@@ -77,6 +78,55 @@ func _test_template_and_overlap() -> void:
 	_close(faster.position.x, faster_start - 12.0, "The alternate resource is also bounded by the enemy speed cap")
 	_check(faster.try_change_lane(3) and faster.lane_index == 3,
 		"The same enemy scene can accept an open lane with an alternate template")
+	battle.free()
+
+
+func _test_overtake_slower_ship() -> void:
+	var battle = _make_battle()
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var fortress: Fortress = battle.get_node("Fortress")
+	var front := fortress.target_x(0)
+	var heavy: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY], 920.0)
+	var fast: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 1030.0)
+	heavy._stop_offset = 0.0
+	fast._stop_offset = 0.0
+	var heavy_start := heavy.position.x
+	for tick in range(300):
+		heavy.step(0.1, player.combat, front, true)
+		fast.step(0.1, player.combat, front, true)
+	_check(fast.position.x < heavy.position.x - EnemyShip.MIN_FRIENDLY_GAP
+		and heavy.position.x < heavy_start - 100.0,
+		"A faster ship overtakes a slower ship in the same lane while both keep advancing")
+
+	var crippled_fast: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 900.0)
+	var normal: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL], 1010.0)
+	crippled_fast._stop_offset = 0.0
+	normal._stop_offset = 0.0
+	crippled_fast.combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	for tick in range(300):
+		crippled_fast.step(0.1, player.combat, front, true)
+		normal.step(0.1, player.combat, front, true)
+	_check(normal.position.x < crippled_fast.position.x,
+		"A healthy ship overtakes a sail-crippled faster ship ahead in the same lane")
+
+	var stopped_normal: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL], front + 399.0)
+	var close_fp2: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.FIREPOWER_2], front + 540.0)
+	stopped_normal._stop_offset = 0.0
+	close_fp2._stop_offset = 0.0
+	for tick in range(350):
+		stopped_normal.step(0.1, player.combat, front, true)
+		close_fp2.step(0.1, player.combat, front, true)
+	_check(close_fp2.position.x < stopped_normal.position.x - EnemyShip.MIN_FRIENDLY_GAP
+		and absf(close_fp2.position.x - front) <= close_fp2.config.attack_range + 1.0,
+		"A shorter-range ship overtakes a patrolling longer-range ship ahead to reach firing range")
+
+	var locked_heavy: EnemyShip = battle.spawn_enemy(4, EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY], 800.0)
+	var polite_fast: EnemyShip = battle.spawn_enemy(4, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 980.0)
+	locked_heavy.boarding_locked = true
+	for tick in range(120):
+		polite_fast.step(0.1, player.combat, front, true)
+	_check(polite_fast.position.x >= locked_heavy.position.x + locked_heavy.config.min_gap - 0.01,
+		"Even a faster ship does not overtake a ship locked in boarding")
 	battle.free()
 
 

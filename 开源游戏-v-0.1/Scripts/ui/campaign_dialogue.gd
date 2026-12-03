@@ -158,10 +158,14 @@ func _advance() -> void:
 		_set_page()
 	elif _is_intro:
 		_close_intro()
-	else:
+	elif _can_retry:
 		_next.hide()
 		_restart.show()
-		_retry.visible = _can_retry
+		_retry.show()
+		ending_finished.emit()
+	else:
+		_next.hide()
+		hide()
 		ending_finished.emit()
 
 

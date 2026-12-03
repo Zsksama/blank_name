@@ -40,7 +40,7 @@ func _run() -> void:
 
 func _test_level_rosters() -> void:
 	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
-	var budgets := [30, 42, 55, 62, 84, 95, 110]
+	var budgets := [30, 42, 55, 62, 80, 95, 110]
 	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
 	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5]]
 	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
@@ -155,7 +155,7 @@ func _test_enemy_types() -> void:
 	var expected := [
 		[30.0, 30.0, 38.0, 10.0, 20.0, 24.0, 3, 430.0, 4.0, Projectile.Visual.ARROW],
 		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
-		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
+		[50.0, 110.0, 77.0, 10.0, 30.0, 16.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
 	var textures: Array[Texture2D] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
@@ -195,7 +195,7 @@ func _test_new_enemy_stats() -> void:
 	var expected := [
 		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
 		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
-		[EnemyShipConfig.Type.BOSS, [550.0, 1040.0, 1500.0, 30.0, 40.0, 550.0], 12.0, 260.0, 450.0, 300.0, 2.5, 25],
+		[EnemyShipConfig.Type.BOSS, [550.0, 1248.0, 1500.0, 30.0, 40.0, 550.0], 12.0, 260.0, 450.0, 300.0, 2.5, 25],
 	]
 	for stats: Array in expected:
 		var config: EnemyShipConfig = types.get(stats[0])
@@ -222,7 +222,7 @@ func _test_new_enemy_stats() -> void:
 func _test_retreat_speed() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
-	var expected := [3.0, 3.45, 4.8, 3.45, 3.45]
+	var expected := [3.0, 3.45, 3.45, 3.45, 3.45]
 	for config: EnemyShipConfig in EnemySpawner.TYPES.values():
 		if config.enemy_type == EnemyShipConfig.Type.BOSS:
 			continue

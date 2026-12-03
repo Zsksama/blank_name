@@ -34,4 +34,4 @@ attack_range = 450.0
 boarding_tonnage = 2.5
 boarding_power = 300.0
 damage_profile = ExtResource("2_parts")
-part_hp = PackedFloat64Array(550, 1040, 1500, 30, 40, 550)
+part_hp = PackedFloat64Array(550, 1248, 1500, 30, 40, 550)

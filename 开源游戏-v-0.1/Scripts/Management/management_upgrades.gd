@@ -4,7 +4,7 @@ extends RefCounted
 enum Status { AVAILABLE, LOCKED, PURCHASED, UNAFFORDABLE }
 
 const FORT_BASE_RANGE := 454.0
-const FORT_REDUCTION_CAP := 0.35
+const FORT_REDUCTION_CAPS := [0.0, 0.05, 0.10, 0.20]
 const FORT_REDUCTION_RANGES := [Vector2i.ZERO, Vector2i(1, 3), Vector2i(2, 5), Vector2i(3, 7)]
 
 const LINES := {
@@ -15,13 +15,13 @@ const LINES := {
 
 const BRANCHES := {
 	"A1": {"title": "堡体", "icon": "堡", "tiers": [
-		{"cost": 1, "effects": {"fort_hp": 40}},
 		{"cost": 2, "effects": {"fort_hp": 40}},
-		{"cost": 2, "effects": {"fort_hp": 40}},
+		{"cost": 4, "effects": {"fort_hp": 40}},
+		{"cost": 4, "effects": {"fort_hp": 40}},
 	]},
 	"A2": {"title": "炮位", "icon": "砲", "tiers": [
 		{"cost": 2, "effects": {"outer_cannons": 1}},
-		{"cost": 3, "effects": {"slot_cooldown_pct": 15}},
+		{"cost": 3, "effects": {"water_gate_cannon": 1, "slot_cooldown_pct": 15}},
 	]},
 	"A3": {"title": "火炮", "icon": "火", "tiers": [
 		{"cost": 2, "effects": {"fort_damage_pct": 10}},
@@ -98,8 +98,26 @@ static func fort_reduction_range(rank: int) -> Vector2i:
 	return FORT_REDUCTION_RANGES[clampi(rank, 0, FORT_REDUCTION_RANGES.size() - 1)]
 
 
+static func fort_reduction_cap(rank: int) -> float:
+	return FORT_REDUCTION_CAPS[clampi(rank, 0, FORT_REDUCTION_CAPS.size() - 1)]
+
+
 static func currency(id: String) -> String:
 	return BRANCHES[id].get("currency", "research")
+
+
+static func scale_cost(base_cost: int, multiplier: float) -> int:
+	if base_cost <= 0 or multiplier <= 1.0:
+		return base_cost
+	return maxi(base_cost, ceili(float(base_cost) * multiplier - 0.0001))
+
+
+static func cost(state: Dictionary, id: String, rank: int) -> int:
+	var level := tier(id, rank)
+	if level.is_empty():
+		return 0
+	var multiplier: float = float(state.get("cost_multiplier", 1.0)) if state.get("difficulty", "") == "inferno" else 1.0
+	return scale_cost(int(level.cost), multiplier)
 
 
 static func status(state: Dictionary, id: String, rank: int) -> Status:
@@ -111,7 +129,7 @@ static func status(state: Dictionary, id: String, rank: int) -> Status:
 		return Status.PURCHASED
 	if rank != bought + 1:
 		return Status.LOCKED
-	return Status.AVAILABLE if state[currency(id)] >= level.cost else Status.UNAFFORDABLE
+	return Status.AVAILABLE if state[currency(id)] >= cost(state, id, rank) else Status.UNAFFORDABLE
 
 
 static func caption(id: String, rank: int) -> String:

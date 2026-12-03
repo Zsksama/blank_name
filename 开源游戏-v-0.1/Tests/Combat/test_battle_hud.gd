@@ -318,6 +318,19 @@ func _test_morale() -> void:
 	_check(survivor.action == EnemyShip.Action.FLEE and is_equal_approx(bar.value, 0.098) and percent.text == "9%",
 		"The continuous drop crosses the retreat threshold in the AI and in the displayed percent together")
 	_check(flag != null and flag.position.y > flag_y, "The pennant follows the declining morale")
+	var lock_tag := battle.get_node_or_null("HUD/Morale/LockTag") as Label
+	var morale_backing := battle.get_node_or_null("HUD/Morale/Backing") as Control
+	_check(lock_tag != null and not lock_tag.visible and morale_backing != null
+		and is_equal_approx(morale_backing.morale_floor, 0.0),
+		"Non-boss battles keep the morale floor lock indicator hidden")
+	battle.get_node("HUD").set_enemy_morale(0.15, 0.15)
+	_check(lock_tag != null and lock_tag.visible and lock_tag.text == "已锁15%" and percent.text == "15%"
+		and morale_backing != null and is_equal_approx(morale_backing.morale_floor, 0.15),
+		"Holding morale at the boss floor shows the locked floor badge and keeps percent at 15%")
+	battle.get_node("HUD").set_enemy_morale(0.15, 0.0)
+	_check(lock_tag != null and not lock_tag.visible
+		and morale_backing != null and is_equal_approx(morale_backing.morale_floor, 0.0),
+		"Clearing the morale floor hides the lock badge even when the morale value is unchanged")
 	_check(BattleHUD._morale_tier_color(0.95) != BattleHUD._morale_tier_color(0.55)
 		and BattleHUD._morale_tier_color(0.55) != BattleHUD._morale_tier_color(0.20)
 		and BattleHUD._morale_tier_color(0.20) != BattleHUD._morale_tier_color(0.05),

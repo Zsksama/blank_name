@@ -5,9 +5,11 @@ const CODEX_SCENE := "res://Scenes/codex.tscn"
 const SETTINGS_SCENE := preload("res://Scenes/settings_panel.tscn")
 const SettingsPanel := preload("res://Scripts/ui/settings_panel.gd")
 
+var title_text := "战斗暂停"
 var toggle_pause: Callable
 var save_before_exit: Callable
 var _actions_panel: PanelContainer
+var _title: Label
 var _resume: Button
 var _settings_button: Button
 var _codex_button: Button
@@ -31,11 +33,11 @@ func _ready() -> void:
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override(&"separation", 9)
 	margins.add_child(actions)
-	var title := Label.new()
-	title.text = "战斗暂停"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override(&"font_size", 24)
-	actions.add_child(title)
+	_title = Label.new()
+	_title.text = title_text
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_font_size_override(&"font_size", 24)
+	actions.add_child(_title)
 	_progress = Label.new()
 	_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	actions.add_child(_progress)

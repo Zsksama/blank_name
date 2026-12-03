@@ -29,6 +29,7 @@ func _run() -> void:
 	await _test_settings_persistence()
 	await _test_difficulty_wiring_and_three_tiers()
 	await _test_external_difficulty_override()
+	await _test_inferno_unlock_ui_and_enemy_hull()
 	_restore_settings()
 	var audio := GameAudio.shared()
 	if audio != null:
@@ -250,3 +251,124 @@ func _test_external_difficulty_override() -> void:
 			"Explicit battle.difficulty = '%s' is not overwritten by settings.cfg ('hard')" % forced)
 		battle.free()
 		await process_frame
+
+
+func _test_inferno_unlock_ui_and_enemy_hull() -> void:
+	# 1. Locked by default: button is hidden (not greyed out), normal clear does not unlock.
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	if cfg.has_section_key("progress", "inferno_unlocked"):
+		cfg.erase_section_key("progress", "inferno_unlocked")
+	cfg.save(SETTINGS_PATH)
+
+	var menu := MAIN_MENU.instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+	(menu.get_node("%Start") as Button).pressed.emit()
+	await process_frame
+	var inferno_btn := menu.get_node("%DifficultyInferno") as Button
+	var inferno_box := menu.get_node("%InfernoSettings") as Control
+	_check(not inferno_btn.visible and not inferno_box.visible,
+		"Inferno difficulty is hidden before clearing 警年 (hard)")
+	menu.free()
+	await process_frame
+
+	# Clearing battle 7 on normal must NOT unlock inferno.
+	var normal_clear := BATTLE.instantiate() as Node2D
+	normal_clear.show_opening_dialogue = false
+	normal_clear.story_enabled = false
+	normal_clear.gate_launch_time = 0.0
+	normal_clear.end_delay = 0.0
+	normal_clear.spawn_interval_range = Vector2(9999, 9999)
+	var normal_session = preload("res://Scripts/Management/management_session.gd").new("normal", 7)
+	normal_clear.management_session = normal_session
+	root.add_child(normal_clear)
+	normal_clear.set_physics_process(false)
+	normal_clear._finish(true)
+	_check(not ManagementRules.is_inferno_unlocked(SETTINGS_PATH),
+		"Clearing 7th battle on 常年 (normal) does not unlock Inferno")
+	normal_clear.free()
+	await process_frame
+
+	# Clearing battle 7 on hard MUST unlock inferno.
+	var hard_clear := BATTLE.instantiate() as Node2D
+	hard_clear.show_opening_dialogue = false
+	hard_clear.story_enabled = false
+	hard_clear.gate_launch_time = 0.0
+	hard_clear.end_delay = 0.0
+	hard_clear.spawn_interval_range = Vector2(9999, 9999)
+	var hard_session = preload("res://Scripts/Management/management_session.gd").new("hard", 7)
+	hard_clear.management_session = hard_session
+	root.add_child(hard_clear)
+	hard_clear.set_physics_process(false)
+	hard_clear._finish(true)
+	_check(ManagementRules.is_inferno_unlocked(SETTINGS_PATH),
+		"Clearing 7th battle on 警年 (hard) unlocks Inferno permanently")
+	hard_clear.free()
+	await process_frame
+
+	# 2. Unlocked menu UI: 4th option visible, two 1.1-2.0 step 0.1 sliders default 1.1, fits 1280x720.
+	menu = MAIN_MENU.instantiate() as Control
+	root.add_child(menu)
+	await process_frame
+	menu.size = Vector2(1280, 720)
+	await process_frame
+	(menu.get_node("%Start") as Button).pressed.emit()
+	await process_frame
+	inferno_btn = menu.get_node("%DifficultyInferno") as Button
+	inferno_box = menu.get_node("%InfernoSettings") as Control
+	var cost_slider := menu.get_node("%InfernoCostSlider") as HSlider
+	var hull_slider := menu.get_node("%InfernoHullSlider") as HSlider
+	var cost_label := menu.get_node("%InfernoCostValue") as Label
+	var hull_label := menu.get_node("%InfernoHullValue") as Label
+	_check(inferno_btn.visible and not inferno_box.visible,
+		"Unlocked Inferno appears as 4th difficulty option and keeps sliders hidden until selected")
+	_check(is_equal_approx(cost_slider.min_value, 1.1) and is_equal_approx(cost_slider.max_value, 2.0)
+		and is_equal_approx(cost_slider.step, 0.1) and is_equal_approx(cost_slider.value, 1.1)
+		and is_equal_approx(hull_slider.min_value, 1.1) and is_equal_approx(hull_slider.max_value, 2.0)
+		and is_equal_approx(hull_slider.step, 0.1) and is_equal_approx(hull_slider.value, 1.1),
+		"Both Inferno sliders default to 1.1 with range 1.1-2.0 and step 0.1")
+	inferno_btn.pressed.emit()
+	await process_frame
+	_check(inferno_box.visible and menu._selected_difficulty == "inferno",
+		"Selecting Inferno reveals the two multiplier sliders")
+	cost_slider.value = 1.4
+	hull_slider.value = 1.7
+	await process_frame
+	_check(cost_label.text == "×1.4" and hull_label.text == "×1.7"
+		and is_equal_approx(menu._inferno_cost_multiplier, 1.4)
+		and is_equal_approx(menu._inferno_hull_multiplier, 1.7),
+		"Adjusting Inferno sliders updates labels and stored multipliers")
+	var panel_rect := (menu.get_node("%DifficultyPanel") as Control).get_global_rect()
+	_check(Rect2(Vector2.ZERO, Vector2(1280, 720)).encloses(panel_rect),
+		"Expanded Inferno difficulty modal fits cleanly within 1280x720 (%s)" % [panel_rect])
+	(menu.get_node("%DifficultyNormal") as Button).pressed.emit()
+	await process_frame
+	_check(not inferno_box.visible, "Switching back from Inferno hides the Inferno sliders")
+	menu.free()
+	await process_frame
+
+	# 3. Combat enemy hull HP multiplier scales ALL enemy hulls while preserving other parts.
+	var battle := BATTLE.instantiate() as Node2D
+	battle.show_opening_dialogue = false
+	battle.gate_launch_time = 0.0
+	battle.spawn_seed = 155827
+	battle.spawn_interval_range = Vector2(9999, 9999)
+	battle.difficulty = "inferno"
+	battle.cost_multiplier = 1.4
+	battle.enemy_hull_multiplier = 1.7
+	root.add_child(battle)
+	battle.set_physics_process(false)
+	for enemy_type in EnemySpawner.TYPES:
+		var cfg_enemy: EnemyShipConfig = EnemySpawner.TYPES[enemy_type]
+		var base_profile := cfg_enemy.build_damage_profile()
+		var base_hull := base_profile.max_hp[ShipParts.Part.HULL]
+		var base_sail := base_profile.max_hp[ShipParts.Part.SAIL]
+		var spawned: EnemyShip = battle.spawn_enemy(0, cfg_enemy, 900.0)
+		_check(is_equal_approx(spawned.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.7)
+			and is_equal_approx(spawned.combat.parts.hp(ShipParts.Part.HULL), base_hull * 1.7)
+			and is_equal_approx(spawned.combat.parts.max_hp(ShipParts.Part.SAIL), base_sail),
+			"Inferno 1.7x hull multiplier scales %s hull only (%.1f -> %.1f)" % [
+				cfg_enemy.display_name, base_hull, spawned.combat.parts.max_hp(ShipParts.Part.HULL)])
+	battle.free()
+	await process_frame

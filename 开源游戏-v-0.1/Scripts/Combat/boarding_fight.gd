@@ -303,7 +303,6 @@ func _finish(result: Result) -> void:
 	match result:
 		Result.WIN:
 			GameAudio.play(&"boarding_win")
-			morale_changed.emit(-10.0)
 		Result.LOSE:
 			GameAudio.play(&"boarding_lose")
 		Result.FLEE:

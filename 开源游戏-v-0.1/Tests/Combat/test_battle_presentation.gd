@@ -305,13 +305,14 @@ func _test_last_ship_replay_queue() -> void:
 	_check(results == [true], "The last sinking settles victory before replay playback finishes")
 	var captions: Array[String] = []
 	var deadline := Time.get_ticks_msec() + 6500
-	while is_instance_valid(caption) and Time.get_ticks_msec() < deadline:
-		if not caption.text.is_empty() and not captions.has(caption.text):
+	while is_instance_valid(battle) and battle.active_management_view() == null and Time.get_ticks_msec() < deadline:
+		if is_instance_valid(caption) and not caption.text.is_empty() and not captions.has(caption.text):
 			captions.append(caption.text)
 		await process_frame
-	_check(captions == ["帆：被破坏！", "舰体：被破坏！"] and is_instance_valid(current_scene)
-		and current_scene.scene_file_path == "res://Scenes/Management/management.tscn",
-		"Both final-ship clips play in order before the normal management scene takes over")
+	var overlay: Control = battle.active_management_view() if is_instance_valid(battle) else null
+	_check(captions == ["帆：被破坏！", "舰体：被破坏！"] and is_instance_valid(battle)
+		and overlay != null and overlay.scene_file_path == "res://Scenes/Management/management.tscn",
+		"Both final-ship clips play in order before the management overlay slides in over battle")
 	if is_instance_valid(current_scene):
 		current_scene.queue_free()
 	await process_frame

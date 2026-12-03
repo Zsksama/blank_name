@@ -172,10 +172,10 @@ func _run() -> void:
 	_expect(notices.size() == 2, "A new contact can notify after the first fight ends")
 	battle.get_node("Boarding").call("cancel")
 
-	battle.turret_lanes.assign([0, 1, 3, 4, 2, 2, 1, 3])
+	battle.turret_lanes.assign([0, 1, 3, 4, 2, 2, 1, 3, 0])
 	battle.build_turrets()
 	slots = battle._turrets.map(func(turret): return turret.lane_index)
-	_expect(slots == [0, 1, 3, 4, 2, 1], "Upgrades permit one water-gate cannon and at most six total")
+	_expect(slots == [0, 1, 3, 4, 2, 1, 3], "Upgrades permit one water-gate cannon and at most seven total")
 
 	var first: EnemyShip = battle.spawn_enemy(4)
 	first.position.x = 700.0
@@ -201,6 +201,7 @@ func _run() -> void:
 
 func _test_fortress_integration() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.difficulty = "normal"
 	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	root.add_child(battle)
@@ -390,39 +391,42 @@ func _test_next_battle_upgrades() -> void:
 			first_upgrade.free()
 		elif start.battle_id == 2:
 			var second_upgrade = _spawn_upgraded_battle(session)
-			_expect(second_upgrade._turrets.size() == 6 and is_equal_approx(second_upgrade.turret_fire_interval, 2.55),
-				"The second cannon rank keeps six mounts and cuts lane cooldown by fifteen percent")
+			_expect(second_upgrade._turrets.map(func(cannon): return cannon.lane_index) == [0, 1, 3, 4, 0, 4, 2]
+				and is_equal_approx(second_upgrade.turret_fire_interval, 2.55),
+				"The second cannon rank adds the water-gate mount and stacks the fifteen percent cooldown cut")
 			second_upgrade.free()
 
 	var battle = _spawn_upgraded_battle(session)
 	var player: PlayerShip = battle.get_node("PlayerShip")
 	var slots: Array = battle._turrets.map(func(cannon): return cannon.lane_index)
-	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4],
-		"Two cannon ranks keep six mounts independent of fortress durability")
+	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4, 2],
+		"Two cannon ranks mount seven cannons including the water gate independent of fortress durability")
 	_expect(is_equal_approx(battle.turret_fire_interval, 2.295) and is_equal_approx(battle.turret_damage, 7.8)
 		and is_equal_approx(battle.turret_fire_range, 544.8),
 		"Cannon damage, range and the two cooldown upgrades compose at battle start")
-	if slots.size() == 6:
+	if slots.size() == 7:
 		var muzzles: Array = battle._turrets.map(func(cannon): return cannon.muzzle_position())
 		_expect(muzzles[0] != muzzles[4] and muzzles[3] != muzzles[5],
 			"The outer-lane cannons fire from distinct mounts")
 		var lanes := battle.get_node("Lanes") as Lanes
-		for lane in [0, 1, 3, 4]:
+		for lane in [0, 1, 2, 3, 4]:
 			battle.spawn_enemy(lane, null, lanes.sea_left + 500.0)
 		battle._turret_timers.fill(0.0)
 		battle._update_turrets(0.0)
 		var shots := battle.get_node("Projectiles") as Node2D
-		_expect(shots.get_child_count() == 4, "Only one cannon per occupied lane fires in the first volley")
-		if shots.get_child_count() == 4:
+		_expect(shots.get_child_count() == 5, "Only one cannon per occupied lane fires in the first volley, including the water gate")
+		if shots.get_child_count() == 5:
 			_expect(shots.get_child(0).global_position.is_equal_approx(muzzles[0])
-				and shots.get_child(3).global_position.is_equal_approx(muzzles[3]),
-				"The first outer-lane shots leave the original mounts")
+				and shots.get_child(3).global_position.is_equal_approx(muzzles[3])
+				and shots.get_child(4).global_position.is_equal_approx(muzzles[6]),
+				"The first shots leave the original outer mounts and the new water-gate mount")
 			battle._update_turrets(battle.turret_fire_interval - 0.01)
-			_expect(shots.get_child_count() == 4, "Neither gun can fire during its lane's shared cooldown")
+			_expect(shots.get_child_count() == 5, "Neither gun can fire during its lane's shared cooldown")
 			battle._update_turrets(0.02)
-			_expect(shots.get_child_count() == 8 and shots.get_child(4).global_position.is_equal_approx(muzzles[4])
-				and shots.get_child(7).global_position.is_equal_approx(muzzles[5]),
-				"The next shot in each outer lane leaves the other mount")
+			_expect(shots.get_child_count() == 10 and shots.get_child(5).global_position.is_equal_approx(muzzles[4])
+				and shots.get_child(8).global_position.is_equal_approx(muzzles[5])
+				and shots.get_child(9).global_position.is_equal_approx(muzzles[6]),
+				"The next volley alternates the outer mounts while the water-gate cannon fires again")
 		player.position.x = 800.0
 		var boarder: EnemyShip = battle.spawn_enemy(player.lane_index, null, player.position.x)
 		var boarding := battle.get_node("Boarding") as BoardingFight
@@ -464,6 +468,7 @@ func _spawn_upgraded_battle(session: ManagementSession) -> Node:
 
 func _test_nested_fort_hits() -> void:
 	var battle = load("res://Scenes/battle.tscn").instantiate()
+	battle.difficulty = "normal"
 	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	root.add_child(battle)
