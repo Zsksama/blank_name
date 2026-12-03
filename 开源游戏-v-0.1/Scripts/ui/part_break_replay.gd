@@ -8,6 +8,7 @@ const SAMPLE_WINDOW := 1.2
 const MAX_SAMPLES := 24
 const MAX_WAITING := 3
 const PLAY_TIME := 0.8
+const BOSS_ARRIVAL_TIME := 2.0
 const BLACK_TRANSITION := 0.25
 const SLIDE_TIME := 0.18
 const HOLD_TIME := 0.72
@@ -78,10 +79,12 @@ class Clip:
 	var art_scale: Vector2
 	var zoom: float
 	var focus: Vector2
+	var is_boss_arrival: bool
 
-	func _init(history: ShipHistory, destroyed_part: ShipParts.Part, timestamp: float) -> void:
+	func _init(history: ShipHistory, destroyed_part: ShipParts.Part, timestamp: float, boss_arrival := false) -> void:
 		var ship := history.ship
 		var art := ship.combat.visual_sprite()
+		is_boss_arrival = boss_arrival
 		samples = history.samples.duplicate()
 		if samples.size() >= MAX_SAMPLES:
 			samples.pop_front()
@@ -126,6 +129,16 @@ func watch(ship: EnemyShip) -> void:
 	_histories[id] = ShipHistory.new(ship, _clock)
 	ship.combat.parts.parts_destroyed_by_player.connect(_on_parts_destroyed.bind(id))
 	ship.tree_exiting.connect(func(): _histories.erase(id), CONNECT_ONE_SHOT)
+
+
+func show_boss_arrival(ship: EnemyShip) -> void:
+	var history: ShipHistory = _histories.get(ship.get_instance_id())
+	if _suspended or history == null:
+		return
+	history.discard_expired(_clock)
+	_waiting.push_front(Clip.new(history, ShipParts.Part.HULL, _clock, true))
+	if _current == null:
+		_play_next()
 
 
 func set_suspended(value: bool) -> void:
@@ -185,19 +198,24 @@ func _play_next() -> void:
 	_current = _waiting.pop_front()
 	_art.scale = _current.art_scale
 	_crack.hide()
-	_caption.text = ""
+	_caption.text = "贼首" if _current.is_boss_arrival else ""
+	_caption.modulate.a = 0.0 if _current.is_boss_arrival else 1.0
 	_black.color.a = 0.0
 	_draw_pose(0.0)
 	_slide(0.0)
 	show()
 
-	_animation = create_tween()
+	_animation = create_tween().set_ignore_time_scale(_current.is_boss_arrival)
 	_animation.tween_method(_slide, 0.0, 1.0, SLIDE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_animation.tween_method(_draw_pose, 0.0, 1.0, play_time)
-	_animation.tween_property(_black, "color:a", 1.0, BLACK_TRANSITION * 0.5)
-	_animation.tween_callback(_freeze_pose)
-	_animation.tween_property(_black, "color:a", 0.0, BLACK_TRANSITION * 0.5)
-	_animation.tween_interval(HOLD_TIME)
+	if _current.is_boss_arrival:
+		_animation.parallel().tween_property(_caption, "modulate:a", 1.0, SLIDE_TIME)
+		_animation.tween_method(_draw_pose, 0.0, 1.0, BOSS_ARRIVAL_TIME)
+	else:
+		_animation.tween_method(_draw_pose, 0.0, 1.0, play_time)
+		_animation.tween_property(_black, "color:a", 1.0, BLACK_TRANSITION * 0.5)
+		_animation.tween_callback(_freeze_pose)
+		_animation.tween_property(_black, "color:a", 0.0, BLACK_TRANSITION * 0.5)
+		_animation.tween_interval(HOLD_TIME)
 	_animation.tween_method(_slide, 1.0, 0.0, SLIDE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_animation.tween_callback(_play_next)
 

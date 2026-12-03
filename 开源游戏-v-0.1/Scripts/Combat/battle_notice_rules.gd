@@ -1,5 +1,5 @@
 extends RefCounted
-## Popup copy from 71 · 战斗语音文本表 v1, in debug playback order.
+## 71 · 战斗语音文本表 v1，按调试轮播顺序排列。
 
 const TEXT := {
 	&"A1": "贼船出没",
@@ -48,10 +48,11 @@ const TEXT := {
 	&"G3-1": "看身后，灯还亮着",
 	&"G3-2": "人在垛口，城就立着",
 	&"G3-3": "再撑一阵，贼快退了",
+	&"boarding_approach": "贴近贼船，便能接舷",
 }
 
 const IMPORTANT := [&"A1", &"A2", &"A4", &"A5", &"I1", &"I2"]
-const BATTLE_ONCE := [&"A1", &"A2", &"A6", &"D2-2", &"E1", &"I1", &"I2"]
+const BATTLE_ONCE := [&"A1", &"A2", &"A6", &"D2-2", &"E1", &"I1", &"I2", &"boarding_approach"]
 const EVENT_VARIANTS := {
 	&"B1": [&"B1-1", &"B1-2"],
 	&"B2": [&"B2-1", &"B2-2", &"B2-3"],

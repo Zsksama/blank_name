@@ -3,6 +3,7 @@
 [ext_resource type="Theme" uid="uid://c2m3sd12rpfcb" path="res://Scenes/Management/management_theme.tres" id="1_theme"]
 [ext_resource type="Script" path="res://Scripts/ui/main_menu.gd" id="2_menu"]
 [ext_resource type="Texture2D" path="res://Assets/Art/Environment/sky_day.png" id="3_sky"]
+[ext_resource type="PackedScene" path="res://Scenes/settings_panel.tscn" id="4_settings"]
 
 [sub_resource type="SystemFont" id="Font_title"]
 font_names = PackedStringArray("STZhongsong", "Noto Serif CJK SC", "Songti SC", "SimSun")
@@ -147,7 +148,7 @@ theme_override_constants/separation = 10
 [node name="LanternIcon" type="TextureRect" parent="SafeMargin/LeftColumn/TitleBlock/LanternRow"]
 unique_name_in_owner = true
 texture_filter = 1
-custom_minimum_size = Vector2(64, 22)
+custom_minimum_size = Vector2(30, 44)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -393,159 +394,55 @@ theme_type_variation = &"Seal"
 theme_override_font_sizes/font_size = 19
 text = "确定"
 
-[node name="SettingsPanel" type="PanelContainer" parent="ModalScrim/Center"]
+[node name="SettingsPanel" parent="ModalScrim/Center" instance=ExtResource("4_settings")]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(468, 0)
+layout_mode = 2
+
+[node name="OverwritePanel" type="PanelContainer" parent="ModalScrim/Center"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(460, 0)
 layout_mode = 2
 theme_type_variation = &"Story"
 
-[node name="Margin" type="MarginContainer" parent="ModalScrim/Center/SettingsPanel"]
+[node name="Margin" type="MarginContainer" parent="ModalScrim/Center/OverwritePanel"]
 layout_mode = 2
 theme_override_constants/margin_left = 14
 theme_override_constants/margin_top = 10
 theme_override_constants/margin_right = 14
 theme_override_constants/margin_bottom = 12
 
-[node name="Content" type="VBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin"]
+[node name="Content" type="VBoxContainer" parent="ModalScrim/Center/OverwritePanel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Heading" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+[node name="Heading" type="Label" parent="ModalScrim/Center/OverwritePanel/Margin/Content"]
 layout_mode = 2
 theme_type_variation = &"Heading"
 theme_override_font_sizes/font_size = 26
-text = "系统设置"
+text = "覆盖战役存档？"
 horizontal_alignment = 1
 
-[node name="MasterRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+[node name="Hint" type="Label" parent="ModalScrim/Center/OverwritePanel/Margin/Content"]
 layout_mode = 2
-theme_override_constants/separation = 12
+text = "开始新战役将覆盖现有进度。"
+horizontal_alignment = 1
 
-[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
-custom_minimum_size = Vector2(68, 0)
-layout_mode = 2
-text = "总音量"
-
-[node name="MasterVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 26)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 4
-max_value = 100.0
-step = 1.0
-value = 80.0
-
-[node name="MasterValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/MasterRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(48, 0)
-layout_mode = 2
-text = "80%"
-horizontal_alignment = 2
-
-[node name="BgmRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
-custom_minimum_size = Vector2(68, 0)
-layout_mode = 2
-text = "音乐"
-
-[node name="BgmVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 26)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 4
-max_value = 100.0
-step = 1.0
-value = 70.0
-
-[node name="BgmValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/BgmRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(48, 0)
-layout_mode = 2
-text = "70%"
-horizontal_alignment = 2
-
-[node name="SfxRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
-custom_minimum_size = Vector2(68, 0)
-layout_mode = 2
-text = "音效"
-
-[node name="SfxVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 26)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 4
-max_value = 100.0
-step = 1.0
-value = 80.0
-
-[node name="SfxValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/SfxRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(48, 0)
-layout_mode = 2
-text = "80%"
-horizontal_alignment = 2
-
-[node name="VoiceRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
-custom_minimum_size = Vector2(68, 0)
-layout_mode = 2
-text = "配音"
-
-[node name="VoiceVolume" type="HSlider" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 26)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 4
-max_value = 100.0
-step = 1.0
-value = 90.0
-
-[node name="VoiceValue" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/VoiceRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(48, 0)
-layout_mode = 2
-text = "90%"
-horizontal_alignment = 2
-
-[node name="Divider" type="HSeparator" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
-layout_mode = 2
-
-[node name="FullscreenRow" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="Label" type="Label" parent="ModalScrim/Center/SettingsPanel/Margin/Content/FullscreenRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "全屏"
-
-[node name="FullscreenToggle" type="CheckButton" parent="ModalScrim/Center/SettingsPanel/Margin/Content/FullscreenRow"]
-unique_name_in_owner = true
-layout_mode = 2
-button_pressed = true
-text = "开"
-
-[node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/SettingsPanel/Margin/Content"]
+[node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/OverwritePanel/Margin/Content"]
 layout_mode = 2
 alignment = 2
+theme_override_constants/separation = 10
 
-[node name="SettingsClose" type="Button" parent="ModalScrim/Center/SettingsPanel/Margin/Content/Footer"]
+[node name="OverwriteCancel" type="Button" parent="ModalScrim/Center/OverwritePanel/Margin/Content/Footer"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(120, 40)
 layout_mode = 2
-text = "返回"
+text = "保留存档"
+
+[node name="OverwriteConfirm" type="Button" parent="ModalScrim/Center/OverwritePanel/Margin/Content/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 40)
+layout_mode = 2
+theme_type_variation = &"Seal"
+text = "开始新战役"

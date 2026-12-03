@@ -7,12 +7,21 @@ const ForgeQte := preload("res://Scripts/Management/management_forge_qte.gd")
 const RepairCard := preload("res://Scripts/Management/management_repair_card.gd")
 const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Session := preload("res://Scripts/Management/management_session.gd")
+const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
 const UpgradeTree := preload("res://Scripts/Management/management_upgrade_tree.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
+const CampaignDialogue := preload("res://Scripts/ui/campaign_dialogue.gd")
 const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
 const MATERIAL_ICON := preload("res://Assets/Art/UI/Management/materials.png")
 const SHIP_ART := preload("res://Assets/Art/Characters/ship_player.png")
 const FORT_ART := preload("res://Assets/Art/Environment/fort_coastal_intact.png")
+const STAGE_ART := {
+	Rules.Stage.STORY: preload("res://Assets/Art/UI/Management/Stages/stage_story.png"),
+	Rules.Stage.REGULAR: preload("res://Assets/Art/UI/Management/Stages/stage_regular.png"),
+	Rules.Stage.REPAIR: preload("res://Assets/Art/UI/Management/Stages/stage_repair.png"),
+	Rules.Stage.FORGE: preload("res://Assets/Art/UI/Management/Stages/stage_forge.png"),
+	Rules.Stage.UPGRADE: preload("res://Assets/Art/UI/Management/Stages/stage_upgrade.png"),
+}
 
 const FEEDBACK_SECONDS := 0.8
 const MUTED := Color("#4e594e")
@@ -24,6 +33,7 @@ const SCALAR_LABELS := {
 
 var _session: Session
 var _battle_scene: PackedScene
+var _campaign_autosave := false
 var _day := -1
 var _shown_stage := -1
 var _review_stage := -1
@@ -35,7 +45,6 @@ var _buttons: Dictionary[String, Button] = {}
 var _compass_buttons: Dictionary[String, Button] = {}
 var _status_values: Dictionary[String, Label] = {}
 var _status_titles: Dictionary[String, Label] = {}
-var _lamp_tier := ""
 var _last_mouse_choice: Button
 var _repair_ship: RepairCard
 var _repair_fort: RepairCard
@@ -43,10 +52,11 @@ var _forge_buttons: Dictionary[String, Button] = {}
 var _forge_selection: Array[String] = []
 var _last_forge_bonus := -1
 var _flytext: Dictionary[String, Label] = {}
+var _harbor_tween: Tween
 
 @onready var _supplies: HBoxContainer = %Supplies
 @onready var _defenses: HBoxContainer = %Defenses
-@onready var _light_art: TextureRect = %LightArt
+@onready var _light_art: LanternArt = %LightArt
 @onready var _light_value: Label = %LightValue
 @onready var _calendar_day: Label = %CalendarDay
 @onready var _stage_list: VBoxContainer = %StageList
@@ -81,6 +91,7 @@ var _flytext: Dictionary[String, Label] = {}
 
 func _ready() -> void:
 	_create_status_cells()
+	_story.autowrap_trim_flags = TextServer.BREAK_TRIM_END_EDGE_SPACES
 	_create_activity_controls()
 	_create_compass_choices()
 	for title in Rules.STAGE_TITLES:
@@ -98,8 +109,9 @@ func _ready() -> void:
 	_refresh()
 
 
-func bind_session(session: Session, battle_scene: PackedScene = null) -> void:
+func bind_session(session: Session, battle_scene: PackedScene = null, campaign_autosave: bool = false) -> void:
 	_battle_scene = battle_scene
+	_campaign_autosave = campaign_autosave
 	if _session == session:
 		return
 	if _session != null:
@@ -214,10 +226,9 @@ func _render_status(state: Dictionary) -> void:
 	for key in Rules.AMMO_NAMES:
 		_status_values[key].text = str(state.ammo[key])
 	var tier := Rules.light_tier(state.light)
-	if tier.id != _lamp_tier:
-		_lamp_tier = tier.id
-		_light_art.texture = LanternArt.frame(_lamp_tier)
+	_light_art.show_tier(tier.id)
 	_light_value.text = "灯火 · %s %d" % [tier.title, state.light]
+	_light_value.add_theme_color_override(&"font_color", LanternArt.TINTS[tier.id])
 	_light_value.tooltip_text = "%d / 100" % state.light
 	_calendar_day.text = "第 %d 日" % state.day
 
@@ -243,7 +254,7 @@ func _create_activity_controls() -> void:
 
 	var fort := AtlasTexture.new()
 	fort.atlas = FORT_ART
-	fort.region = Rect2(0, 45, 112, 260)
+	fort.region = Rect2(0, 90, 224, 520)
 	fort.filter_clip = true
 	_repair_fort = RepairCard.new()
 	_repair_fort.name = "RepairFort"
@@ -258,7 +269,8 @@ func _create_activity_controls() -> void:
 		button.custom_minimum_size.y = 52
 		button.icon = AmmoArt.BY_STOCK[kind]
 		button.expand_icon = true
-		button.add_theme_constant_override(&"icon_max_width", 34)
+		button.add_theme_constant_override(&"icon_max_width", 28)
+		button.add_theme_constant_override(&"h_separation", 6)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -295,9 +307,24 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 	_repair_options.visible = stage == Rules.Stage.REPAIR and not reviewing
 	_forge_options.visible = stage == Rules.Stage.FORGE and not reviewing
 	_upgrade_panel.visible = stage == Rules.Stage.UPGRADE
-	_harbor.visible = not _upgrade_panel.visible
+	_harbor.visible = true
+	var stage_tex: Texture2D = STAGE_ART.get(stage, STAGE_ART[Rules.Stage.STORY])
+	if _harbor.texture != stage_tex:
+		_harbor.texture = stage_tex
+		if _harbor_tween != null:
+			_harbor_tween.kill()
+		_harbor.modulate.a = 0.45
+		_harbor_tween = create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		_harbor_tween.tween_property(_harbor, "modulate:a", 1.0, 0.22)
+	_harbor.custom_minimum_size.y = 106 if _upgrade_panel.visible else 148
+	_harbor.size_flags_vertical = SIZE_FILL if _upgrade_panel.visible else SIZE_EXPAND_FILL
+	_event_title.custom_minimum_size.y = 28 if _upgrade_panel.visible else 38
+	_event_title.add_theme_font_size_override(&"font_size", 23 if _upgrade_panel.visible else 29)
 	_story_panel.size_flags_vertical = SIZE_FILL if _upgrade_panel.visible else SIZE_EXPAND_FILL
-	_story.custom_minimum_size.y = 24 if _upgrade_panel.visible else 44
+	_story.custom_minimum_size.y = 18 if _upgrade_panel.visible else 44
+	_story.add_theme_font_size_override(&"font_size", 14 if _upgrade_panel.visible else 17)
+	_story.horizontal_alignment = (
+		HORIZONTAL_ALIGNMENT_LEFT if stage == Rules.Stage.STORY and _session.story_enabled else HORIZONTAL_ALIGNMENT_CENTER)
 	for child in _choices.get_children():
 		_choices.remove_child(child)
 		child.queue_free()
@@ -311,7 +338,7 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 			var card := Rules.season_for(state.battle_id)
 			if _session.story_enabled:
 				_event_title.text = "%s · %s" % [card.date, card.title]
-				_story.text = card.story
+				_story.text = CampaignDialogue.indent_paragraphs(card.story)
 			else:
 				_event_title.text = "时令补给"
 				_story.text = "今日免费获得  %s" % _format_changes(card.reward, false)
@@ -618,6 +645,7 @@ func _render_ledger(scroll_to_latest: bool = false) -> void:
 	_next_entry.disabled = _ledger_index == _ledger.size() - 1
 
 	var lines := PackedStringArray()
+	_ledger_body.tooltip_text = ""
 	lines.append("[b]战果 · %s[/b]\n%s" % ["胜利" if page.won else "败退", _format_changes(page.battle_delta)])
 	if page.auto_fort_repair > 0:
 		lines.append("开战前修堡  [color=#276361]+%d[/color]" % page.auto_fort_repair)
@@ -629,6 +657,9 @@ func _render_ledger(scroll_to_latest: bool = false) -> void:
 		lines.append("\n" + title)
 		if not entry.delta.is_empty():
 			lines.append(_format_changes(entry.delta))
+		if entry.title == "入港补给":
+			lines.append("回港自动发物资，灯火越亮越多")
+			_ledger_body.tooltip_text = "入港时按灯火档位自动发放物资，账本列出本次实际收到的补给。"
 		if entry.has("bonus_delta"):
 			lines.append("民意加成  " + _format_changes(entry.bonus_delta))
 	_ledger_body.text = "\n".join(lines)
@@ -690,7 +721,12 @@ func _advance() -> void:
 		_refresh()
 		GameAudio.play(&"ui_management_page")
 		return
-	if _session.advance_stage() and _session.get_stage() != Rules.Stage.COMPLETE:
+	if not _session.advance_stage():
+		return
+	if _session.get_stage() == Rules.Stage.COMPLETE:
+		if _campaign_autosave and CampaignSave.write(_session.battle_checkpoint()) != OK:
+			push_warning("经营结算后的自动存档失败")
+	else:
 		GameAudio.play(&"ui_management_page")
 
 
@@ -714,6 +750,7 @@ func _depart() -> void:
 	if _battle_scene != null:
 		var battle := _battle_scene.instantiate()
 		battle.management_session = _session
+		battle.campaign_autosave = _campaign_autosave
 		var error := get_tree().change_scene_to_node(battle)
 		if error != OK:
 			battle.free()

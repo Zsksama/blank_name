@@ -5,7 +5,7 @@ extends Resource
 @export var max_hp := PackedFloat64Array([80.0, 100.0, 60.0, 10.0, 10.0])
 @export var sail_multipliers := Vector3(0.60, 1.80, 0.70)
 @export var hull_multipliers := Vector3(1.00, 0.25, 0.85)
-@export var cannon_multipliers := Vector3(0.85, 0.20, 0.95)
+@export var cannon_multipliers := Vector3(0.85, 0.75, 0.95)
 
 ## 两列分别对应舵和撞角。
 @export var hull_conduction_chance := Vector2(0.15, 0.10)

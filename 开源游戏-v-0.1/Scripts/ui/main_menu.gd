@@ -1,28 +1,13 @@
 extends Control
 
-const SHOW_CONTINUE := false
 const SHOW_CODEX := true
 
 const BATTLE_SCENE := "res://Scenes/battle.tscn"
 const CODEX_SCENE := "res://Scenes/codex.tscn"
-const SETTINGS_PATH := "user://settings.cfg"
-
-const DEFAULT_MASTER := 80
-const DEFAULT_BGM := 70
-const DEFAULT_SFX := 80
-const DEFAULT_VOICE := 90
-const DEFAULT_FULLSCREEN := true
 const DEFAULT_DIFFICULTY := "normal"
 
-const BUS_BASE_DB := {
-	&"Master": 0.0,
-	&"BGM": -6.0,
-	&"SFX": 0.0,
-	&"UI": -1.0,
-	&"Ambient": -4.0,
-	&"Voice": -6.0,
-}
-
+const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
+const SettingsPanel := preload("res://Scripts/ui/settings_panel.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const PlayerOars := preload("res://Scripts/Combat/player_oars.gd")
 const SHIP_SHEET := preload("res://Assets/Art/Characters/player_ship_sails.png")
@@ -58,7 +43,7 @@ class SeaShowcase extends Control:
 		_scrim_grad.gradient = grad
 		_fort_tex = AtlasTexture.new()
 		_fort_tex.atlas = FORT_ART
-		_fort_tex.region = Rect2(0, 0, 112, 360)
+		_fort_tex.region = Rect2(0, 0, 224, 720)
 		_fort_tex.filter_clip = true
 
 		var ship_frame := AtlasTexture.new()
@@ -216,7 +201,6 @@ class SeaShowcase extends Control:
 		return anim
 
 
-var _cfg := ConfigFile.new()
 var _selected_difficulty := DEFAULT_DIFFICULTY
 var _difficulty_group := ButtonGroup.new()
 var _difficulty_buttons: Dictionary[String, Button] = {}
@@ -238,17 +222,10 @@ var _return_focus: Control
 @onready var _difficulty_hard: Button = %DifficultyHard
 @onready var _difficulty_confirm: Button = %DifficultyConfirm
 @onready var _difficulty_cancel: Button = %DifficultyCancel
-@onready var _settings_panel: PanelContainer = %SettingsPanel
-@onready var _master_slider: HSlider = %MasterVolume
-@onready var _bgm_slider: HSlider = %BgmVolume
-@onready var _sfx_slider: HSlider = %SfxVolume
-@onready var _voice_slider: HSlider = %VoiceVolume
-@onready var _master_value: Label = %MasterValue
-@onready var _bgm_value: Label = %BgmValue
-@onready var _sfx_value: Label = %SfxValue
-@onready var _voice_value: Label = %VoiceValue
-@onready var _fullscreen_toggle: CheckButton = %FullscreenToggle
-@onready var _settings_close: Button = %SettingsClose
+@onready var _settings_panel: SettingsPanel = %SettingsPanel
+@onready var _overwrite_panel: PanelContainer = %OverwritePanel
+@onready var _overwrite_cancel: Button = %OverwriteCancel
+@onready var _overwrite_confirm: Button = %OverwriteConfirm
 
 
 func _ready() -> void:
@@ -259,7 +236,7 @@ func _ready() -> void:
 	showcase.name = "SeaShowcase"
 	_showcase_mount.add_child(showcase)
 
-	_continue_btn.visible = SHOW_CONTINUE
+	_continue_btn.visible = CampaignSave.load_session() != null
 	_codex_btn.visible = SHOW_CODEX
 
 	_start_btn.pressed.connect(_open_difficulty_modal)
@@ -281,24 +258,19 @@ func _ready() -> void:
 
 	_difficulty_confirm.pressed.connect(_confirm_difficulty)
 	_difficulty_cancel.pressed.connect(_close_modal)
-	_settings_close.pressed.connect(_close_modal)
+	_overwrite_cancel.pressed.connect(_close_modal)
+	_overwrite_confirm.pressed.connect(_start_campaign)
+	_settings_panel.close_requested.connect(_close_modal)
 	_modal_scrim.gui_input.connect(_on_scrim_input)
 
 	for btn in [
 		_start_btn, _continue_btn, _codex_btn, _settings_btn, _quit_btn,
 		_difficulty_easy, _difficulty_normal, _difficulty_hard,
-		_difficulty_confirm, _difficulty_cancel, _settings_close, _fullscreen_toggle,
+		_difficulty_confirm, _difficulty_cancel, _overwrite_confirm, _overwrite_cancel,
 	]:
 		GameAudio.bind_button(btn)
 
-	_master_slider.value_changed.connect(_on_master_changed)
-	_bgm_slider.value_changed.connect(_on_bgm_changed)
-	_sfx_slider.value_changed.connect(_on_sfx_changed)
-	_voice_slider.value_changed.connect(_on_voice_changed)
-	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
-	_style_volume_sliders()
-
-	_load_and_apply_settings(true)
+	_settings_panel.apply_startup_settings()
 	_play_title_intro()
 	_start_btn.grab_focus()
 
@@ -320,11 +292,8 @@ func _play_title_intro() -> void:
 
 
 func _open_difficulty_modal() -> void:
-	_active_modal = _difficulty_panel
 	_return_focus = _start_btn
-	_settings_panel.hide()
-	_difficulty_panel.show()
-	_modal_scrim.show()
+	_set_modal(_difficulty_panel)
 	_selected_difficulty = DEFAULT_DIFFICULTY
 	_difficulty_normal.button_pressed = true
 	_difficulty_normal.grab_focus()
@@ -345,14 +314,42 @@ func _on_difficulty_gui_input(event: InputEvent, diff_key: String) -> void:
 
 
 func _confirm_difficulty() -> void:
-	_cfg.load(SETTINGS_PATH)
-	_cfg.set_value("game", "difficulty", _selected_difficulty)
-	_cfg.save(SETTINGS_PATH)
-	get_tree().change_scene_to_file(BATTLE_SCENE)
+	if CampaignSave.load_session() != null:
+		_set_modal(_overwrite_panel)
+		_overwrite_cancel.grab_focus()
+	else:
+		_start_campaign()
+
+
+func _start_campaign() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SettingsPanel.SETTINGS_PATH)
+	cfg.set_value("game", "difficulty", _selected_difficulty)
+	cfg.save(SettingsPanel.SETTINGS_PATH)
+	_open_battle()
 
 
 func _continue_campaign() -> void:
-	pass
+	var session := CampaignSave.load_session()
+	if session == null:
+		_continue_btn.hide()
+		_start_btn.grab_focus()
+		return
+	_open_battle(session)
+
+
+func _open_battle(session: RefCounted = null) -> void:
+	var packed := load(BATTLE_SCENE) as PackedScene
+	var battle := packed.instantiate()
+	battle.campaign_autosave = true
+	battle.management_session = session
+	if session == null:
+		battle.difficulty = _selected_difficulty
+		battle.replace_autosave_on_open = true
+	var error := get_tree().change_scene_to_node(battle)
+	if error != OK:
+		battle.free()
+		push_error("无法进入战役（%d）" % error)
 
 
 func _open_codex() -> void:
@@ -361,24 +358,31 @@ func _open_codex() -> void:
 
 
 func _open_settings_modal() -> void:
-	_active_modal = _settings_panel
 	_return_focus = _settings_btn
-	_difficulty_panel.hide()
-	_settings_panel.show()
-	_modal_scrim.show()
-	_sync_settings_controls()
-	_master_slider.grab_focus()
+	_set_modal(_settings_panel)
+	_settings_panel.focus_first()
 
 
 func _close_modal() -> void:
-	_modal_scrim.hide()
-	_difficulty_panel.hide()
-	_settings_panel.hide()
-	_active_modal = null
+	if _active_modal == _overwrite_panel:
+		_set_modal(_difficulty_panel)
+		_difficulty_confirm.grab_focus()
+		return
+	_set_modal(null)
 	if is_instance_valid(_return_focus) and _return_focus.visible:
 		_return_focus.grab_focus()
 	else:
 		_start_btn.grab_focus()
+
+
+func _set_modal(panel: Control) -> void:
+	_active_modal = panel
+	_modal_scrim.visible = panel != null
+	_difficulty_panel.visible = panel == _difficulty_panel
+	_overwrite_panel.visible = panel == _overwrite_panel
+	_settings_panel.visible = panel == _settings_panel
+	for button: Button in %Actions.get_children():
+		button.focus_mode = Control.FOCUS_ALL if panel == null else Control.FOCUS_NONE
 
 
 func _on_scrim_input(event: InputEvent) -> void:
@@ -391,164 +395,3 @@ func _on_scrim_input(event: InputEvent) -> void:
 
 func _quit() -> void:
 	get_tree().quit()
-
-
-func _load_and_apply_settings(apply_window_mode: bool) -> void:
-	_cfg = ConfigFile.new()
-	_cfg.load(SETTINGS_PATH)
-	var master := clampi(int(_cfg.get_value("audio", "master", DEFAULT_MASTER)), 0, 100)
-	var bgm := clampi(int(_cfg.get_value("audio", "bgm", DEFAULT_BGM)), 0, 100)
-	var sfx := clampi(int(_cfg.get_value("audio", "sfx", DEFAULT_SFX)), 0, 100)
-	var voice := clampi(int(_cfg.get_value("audio", "voice", DEFAULT_VOICE)), 0, 100)
-	var fullscreen := bool(_cfg.get_value("display", "fullscreen", DEFAULT_FULLSCREEN))
-
-	_apply_bus_percent(&"Master", float(master))
-	_apply_bus_percent(&"BGM", float(bgm))
-	_apply_sfx_group(float(sfx))
-	_apply_bus_percent(&"Voice", float(voice))
-	if apply_window_mode and _should_apply_startup_window_mode():
-		_apply_fullscreen(fullscreen)
-	_sync_settings_controls()
-
-
-func _sync_settings_controls() -> void:
-	var master := clampi(int(_cfg.get_value("audio", "master", DEFAULT_MASTER)), 0, 100)
-	var bgm := clampi(int(_cfg.get_value("audio", "bgm", DEFAULT_BGM)), 0, 100)
-	var sfx := clampi(int(_cfg.get_value("audio", "sfx", DEFAULT_SFX)), 0, 100)
-	var voice := clampi(int(_cfg.get_value("audio", "voice", DEFAULT_VOICE)), 0, 100)
-	var fullscreen := bool(_cfg.get_value("display", "fullscreen", DEFAULT_FULLSCREEN))
-
-	_master_slider.set_value_no_signal(float(master))
-	_bgm_slider.set_value_no_signal(float(bgm))
-	_sfx_slider.set_value_no_signal(float(sfx))
-	_voice_slider.set_value_no_signal(float(voice))
-	_master_value.text = "%d%%" % master
-	_bgm_value.text = "%d%%" % bgm
-	_sfx_value.text = "%d%%" % sfx
-	_voice_value.text = "%d%%" % voice
-	_fullscreen_toggle.set_pressed_no_signal(fullscreen)
-	_fullscreen_toggle.text = "开" if fullscreen else "关"
-
-
-func _on_master_changed(value: float) -> void:
-	var pct := clampi(roundi(value), 0, 100)
-	_master_value.text = "%d%%" % pct
-	_apply_bus_percent(&"Master", float(pct))
-	_save_setting("audio", "master", pct)
-
-
-func _on_bgm_changed(value: float) -> void:
-	var pct := clampi(roundi(value), 0, 100)
-	_bgm_value.text = "%d%%" % pct
-	_apply_bus_percent(&"BGM", float(pct))
-	_save_setting("audio", "bgm", pct)
-
-
-func _on_sfx_changed(value: float) -> void:
-	var pct := clampi(roundi(value), 0, 100)
-	_sfx_value.text = "%d%%" % pct
-	_apply_sfx_group(float(pct))
-	_save_setting("audio", "sfx", pct)
-
-
-func _on_voice_changed(value: float) -> void:
-	var pct := clampi(roundi(value), 0, 100)
-	_voice_value.text = "%d%%" % pct
-	_apply_bus_percent(&"Voice", float(pct))
-	_save_setting("audio", "voice", pct)
-
-
-func _on_fullscreen_toggled(enabled: bool) -> void:
-	_fullscreen_toggle.text = "开" if enabled else "关"
-	_apply_fullscreen(enabled)
-	_save_setting("display", "fullscreen", enabled)
-
-
-func _save_setting(section: String, key: String, value: Variant) -> void:
-	_cfg.load(SETTINGS_PATH)
-	_cfg.set_value(section, key, value)
-	_cfg.save(SETTINGS_PATH)
-
-
-func _apply_sfx_group(percent: float) -> void:
-	for bus_name: StringName in [&"SFX", &"UI", &"Ambient"]:
-		_apply_bus_percent(bus_name, percent)
-
-
-static func _apply_bus_percent(bus_name: StringName, percent: float) -> void:
-	var index := AudioServer.get_bus_index(bus_name)
-	if index < 0:
-		return
-	var linear := clampf(percent / 100.0, 0.0, 1.0)
-	AudioServer.set_bus_mute(index, linear <= 0.0)
-	if linear > 0.0:
-		AudioServer.set_bus_volume_db(index, float(BUS_BASE_DB.get(bus_name, 0.0)) + linear_to_db(linear))
-
-
-static func _apply_fullscreen(enabled: bool) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED
-	if DisplayServer.window_get_mode() != mode:
-		DisplayServer.window_set_mode(mode)
-
-
-static func _should_apply_startup_window_mode() -> bool:
-	if DisplayServer.get_name() == "headless":
-		return false
-	for arg in OS.get_cmdline_args():
-		if arg == "--windowed" or arg == "-w" or arg == "--resolution" or arg.begins_with("--resolution="):
-			return false
-	return true
-
-
-func _style_volume_sliders() -> void:
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.82, 0.77, 0.66, 1.0)
-	track.border_width_left = 1
-	track.border_width_top = 1
-	track.border_width_right = 1
-	track.border_width_bottom = 1
-	track.border_color = Color(0.30, 0.27, 0.22, 0.9)
-	track.corner_radius_top_left = 4
-	track.corner_radius_top_right = 4
-	track.corner_radius_bottom_right = 4
-	track.corner_radius_bottom_left = 4
-	track.content_margin_top = 4.0
-	track.content_margin_bottom = 4.0
-
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.64, 0.20, 0.14, 1.0)
-	fill.corner_radius_top_left = 4
-	fill.corner_radius_top_right = 4
-	fill.corner_radius_bottom_right = 4
-	fill.corner_radius_bottom_left = 4
-	fill.content_margin_top = 4.0
-	fill.content_margin_bottom = 4.0
-
-	var fill_hi := fill.duplicate() as StyleBoxFlat
-	fill_hi.bg_color = Color(0.76, 0.27, 0.17, 1.0)
-
-	var knob := _make_knob_texture(Color(0.20, 0.17, 0.15, 1.0), Color(0.95, 0.85, 0.60, 1.0))
-	var knob_hi := _make_knob_texture(Color(0.58, 0.16, 0.11, 1.0), Color(1.0, 0.92, 0.68, 1.0))
-
-	for slider: HSlider in [_master_slider, _bgm_slider, _sfx_slider, _voice_slider]:
-		slider.add_theme_stylebox_override(&"slider", track)
-		slider.add_theme_stylebox_override(&"grabber_area", fill)
-		slider.add_theme_stylebox_override(&"grabber_area_highlight", fill_hi)
-		slider.add_theme_icon_override(&"grabber", knob)
-		slider.add_theme_icon_override(&"grabber_highlight", knob_hi)
-
-
-static func _make_knob_texture(outer: Color, inner: Color) -> ImageTexture:
-	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var center := Vector2(7.5, 7.5)
-	for y in range(16):
-		for x in range(16):
-			var d := Vector2(float(x), float(y)).distance_to(center)
-			if d <= 4.4:
-				img.set_pixel(x, y, inner)
-			elif d <= 7.0:
-				img.set_pixel(x, y, outer)
-	return ImageTexture.create_from_image(img)

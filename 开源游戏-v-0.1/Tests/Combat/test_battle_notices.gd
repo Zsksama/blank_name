@@ -25,7 +25,9 @@ func _run() -> void:
 		await _test_important_hooks()
 		await _test_fort_notice_once()
 		await _test_regular_layout_and_input()
+		await _test_boarding_approach()
 		await _test_idle_priority()
+		_test_debug_replay()
 	print("Battle notices checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(int(_failed > 0))
 
@@ -208,6 +210,45 @@ func _test_regular_layout_and_input() -> void:
 	battle.free()
 
 
+func _test_boarding_approach() -> void:
+	var battle = _battle()
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var boarding := battle.get_node("Boarding") as BoardingFight
+	var hud := battle.get_node("HUD") as BattleHUD
+	var regular := hud.get_node("BattleNotices/Regular")
+	var ship: EnemyShip = battle.spawn_enemy(player.lane_index, null, 1200.0)
+	await process_frame
+	await process_frame
+	hud.advance_battle_notices(1.6, battle.fortress_hp)
+	await process_frame
+	await process_frame
+	battle._check_boarding(0.0)
+	_check(not regular.has_node("boarding_approach"), "A distant ship cannot cue the boarding notice")
+	var part := ShipParts.Part.HULL
+	var gap := ship.combat.hitbox(part).position.x - player.combat.hitbox(part).end.x
+	ship.position.x -= gap - 14.0
+	ship.lane_index = (player.lane_index + 1) % ship.lanes.lane_count
+	battle._check_boarding(0.0)
+	_check(not regular.has_node("boarding_approach"), "A nearby ship in another lane cannot cue the boarding notice")
+	ship.lane_index = player.lane_index
+	battle._check_boarding(0.0)
+	var notice := regular.get_node_or_null("boarding_approach") as Control
+	_check(notice != null and not boarding.active and not player.controls_locked,
+		"Near same-lane hulls prompt boarding before contact without changing controls")
+	if notice != null:
+		_check((notice.get_node("Text") as Label).text.contains("接舷"), "The new notice explains how to board")
+		hud.dismiss_battle_notice(&"boarding_approach")
+	hud.advance_battle_notices(32.0, battle.fortress_hp)
+	await process_frame
+	await process_frame
+	hud.advance_battle_notices(1.6, battle.fortress_hp)
+	await process_frame
+	await process_frame
+	battle._check_boarding(0.0)
+	_check(not regular.has_node("boarding_approach"), "The same battle cannot display the approach notice again")
+	battle.free()
+
+
 func _test_idle_priority() -> void:
 	var battle = _battle()
 	var hud := battle.get_node("HUD")
@@ -224,4 +265,29 @@ func _test_idle_priority() -> void:
 	var regular := notices.get_node("Regular")
 	_check(regular.get_child_count() == 1 and regular.has_node("A3"),
 		"A combat event wins when an idle notice becomes due on the same frame")
+	battle.free()
+
+
+func _test_debug_replay() -> void:
+	if not OS.is_debug_build():
+		return
+	var battle = _battle()
+	var notices := battle.get_node("HUD/BattleNotices")
+	var regular := notices.get_node("Regular")
+	var important := notices.get_node("Important")
+	var f8 := InputEventKey.new()
+	f8.keycode = KEY_F8
+	f8.pressed = true
+	root.push_input(f8)
+	var cycle := notices.get("_debug_cycle") as Tween
+	_check(cycle != null, "F8 starts the display's debug playback")
+	if cycle != null:
+		cycle.pause()
+		var shown: Dictionary[StringName, bool] = {}
+		for step in range(47):
+			for panel in regular.get_children() + important.get_children():
+				shown[panel.name] = true
+			cycle.custom_step(1.1001)
+		_check(shown.size() == 47 and shown.has(&"D5-2") and shown.has(&"boarding_approach"),
+			"Playback shows the 46 original lines and the boarding approach line, measured %d" % shown.size())
 	battle.free()

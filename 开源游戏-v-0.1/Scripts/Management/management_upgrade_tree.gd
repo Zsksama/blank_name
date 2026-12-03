@@ -20,10 +20,10 @@ var _purchased_style: StyleBoxFlat
 func _ready() -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		var style := get_theme_stylebox(state, &"Button").duplicate() as StyleBox
-		style.content_margin_left = 2
-		style.content_margin_right = 2
-		style.content_margin_top = 1
-		style.content_margin_bottom = 1
+		style.content_margin_left = 3
+		style.content_margin_right = 3
+		style.content_margin_top = 2
+		style.content_margin_bottom = 2
 		_card_styles[state] = style
 	_purchased_style = _card_styles.disabled.duplicate() as StyleBoxFlat
 	_purchased_style.bg_color = Color("#e0e7ca")
@@ -32,7 +32,7 @@ func _ready() -> void:
 	var summary := HBoxContainer.new()
 	add_child(summary)
 	_balance.theme_type_variation = &"Heading"
-	_balance.add_theme_font_size_override("font_size", 19)
+	_balance.add_theme_font_size_override("font_size", 17)
 	_balance.size_flags_horizontal = SIZE_EXPAND_FILL
 	summary.add_child(_balance)
 	_opportunity.theme_type_variation = &"Muted"
@@ -40,34 +40,37 @@ func _ready() -> void:
 	add_child(HSeparator.new())
 
 	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 13)
+	columns.add_theme_constant_override("separation", 8)
 	add_child(columns)
 	for line in Upgrades.LINES:
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = SIZE_EXPAND_FILL
-		column.add_theme_constant_override("separation", 5)
+		column.add_theme_constant_override("separation", 3)
 		columns.add_child(column)
-		var heading := _heading(line, 18)
+		var heading := _heading(line, 16)
 		column.add_child(heading)
 		_headings[line] = heading
 		for branch: String in Upgrades.LINES[line]:
 			_add_branch(column, branch)
+	var bottom_pad := Control.new()
+	bottom_pad.custom_minimum_size.y = 8
+	add_child(bottom_pad)
 
 
 func _add_branch(column: VBoxContainer, branch: String) -> void:
 	var data: Dictionary = Upgrades.BRANCHES[branch]
 	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left", 16)
+	inset.add_theme_constant_override("margin_left", 8)
 	column.add_child(inset)
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation", 2)
 	inset.add_child(group)
-	var title := _heading("%s  %s" % [data.icon, data.title], 15)
+	var title := _heading("%s  %s" % [data.icon, data.title], 14)
 	group.add_child(title)
 	_branches[branch] = title
 
 	var ranks := HBoxContainer.new()
-	ranks.add_theme_constant_override("separation", 5)
+	ranks.add_theme_constant_override("separation", 3)
 	group.add_child(ranks)
 	var buttons: Array[Button] = []
 	for index in range(data.tiers.size()):
@@ -76,8 +79,8 @@ func _add_branch(column: VBoxContainer, branch: String) -> void:
 		button.name = "Upgrade_%s_%d" % [branch, rank]
 		button.accessibility_name = "%s 第 %d 档" % [data.title, rank]
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
-		button.custom_minimum_size.y = 55
-		button.add_theme_font_size_override("font_size", 12)
+		button.custom_minimum_size.y = 46
+		button.add_theme_font_size_override("font_size", 11)
 		button.clip_text = true
 		for state in _card_styles:
 			button.add_theme_stylebox_override(state, _card_styles[state])

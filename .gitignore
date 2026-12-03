@@ -1,6 +1,8 @@
-# 根目录只跟踪 Git 忽略规则和 Godot 游戏项目。
+# 根目录跟踪 Godot 工程、Dora 入口及源码许可。
 /*
 !/.gitignore
+!/LICENSE
+!/init.lua
 !/开源游戏-v-0.1/
 
 # Operating system metadata

@@ -7,25 +7,27 @@
 [ext_resource type="Texture2D" path="res://Assets/Art/Environment/fort_coastal_open.png" id="5_gone"]
 [ext_resource type="Script" path="res://Scripts/Combat/watchtower.gd" id="6_watch"]
 [ext_resource type="Script" path="res://Scripts/fort_wall.gd" id="7_wall"]
+[ext_resource type="Script" path="res://Scripts/Combat/fort_surf.gd" id="8_surf"]
+[ext_resource type="Script" path="res://Scripts/Combat/fort_gate.gd" id="9_gate"]
 
 [sub_resource type="AtlasTexture" id="Atlas_intact"]
 atlas = ExtResource("2_intact")
-region = Rect2(0, 0, 112, 360)
+region = Rect2(0, 0, 224, 720)
 filter_clip = true
 
 [sub_resource type="AtlasTexture" id="Atlas_damaged"]
 atlas = ExtResource("3_damaged")
-region = Rect2(0, 0, 296, 941)
+region = Rect2(0, 0, 224, 720)
 filter_clip = true
 
 [sub_resource type="AtlasTexture" id="Atlas_broken"]
 atlas = ExtResource("4_broken")
-region = Rect2(0, 0, 296, 941)
+region = Rect2(0, 0, 224, 720)
 filter_clip = true
 
 [sub_resource type="AtlasTexture" id="Atlas_open"]
 atlas = ExtResource("5_gone")
-region = Rect2(0, 0, 296, 941)
+region = Rect2(0, 0, 224, 720)
 filter_clip = true
 
 [node name="Fortress" type="Node2D" unique_id=1402792039]
@@ -37,6 +39,13 @@ damage_textures = Array[AtlasTexture]([SubResource("Atlas_intact"), SubResource(
 texture_filter = 1
 script = ExtResource("7_wall")
 texture = SubResource("Atlas_intact")
+draw_to_bottom_edge = true
+
+[node name="FortSurf" type="Node2D" parent="."]
+script = ExtResource("8_surf")
+
+[node name="FortGate" type="Node2D" parent="."]
+script = ExtResource("9_gate")
 
 [node name="Watchtower" type="Node2D" parent="."]
 script = ExtResource("6_watch")

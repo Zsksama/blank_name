@@ -40,9 +40,9 @@ func _run() -> void:
 
 func _test_level_rosters() -> void:
 	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
-	var budgets := [30, 42, 55, 68, 80, 95, 110]
+	var budgets := [30, 42, 55, 62, 84, 95, 110]
 	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
-	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5, 5, 5]]
+	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5]]
 	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
 	_check(EnemySpawner.LEVELS.size() == 7, "The production campaign has seven enemy rosters")
 	for index in range(mini(EnemySpawner.LEVELS.size(), budgets.size())):
@@ -58,7 +58,8 @@ func _test_level_rosters() -> void:
 			"Level %d has the attack number in its display name" % (index + 1))
 		_check(level.budget == budgets[index] and required_types == guaranteed[index]
 			and level.formation_pool == formations[index] and level.allowed_types == allowed,
-			"Level %d has the specified formation pool, budget, and free/eligible ships" % (index + 1))
+			"Level %d has the specified formation pool, budget and free/eligible ships (budget %d, required %s)"
+			% [index + 1, level.budget, required_types])
 		_check(level.time_of_day == ("day" if index < 3 else "night")
 			and (level.weather == "storm") == (index == 6)
 			and (level.wave_amplitude_scale() > 1.0) == (index == 6),
@@ -194,7 +195,7 @@ func _test_new_enemy_stats() -> void:
 	var expected := [
 		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
 		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
-		[EnemyShipConfig.Type.BOSS, [400.0, 1300.0, 1500.0, 30.0, 40.0, 400.0], 8.0, 260.0, 450.0, 300.0, 2.5, 25],
+		[EnemyShipConfig.Type.BOSS, [550.0, 1040.0, 1500.0, 30.0, 40.0, 550.0], 12.0, 260.0, 450.0, 300.0, 2.5, 25],
 	]
 	for stats: Array in expected:
 		var config: EnemyShipConfig = types.get(stats[0])
@@ -204,7 +205,8 @@ func _test_new_enemy_stats() -> void:
 		_check(config.build_damage_profile().max_hp == PackedFloat64Array(stats[1])
 			and config.speed == stats[2] and config.stop_distance == stats[3] and config.attack_range == stats[4]
 			and config.boarding_power == stats[5] and config.boarding_tonnage == stats[6] and config.cost == stats[7],
-			"%s uses the specified hit points, cost, movement, and boarding stats" % config.display_name)
+			"%s uses the specified combat stats (speed %.0f, HP %s)"
+			% [config.display_name, config.speed, config.build_damage_profile().max_hp])
 	var firepower_1: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_1)
 	var firepower_2: EnemyShipConfig = types.get(EnemyShipConfig.Type.FIREPOWER_2)
 	if firepower_1 != null and firepower_2 != null:
@@ -220,19 +222,23 @@ func _test_new_enemy_stats() -> void:
 func _test_retreat_speed() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
+	var expected := [3.0, 3.45, 4.8, 3.45, 3.45]
 	for config: EnemyShipConfig in EnemySpawner.TYPES.values():
 		if config.enemy_type == EnemyShipConfig.Type.BOSS:
 			continue
-		var ship: EnemyShip = battle.spawn_enemy(0, config, 850.0)
-		ship.combat.parts.set_hp(ShipParts.Part.SAIL, ship.combat.parts.max_hp(ShipParts.Part.SAIL) * 0.5)
-		ship.step(0.5, player.combat, 60.0, true)
-		var advance := 850.0 - ship.position.x
-		var turn_x := ship.position.x
-		ship.step(0.5, player.combat, 60.0, true, 0.09)
-		var retreat := ship.position.x - turn_x
-		_check(ship.action == EnemyShip.Action.FLEE and advance > 0.0 and is_equal_approx(retreat, 3.0 * advance),
-			"%s flees three times as fast as it advances with a damaged sail" % config.display_name)
-		ship.free()
+		for sail_fraction in [1.0, 0.5]:
+			var ship: EnemyShip = battle.spawn_enemy(0, config, 850.0)
+			ship.combat.parts.set_hp(ShipParts.Part.SAIL, ship.combat.parts.max_hp(ShipParts.Part.SAIL) * sail_fraction)
+			ship.step(0.5, player.combat, 60.0, true)
+			var advance := 850.0 - ship.position.x
+			var turn_x := ship.position.x
+			ship.step(0.5, player.combat, 60.0, true, 0.09)
+			var retreat := ship.position.x - turn_x
+			_check(ship.action == EnemyShip.Action.FLEE and advance > 0.0
+				and is_equal_approx(retreat, expected[config.enemy_type] * advance),
+				"%s uses its type-specific retreat multiplier at %.0f%% sail health, measured %.2f"
+				% [config.display_name, sail_fraction * 100.0, retreat / advance])
+			ship.free()
 	battle.free()
 
 

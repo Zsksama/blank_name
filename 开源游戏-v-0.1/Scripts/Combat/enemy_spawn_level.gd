@@ -10,6 +10,8 @@ enum Formation { NONE, SNAKE, BUTTERFLY }
 @export_range(0, 500, 1, "or_greater") var budget := 30
 @export var allowed_types: Array[EnemyShipConfig.Type] = []
 @export var must_spawn: Dictionary[EnemyShipConfig.Type, int] = {}
+## 有难度表时，用它覆盖必出名单的首领数量。
+@export var boss_counts_by_difficulty: Dictionary[String, int] = {}
 ## 开场优先派出的船型，有必出项则直接使用，否则从预算购买。
 @export var opening_types: Array[EnemyShipConfig.Type] = []
 @export var formation_pool: Array[Formation] = []

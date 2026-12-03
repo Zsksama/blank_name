@@ -17,6 +17,7 @@ const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const ManagementUpgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
 const CampaignDialogue := preload("res://Scripts/ui/campaign_dialogue.gd")
+const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
 const AMMO_KEYS := ["round", "chain", "grape"]
 const PART_KEYS := {
 	ShipParts.Part.HULL: "hull", ShipParts.Part.SAIL: "rigging", ShipParts.Part.CANNON: "guns",
@@ -25,7 +26,9 @@ const PART_KEYS := {
 const FORT_LIGHT_LOSS := [8, 12, 25]
 const MAX_TURRETS := 6
 const MORALE_DROP_TIME := 2.0
+const BOSS_MORALE_FLOOR := 0.15
 const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
+const BOARDING_NOTICE_DISTANCE := 24.0
 const BARRAGE_SHIP_REACH := 16.0
 const BARRAGE_WALL_REACH := 64.0
 const BARRAGE_SPLASH_STRENGTH := 2.5
@@ -116,7 +119,11 @@ var enemy_morale: float:
 		var remaining := float(enemy_total - enemies_defeated) / maxf(1.0, enemy_total)
 		for drop in _morale_drops:
 			remaining += drop.x * (drop.y / MORALE_DROP_TIME)
-		return clampf(remaining + morale_bias, 0.01, 1.0)
+		var morale := remaining + morale_bias
+		if morale < BOSS_MORALE_FLOOR and _spawner != null \
+			and (_spawner.has_pending_boss() or not _live_bosses().is_empty()):
+			return BOSS_MORALE_FLOOR
+		return clampf(morale, 0.01, 1.0)
 var morale_bias := 0.0
 var enemies_defeated := 0
 var spawn_level: EnemySpawnLevel
@@ -126,6 +133,9 @@ var lamp_value: int = 0
 var defeats_left: int = 0
 var is_over: bool = false
 var management_session: ManagementSession
+var campaign_autosave := false
+var replace_autosave_on_open := false
+var _opening_checkpoint: Dictionary
 var show_opening_dialogue := true
 var _dialogue: CampaignDialogue
 var _intro_paused := false
@@ -139,13 +149,12 @@ var _enemy_arrival_announced := false
 var _fort_attack_announced := false
 var _visible_enemy_types: Dictionary[EnemyShipConfig.Type, bool] = {}
 var _visible_bosses: Dictionary[int, bool] = {}
-var _boss: EnemyShip
 var _boss_entrance_started := false
+var _boss_entrance_in_progress := false
 var _shown_boss_hints: Dictionary[String, bool] = {}
 var _boss_hint_tween: Tween
 var _slow_until_usec := 0
 var _normal_time_scale := 1.0
-var _entering_barrage: BossBarrage
 var _parts_destroyed := 0
 var _boarding_wins := 0
 var _difficulty_overridden := false
@@ -173,8 +182,11 @@ func _ready() -> void:
 	water_gate_lane = _lanes.clamp_lane_index(water_gate_lane)
 	_fit_fortress()
 	_apply_battle_start()
+	if campaign_autosave:
+		_opening_checkpoint = management_session.battle_checkpoint()
+		_save_opening_checkpoint()
 	_player.enable_part_break_audio()
-	_hud.bind(_player, _weapon)
+	_hud.bind(_player, _weapon, _save_opening_checkpoint)
 	_player.combat.parts.part_destroyed.connect(_on_player_part_destroyed)
 	_weapon.ammo_depleted.connect(_notify_battle.bind(&"D3"))
 	_turret_root.watchtower.target_locked.connect(_notify_battle.bind(&"D1"))
@@ -203,6 +215,17 @@ func _ready() -> void:
 		get_tree().paused = true
 	else:
 		_launch_player_from_gate()
+
+
+func _save_opening_checkpoint() -> Error:
+	if not campaign_autosave:
+		return OK
+	var error := CampaignSave.write(_opening_checkpoint, replace_autosave_on_open)
+	if error == OK:
+		replace_autosave_on_open = false
+	else:
+		push_warning("战役自动存档失败（%d）" % error)
+	return error
 
 
 func _exit_tree() -> void:
@@ -263,10 +286,12 @@ func _process(_delta: float) -> void:
 		_restore_battle_speed()
 	_crosshair.global_position = get_global_mouse_position()
 	_crosshair.visible = not is_over and not _boarding.active and not _hud.pointer_on_hud()
-	if not is_over and not _boarding.active and spawn_level.level_id == 7 and not _boss_entrance_started and _has_live_boss():
-		var foredeck := _boss.combat.get_global_transform_with_canvas() * Vector2(-_boss.combat.size.x * 0.25, 0.0)
-		if get_viewport_rect().has_point(foredeck):
-			_play_boss_entrance()
+	if not is_over and not _boarding.active and spawn_level.level_id == 7 and not _boss_entrance_started:
+		for boss in _live_bosses():
+			var foredeck := boss.combat.get_global_transform_with_canvas() * Vector2(-boss.combat.size.x * 0.25, 0.0)
+			if get_viewport_rect().has_point(foredeck):
+				_play_boss_entrance(boss)
+				break
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -344,7 +369,7 @@ func _update_spawn(delta: float) -> void:
 	for ship in _live_enemies():
 		counts[ship.lane_index] += 1
 	var suspended := _boarding.active or _boarding_spawn_suspended or get_tree().paused
-	for arrival in _spawner.advance(delta, counts, suspended, _has_live_boss()):
+	for arrival in _spawner.advance(delta, counts, suspended):
 		var x := maxf(spawn_x, get_viewport_rect().end.x + 50.0) + arrival.offset_x
 		var gap := arrival.config.min_gap if arrival.keep_entry_spacing else EnemyShip.MIN_FRIENDLY_GAP
 		x = _enemy_entry_x(arrival.lane, x, gap)
@@ -362,8 +387,8 @@ func _live_enemies() -> Array[EnemyShip]:
 	return live
 
 
-func _has_live_boss() -> bool:
-	return is_instance_valid(_boss) and _boss.combat.targetable
+func _live_bosses() -> Array[EnemyShip]:
+	return _live_enemies().filter(func(ship: EnemyShip) -> bool: return ship.config.enemy_type == EnemyShipConfig.Type.BOSS)
 
 
 func _enemy_entry_x(lane: int, x: float, gap: float) -> float:
@@ -400,7 +425,6 @@ func spawn_enemy(
 		_enemy_arrival_announced = true
 		_notify_battle(&"A1")
 	if ship.config.enemy_type == EnemyShipConfig.Type.BOSS:
-		_boss = ship
 		var barrage := ship.get_node("BossBarrage") as BossBarrage
 		barrage.waiting_for_entrance = spawn_level.level_id == 7 and not _boss_entrance_started
 		ship.barrage_fired.connect(_on_boss_barrage.bind(barrage))
@@ -578,11 +602,11 @@ func _notify_fort_damage(topic: StringName) -> void:
 		management_session.record_fort_notice(topic)
 
 
-func _play_boss_entrance() -> void:
+func _play_boss_entrance(boss: EnemyShip) -> void:
 	_boss_entrance_started = true
-	_boarding.show_boss_arrival(_boss.combat.aim_point())
+	_part_replay.show_boss_arrival(boss)
 	_slow_battle(BOSS_ENTRY_BEAT, 0.08)
-	_entering_barrage = _boss.get_node("BossBarrage") as BossBarrage
+	_boss_entrance_in_progress = true
 	GameAudio.play_music(&"bgm_boss", 0.3)
 	_show_boss_hint("arrival")
 
@@ -604,9 +628,12 @@ func _restore_battle_speed() -> void:
 		return
 	_slow_until_usec = 0
 	Engine.time_scale = _normal_time_scale
-	if is_instance_valid(_entering_barrage):
-		_entering_barrage.release_entrance()
-	_entering_barrage = null
+	if _boss_entrance_in_progress:
+		_boss_entrance_in_progress = false
+		for boss in _live_bosses():
+			var barrage := boss.get_node("BossBarrage") as BossBarrage
+			if barrage.waiting_for_entrance:
+				barrage.release_entrance()
 
 
 func _show_boss_hint(event: String) -> void:
@@ -638,10 +665,43 @@ func _gate_approach(ship_width: float) -> Vector2:
 	return _lanes.to_global(Vector2(_lanes.sea_left + ship_width * 0.5 + 26.0, _lanes.lane_bottom_y(water_gate_lane)))
 
 
+var _gate_anim_tween: Tween
+
+
 func _launch_player_from_gate() -> void:
 	var width := _player.combat.size.x
+	_animate_gate_for_launch(gate_launch_time)
 	await _player.sail_from_gate(water_gate_lane, _gate_berth(width), _gate_passage(),
 		_gate_approach(width), gate_launch_time)
+
+
+func _animate_gate_for_launch(duration: float) -> void:
+	if _gate_anim_tween != null:
+		_gate_anim_tween.kill()
+	if _turret_root == null:
+		return
+	if duration <= 0.0:
+		if _turret_root.damage_tier < 3:
+			_turret_root.set_gate_open(0.0)
+		return
+	# 开闸放船驶出，待船尾完全离开门洞后再缓缓落闸
+	_turret_root.open_water_gate(duration * 0.22)
+	_gate_anim_tween = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_gate_anim_tween.tween_interval(duration * 0.64)
+	_gate_anim_tween.tween_callback(_turret_root.close_water_gate.bind(duration * 0.24))
+
+
+func _animate_gate_for_return(duration: float) -> void:
+	if _gate_anim_tween != null:
+		_gate_anim_tween.kill()
+	if _turret_root == null or duration <= 0.0:
+		return
+	# 主角船转向进入水门航道前提前拉起水闸，完全入堡后再落闸关闭
+	_gate_anim_tween = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	_gate_anim_tween.tween_interval(duration * 0.36)
+	_gate_anim_tween.tween_callback(_turret_root.open_water_gate.bind(duration * 0.24))
+	_gate_anim_tween.tween_interval(duration * 0.64)
+	_gate_anim_tween.tween_callback(_turret_root.close_water_gate.bind(0.32))
 
 
 func _on_player_sunk(player: PlayerShip) -> void:
@@ -742,14 +802,21 @@ func _check_boarding(_delta: float) -> void:
 	var player_hull := _player.combat.hitbox(ShipParts.Part.HULL)
 	var candidate: EnemyShip
 	var nearest := INF
+	var close_to_contact := false
 	for child in _enemies.get_children():
 		var ship := child as EnemyShip
-		if ship == null or not _boarding.can_engage(ship) or _boarding_gap(ship, player_hull) > boarding_distance + 0.001:
+		if ship == null or not _boarding.can_engage(ship):
+			continue
+		var gap := _boarding_gap(ship, player_hull)
+		close_to_contact = close_to_contact or gap <= boarding_distance + BOARDING_NOTICE_DISTANCE
+		if gap > boarding_distance + 0.001:
 			continue
 		var center_distance := ship.combat.aim_point().distance_squared_to(player_hull.get_center())
 		if center_distance < nearest:
 			nearest = center_distance
 			candidate = ship
+	if close_to_contact:
+		_notify_battle(&"boarding_approach")
 	if candidate != null:
 		var direction := signf(candidate.global_position.x - _player.global_position.x)
 		var closing_speed := maxf(0.0, (_player.velocity.x - candidate.horizontal_speed) * direction)
@@ -792,8 +859,6 @@ func _on_boarding_morale_changed(points: float) -> void:
 
 func _begin_retreat_if_needed() -> void:
 	if is_over or _retreat_started or enemy_morale >= EnemyShip.RETREAT_MORALE_THRESHOLD:
-		return
-	if _has_live_boss() or _spawner.has_pending_boss():
 		return
 	_retreat_started = true
 	GameAudio.play(&"enemy_retreat_start")
@@ -909,19 +974,27 @@ func _finish(won: bool) -> void:
 		GameAudio.play(&"ui_battle_win")
 	on_battle_finished.emit(won, not won)
 	if reached_ending:
+		var can_retry := management_session.can_retry_defeat()
+		if campaign_autosave and can_retry:
+			if CampaignSave.write(management_session.battle_checkpoint()) != OK:
+				push_warning("无法保存重守此战的进度")
 		if story_enabled:
 			var ending := CampaignStory.ending(management_session.get_ending())
 			var report := management_session.get_battle_report()
 			ending.pages.append("战报\n沉敌数 %d　破坏部位数 %d　接舷胜场 %d" % [
 				report.enemies_sunk, report.parts_destroyed, report.boarding_wins])
 			_open_dialogue()
-			_dialogue.open_ending(ending.title, ending.pages, management_session.can_retry_defeat(), won)
+			_dialogue.open_ending(ending.title, ending.pages, can_retry, won)
+		else:
+			_on_ending_finished()
 		ending_reached.emit()
 		return
 	if won and not _player.combat.parts.is_sunk():
 		var width := _player.combat.size.x
+		var return_time := minf(end_delay, gate_launch_time)
 		_player.sail_back_to_gate(water_gate_lane, _gate_approach(width), _gate_passage(),
-			_gate_berth(width), minf(end_delay, gate_launch_time))
+			_gate_berth(width), return_time)
+		_animate_gate_for_return(return_time)
 	refresh_after_end(won)
 
 
@@ -931,6 +1004,7 @@ func _open_dialogue() -> void:
 	_dialogue = CampaignDialogue.new()
 	_dialogue.name = "CampaignDialogue"
 	_dialogue.intro_finished.connect(_on_briefing_finished)
+	_dialogue.ending_finished.connect(_on_ending_finished)
 	_dialogue.restart_requested.connect(_restart_campaign.bind(false))
 	_dialogue.retry_requested.connect(_restart_campaign.bind(true))
 	add_child(_dialogue)
@@ -949,6 +1023,13 @@ func _on_briefing_finished() -> void:
 		_launch_player_from_gate()
 
 
+func _on_ending_finished() -> void:
+	if campaign_autosave and not management_session.can_retry_defeat():
+		var error := CampaignSave.clear()
+		if error != OK:
+			push_warning("无法清除已结束的战役存档（%d）" % error)
+
+
 func _restart_campaign(retry: bool) -> void:
 	var packed := load(scene_file_path) as PackedScene
 	if packed == null:
@@ -956,6 +1037,8 @@ func _restart_campaign(retry: bool) -> void:
 	var next := packed.instantiate()
 	next.difficulty = _battle_start.difficulty
 	next.story_enabled = story_enabled
+	next.campaign_autosave = campaign_autosave
+	next.replace_autosave_on_open = not retry
 	if retry:
 		if management_session.retry_defeat().is_empty():
 			next.free()
@@ -980,7 +1063,7 @@ func refresh_after_end(won: bool) -> void:
 		return
 	var rest := packed.instantiate()
 	if rest.has_method("bind_session"):
-		rest.bind_session(management_session, load(scene_file_path) as PackedScene)
+		rest.bind_session(management_session, load(scene_file_path) as PackedScene, campaign_autosave)
 	var error := get_tree().change_scene_to_node(rest)
 	if error != OK:
 		rest.free()
@@ -990,11 +1073,11 @@ func refresh_after_end(won: bool) -> void:
 func _apply_battle_start() -> void:
 	if management_session == null:
 		var resolved := _resolve_difficulty()
-		difficulty = resolved
 		management_session = ManagementSession.new(resolved, 1, _ammo_snapshot())
 	story_enabled = story_enabled and management_session.story_enabled
 	management_session.story_enabled = story_enabled
 	_battle_start = management_session.retry_battle()
+	difficulty = _battle_start.difficulty
 	lamp_value = _battle_start.light
 	defeats_left = _battle_start.defeats_left
 	var fort_level: int = _battle_start.fort_level

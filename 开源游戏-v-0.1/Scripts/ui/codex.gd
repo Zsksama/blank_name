@@ -1,5 +1,7 @@
 extends Control
 
+signal back_requested
+
 const MAIN_MENU_SCENE := "res://Scenes/main_menu.tscn"
 const CodexData := preload("res://Scripts/ui/codex_data.gd")
 const CodexStage := preload("res://Scripts/ui/codex_stage.gd")
@@ -40,10 +42,16 @@ var _stage: CodexStage
 @onready var _detail_meta: HBoxContainer = %DetailMeta
 @onready var _detail_sections: VBoxContainer = %DetailSections
 @onready var _footer_count: Label = %FooterCount
+@onready var _footer_hint: Label = %FooterHint
 
 
 func _ready() -> void:
-	GameAudio.stop_music(0.35)
+	if back_requested.has_connections():
+		_back_btn.text = "返回暂停 · Esc"
+		_footer_hint.text = _footer_hint.text.replace("返回主菜单", "返回暂停")
+		_back_btn.grab_focus()
+	else:
+		GameAudio.stop_music(0.35)
 	_stage = CodexStage.new()
 	_stage.name = "CodexStage"
 	_stage_frame.add_child(_stage)
@@ -69,7 +77,7 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
+	if not is_visible_in_tree() or not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	var key: Key = event.keycode
 	if key == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
@@ -291,4 +299,7 @@ func _make_section_card(section: Dictionary) -> PanelContainer:
 
 
 func _return_to_menu() -> void:
-	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
+	if back_requested.has_connections():
+		back_requested.emit()
+	else:
+		get_tree().change_scene_to_file(MAIN_MENU_SCENE)

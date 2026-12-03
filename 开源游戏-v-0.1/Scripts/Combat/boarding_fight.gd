@@ -477,36 +477,6 @@ func _set_presentation(show_boarding: bool, animate_camera: bool = true) -> void
 	_animate_camera(show_boarding, animate_camera)
 
 
-func show_boss_arrival(focus: Vector2) -> void:
-	if active or _camera.enabled:
-		return
-	_previous_camera = get_viewport().get_camera_2d()
-	_camera.enabled = true
-	_camera.make_current()
-	_position_boss_camera(0.0, focus)
-	_camera_tween = create_tween().set_ignore_time_scale(true).set_trans(Tween.TRANS_SINE)
-	_camera_tween.tween_method(_position_boss_camera.bind(focus), 0.0, 1.0, 0.12)
-	_camera_tween.tween_method(_position_boss_camera.bind(focus), 1.0, 0.0, 0.34)
-	_camera_tween.tween_callback(_restore_camera)
-
-
-func _position_boss_camera(weight: float, focus: Vector2) -> void:
-	var size := get_viewport().get_visible_rect().size
-	var zoom := 1.0 + 0.095 * weight
-	var half_visible := size / (2.0 * zoom)
-	var center := size * 0.5
-	var shake := Vector2(sin(weight * TAU * 2.0), cos(weight * TAU * 2.0)) * 3.0 * weight
-	var offset := (focus - center) * 0.13
-	# Leave enough room on the right to see both sails at the start of the entrance.
-	offset.x = maxf(offset.x, focus.x - size.x * 0.86)
-	offset = (offset * weight + shake).max(half_visible - center)
-	offset.y = minf(offset.y, center.y - half_visible.y)
-	_weather.set_camera_margin(maxf(0.0, center.x + offset.x + half_visible.x - size.x))
-	_camera.zoom = Vector2.ONE * zoom
-	_camera.global_position = center + offset
-	_camera.force_update_scroll()
-
-
 func _animate_camera(focus_ships: bool, animate: bool) -> void:
 	_weather.set_camera_margin(0.0)
 	if _camera_tween != null:

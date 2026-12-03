@@ -7,6 +7,31 @@ const INITIAL_AMMO := preload("res://Scripts/Management/management_rules.gd").IN
 ## 原炮管贴图中的炮轴和炮口。贴图大小变动时仍按比例换算。
 const TEXTURE_PIVOT := Vector2(0.10, 0.54)
 const TEXTURE_MUZZLE := Vector2(0.92, 0.54)
+const AIM_FLASH_SECONDS := 0.16
+
+
+class LandingReticle extends Node2D:
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta, TAU)
+		queue_redraw()
+
+	func _draw() -> void:
+		var pulse := 1.0 + 0.08 * sin(_clock * 4.2)
+		var outline := Color("#10202ae0")
+		var light := Color("#ffecbc")
+		var rim := Color("#e0a958b8")
+		var radius := 6.2 * pulse
+		draw_arc(Vector2.ZERO, radius + 2.2, 0.0, TAU, 28, Color(rim, 0.35), 2.0, true)
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 28, outline, 3.2, true)
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 28, light, 1.4, true)
+		for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			draw_line(axis * (radius + 0.8), axis * (radius + 4.8), outline, 3.0, true)
+			draw_line(axis * (radius + 1.0), axis * (radius + 4.4), light, 1.4, true)
+		draw_circle(Vector2.ZERO, 1.8, light, true, -1.0, true)
 
 signal shot_requested(origin: Vector2, launch_velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo)
 signal fired(shots: int)
@@ -46,7 +71,11 @@ var _ship: Node2D
 var _combat: Node2D
 var _rest_pose: Transform2D
 var _line: Line2D
+var _reticle: LandingReticle
 var _preview_inputs: Array = []
+var _preview_flash_left := 0.0
+var _last_shot_origin := Vector2.ZERO
+var _last_shot_velocity := Vector2.ZERO
 var _turret_sprites: Array[Sprite2D] = []
 var _muzzle_points: Array[Vector2] = []
 var _pending_spread: Array[float] = []
@@ -66,8 +95,23 @@ func _ready() -> void:
 	if _line != null:
 		_line.top_level = true
 		_line.z_as_relative = false
+		_line.width = 3.5
+		_line.antialiased = true
+		var fade := Gradient.new()
+		fade.set_color(0, Color("#fff1c6e6"))
+		fade.set_color(1, Color("#f7c97c60"))
+		fade.add_point(0.59, Color("#f9e0a3bf"))
+		_line.gradient = fade
+		_reticle = LandingReticle.new()
+		_reticle.name = "LandingReticle"
+		_reticle.z_index = 2
+		_line.add_child(_reticle)
+		_line.hide()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED and _line != null:
+		_line.hide()
 
 func configure_turrets(box: CollisionShape2D) -> void:
 	var size := (box.shape as RectangleShape2D).size
@@ -95,6 +139,7 @@ func configure_turrets(box: CollisionShape2D) -> void:
 
 func _process(delta: float) -> void:
 	_update_aim(delta)
+	_preview_flash_left = maxf(0.0, _preview_flash_left - delta)
 	_update_preview()
 	_update_reload_labels()
 
@@ -204,7 +249,10 @@ func try_fire() -> void:
 	if fire_mode == 0:
 		ready.resize(1)
 	var speed: float = config.shell_speed[ammo_selected]
-	var heading_x := _shot_velocity(ready[0], speed).normalized().x
+	_last_shot_origin = muzzle_global(ready[0])
+	_last_shot_velocity = _shot_velocity(ready[0], speed)
+	_preview_flash_left = AIM_FLASH_SECONDS
+	var heading_x := _last_shot_velocity.normalized().x
 	for index in ready:
 		shot_requested.emit(muzzle_global(index), _shot_velocity(index, speed), _ship.lane_index, ammo_selected as ShipParts.Ammo)
 		_pending_spread[index] = _roll_spread()
@@ -263,18 +311,23 @@ func _update_reload_labels() -> void:
 func _update_preview() -> void:
 	if _line == null:
 		return
-	var lanes := get_tree().get_first_node_in_group("battle_lanes") as Lanes
-	_line.visible = (config != null and not _ship.controls_locked and _ship.combat.targetable and not _ship.is_switching()
-		and _ship.combat.parts.can_fire() and switch_lock <= 0.0 and not _turret_sprites.is_empty())
+	var flashing := _preview_flash_left > 0.0
+	_line.visible = (config != null and is_visible_in_tree() and not _ship.controls_locked
+		and _ship.combat.targetable and not _ship.is_switching() and _ship.combat.parts.can_fire()
+		and switch_lock <= 0.0 and not _turret_sprites.is_empty() and (flashing or ammo[ammo_selected] > 0)
+		and get_viewport().gui_get_hovered_control() == null and not get_tree().paused)
 	if not _line.visible:
 		return
+	var strength := _preview_flash_left / AIM_FLASH_SECONDS
+	_line.modulate = Color(1.0, 1.0 + 0.16 * strength, 1.0 + 0.35 * strength, lerpf(0.78, 1.0, strength))
+	var lanes := get_tree().get_first_node_in_group("battle_lanes") as Lanes
 	var ready := ready_turrets()
 	var index := 0 if ready.is_empty() else ready[0]
-	var start := muzzle_global(index)
+	var start := _last_shot_origin if flashing else muzzle_global(index)
 	var speed: float = config.shell_speed[ammo_selected]
 	var water_y := INF if lanes == null else lanes.to_global(Vector2(0.0, lanes.lane_bottom_y(_ship.lane_index))).y
 	var dt := 1.0 / float(Engine.physics_ticks_per_second)
-	var launch_velocity := _shot_velocity(index, speed)
+	var launch_velocity := _last_shot_velocity if flashing else _shot_velocity(index, speed)
 	var inputs := [start, launch_velocity, config.gravity, config.drag_k, dt, water_y, preview_max_points]
 	_line.z_index = _ship.z_index
 	if inputs == _preview_inputs:
@@ -287,3 +340,4 @@ func _update_preview() -> void:
 		var point := roundi(float(i) * (points.size() - 1) / (samples - 1))
 		preview.append(_line.to_local(points[point]))
 	_line.points = preview
+	_reticle.position = preview[-1]

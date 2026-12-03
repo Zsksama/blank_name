@@ -137,7 +137,7 @@ func _ready() -> void:
 		Visual.CANNONBALL:
 			if from_player:
 				_sprite.texture = AmmoArt.BY_TYPE[ammo]
-				_sprite.scale = Vector2(0.4, 0.4)
+				_sprite.scale = Vector2.ONE * (0.26 if ammo == ShipParts.Ammo.SOLID else 0.4)
 				_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				_sprite.material = PLAYER_AMMO_MATERIAL
 				if ammo == ShipParts.Ammo.EXPLOSIVE:

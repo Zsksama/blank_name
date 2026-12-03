@@ -4,6 +4,7 @@ extends Node2D
 
 const REFERENCE_SIZE := Vector2(112, 360)
 const GATE_SILL := Vector2(77, 222)
+const FOOT_ROWS := 24.0
 # 原图上的海侧石壁坐标，按航道顺序从上到下排列。
 const CANNON_POINTS := [
 	Vector2(101, 86),
@@ -17,8 +18,14 @@ const CANNON_POINTS := [
 	set(value):
 		texture = value
 		queue_redraw()
+@export var draw_to_bottom_edge := false
 
 var _art_scale := 2.0
+
+
+func _ready() -> void:
+	if draw_to_bottom_edge and not Engine.is_editor_hint():
+		get_viewport().size_changed.connect(queue_redraw)
 
 
 func fit_height(height: float) -> void:
@@ -35,8 +42,33 @@ func art_point(point: Vector2) -> Vector2:
 
 
 func _draw() -> void:
-	if texture != null and texture.atlas != null:
-		draw_texture_rect_region(texture.atlas, art_rect(), texture.region)
+	if texture == null or texture.atlas == null:
+		return
+	var bounds := art_rect()
+	draw_texture_rect_region(texture.atlas, bounds, texture.region)
+	if draw_to_bottom_edge and not Engine.is_editor_hint():
+		var view := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+		if view.end.y > bounds.end.y:
+			_draw_foot(bounds, view.end.y)
+
+
+func _draw_foot(bounds: Rect2, view_bottom: float) -> void:
+	# 镜像交替铺最后一段石墙，避免接缝。炮位和受击轮廓继续用原画幅。
+	var source := texture.region
+	var source_height := roundf(source.size.y * FOOT_ROWS / REFERENCE_SIZE.y)
+	source.position.y = source.end.y - source_height
+	source.size.y = source_height
+	var strip_height := source_height * bounds.size.y / texture.region.size.y
+	var strip := Rect2(0.0, 0.0, bounds.size.x, strip_height)
+	var top := bounds.end.y
+	var flipped := true
+	while top < view_bottom:
+		var origin_y := top + strip_height if flipped else top
+		draw_set_transform(Vector2(0.0, origin_y), 0.0, Vector2(1.0, -1.0 if flipped else 1.0))
+		draw_texture_rect_region(texture.atlas, strip, source)
+		top += strip_height
+		flipped = not flipped
+	draw_set_transform(Vector2.ZERO)
 
 
 ## 城墙从画面左缘连续铺到海侧。合并轮廓宽度相同的行，保留水门的内凹。

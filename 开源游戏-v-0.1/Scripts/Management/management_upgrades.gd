@@ -4,8 +4,8 @@ extends RefCounted
 enum Status { AVAILABLE, LOCKED, PURCHASED, UNAFFORDABLE }
 
 const FORT_BASE_RANGE := 454.0
-const FORT_REDUCTION_CAP := 0.60
-const FORT_REDUCTION_RANGES := [Vector2i.ZERO, Vector2i(1, 4), Vector2i(2, 6), Vector2i(4, 10)]
+const FORT_REDUCTION_CAP := 0.35
+const FORT_REDUCTION_RANGES := [Vector2i.ZERO, Vector2i(1, 3), Vector2i(2, 5), Vector2i(3, 7)]
 
 const LINES := {
 	"碉堡": ["A1", "A2", "A3", "A4", "A5"],

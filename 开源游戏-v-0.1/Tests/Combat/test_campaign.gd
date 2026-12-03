@@ -89,7 +89,7 @@ func _test_previous_fort_breach() -> void:
 	following.management_session = session
 	root.add_child(following)
 	body = following.find_child("DialogueText", true, false) as Label
-	_check(body != null and body.text.begins_with("头儿快看海东"),
+	_check(body != null and body.text.lstrip("　").begins_with("头儿快看海东"),
 		"A clean battle clears the breached-fort branch for the next briefing")
 	following.free()
 
@@ -111,6 +111,20 @@ func _test_water_gate_briefing() -> void:
 		if armed:
 			battle.turret_lanes.append(battle.water_gate_lane)
 		root.add_child(battle)
+		_check((battle._turrets_by_lane.get(battle.water_gate_lane, []) as Array).size() == int(armed),
+			"Rank two does not generate a water-gate mount unless the lane is explicitly armed")
+		var lanes := battle.get_node("Lanes") as Lanes
+		var shots := battle.get_node("Projectiles")
+		var range_end: float = lanes.sea_left + battle.turret_fire_range
+		var heavy: EnemyShip = battle.spawn_enemy(battle.water_gate_lane,
+			EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY], range_end + 20.0)
+		battle._update_turrets(10.0)
+		_check(shots.get_child_count() == 0, "Even an armed gate waits for an enemy within its range")
+		heavy.position.x = range_end - 20.0
+		battle._update_turrets(0.1)
+		var shot := shots.get_child(0) as Projectile if shots.get_child_count() > 0 else null
+		_check((shot != null and shot.lane_index == battle.water_gate_lane) if armed else shot == null,
+			"Only a mounted water-gate cannon fires at a heavy ship in the middle lane")
 		for step in range(4):
 			_send_key(KEY_ENTER)
 		var body := battle.find_child("DialogueText", true, false) as Label
@@ -131,7 +145,7 @@ func _test_ending_history() -> void:
 
 
 func _test_fort_reduction() -> void:
-	var expected := [Vector2(0, 0), Vector2(1, 4), Vector2(2, 6), Vector2(4, 10)]
+	var expected := [Vector2(0, 0), Vector2(1, 3), Vector2(2, 5), Vector2(3, 7)]
 	for rank in range(4):
 		var session := Session.new()
 		if rank > 0:
@@ -152,7 +166,7 @@ func _test_fort_reduction() -> void:
 		battle._rng.seed = 532
 		var low := INF
 		var high := -INF
-		var capped := true
+		var minimum_chip_damage := INF
 		for i in range(80):
 			battle.fortress_hp = battle.fortress_hp_cap
 			battle._on_fortress_hit(20.0)
@@ -162,9 +176,10 @@ func _test_fort_reduction() -> void:
 			battle.fortress_hp = battle.fortress_hp_cap
 			battle._on_fortress_hit(4.0)
 			var inflicted: float = battle.fortress_hp_cap - battle.fortress_hp
-			capped = capped and inflicted >= 1.59 and inflicted <= 4.0
-		_check(Vector2(low, high) == expected[rank] and capped,
-			"Fortress rank %d applies its roll range and leaves at least forty percent of chip damage" % rank)
+			minimum_chip_damage = minf(minimum_chip_damage, inflicted)
+		_check(Vector2(low, high) == expected[rank], "Fortress rank %d reduction measured %.0f–%.0f" % [rank, low, high])
+		_check(is_equal_approx(minimum_chip_damage, 2.6 if rank > 0 else 4.0),
+			"Fortress rank %d takes at least 65 percent of a four-point hit, measured %.1f" % [rank, minimum_chip_damage])
 		battle.free()
 
 

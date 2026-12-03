@@ -79,6 +79,7 @@ sea_left = 224.0
 script = ExtResource("13_sea")
 draw_to_left_edge = true
 draw_to_right_edge = true
+draw_to_bottom_edge = true
 
 [node name="Weather" type="Node" parent="." unique_id=589511684]
 script = ExtResource("16_weather")

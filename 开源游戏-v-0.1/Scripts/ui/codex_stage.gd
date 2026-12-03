@@ -187,10 +187,10 @@ func _clear_stage() -> void:
 
 func _build_cached_atlases() -> void:
 	var fort_specs := [
-		[FORT_INTACT, Rect2(0, 0, 112, 360)],
-		[FORT_DAMAGED, Rect2(0, 0, 296, 941)],
-		[FORT_BROKEN, Rect2(0, 0, 296, 941)],
-		[FORT_OPEN, Rect2(0, 0, 296, 941)],
+		[FORT_INTACT, Rect2(0, 0, 224, 720)],
+		[FORT_DAMAGED, Rect2(0, 0, 224, 720)],
+		[FORT_BROKEN, Rect2(0, 0, 224, 720)],
+		[FORT_OPEN, Rect2(0, 0, 224, 720)],
 	]
 	for spec: Array in fort_specs:
 		var atlas := AtlasTexture.new()
@@ -448,7 +448,7 @@ func _draw_lamp_showcase(view: Vector2) -> void:
 		var glow: Color = tiers[i][3]
 		draw_circle(Vector2(cx, cy), (26.0 + float(i) * 12.0) * pulse, Color(glow.r, glow.g, glow.b, 0.14 + float(i) * 0.08))
 		var tex := LanternArt.frame(tiers[i][0])
-		draw_texture_rect(tex, Rect2(cx - 48.0, cy - 17.0, 96.0, 33.0), false)
+		draw_texture_rect(tex, Rect2(cx - 24.0, cy - 36.0, 48.0, 72.0), false)
 		draw_string(font, Vector2(cx - 80.0, cy + 44.0), tiers[i][1], HORIZONTAL_ALIGNMENT_CENTER, 160.0, 17, glow)
 		draw_string(font, Vector2(cx - 95.0, cy + 66.0), tiers[i][2], HORIZONTAL_ALIGNMENT_CENTER, 190.0, 13, Color(0.88, 0.90, 0.86, 0.9))
 
@@ -586,7 +586,7 @@ func _draw_management_overlay(view: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_texture_rect(MATERIAL_ART, Rect2(view.x * 0.47 - 24.0, view.y * 0.22, 48.0, 44.0), false)
 	draw_texture_rect(HAMMER_ART, Rect2(view.x * 0.64 - 24.0, view.y * 0.20, 48.0, 48.0), false)
-	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 36.0, view.y * 0.28, 72.0, 25.0), false)
+	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 18.0, view.y * 0.19, 36.0, 54.0), false)
 
 
 func _draw_upgrades_overlay(view: Vector2) -> void:

@@ -9,6 +9,8 @@ const MAX_PER_BATCH := 5
 const MIN_SNAKE_SIZE := 4
 const OPENING_FRACTION := 0.2
 const CONCH_LEAD := 0.65
+const BOSS_ENTRY_INTERVAL := 6.0
+const BOSS_ENTRY_OFFSET := -20.0
 const DIFFICULTY_MULTIPLIERS := {"easy": 1.0, "normal": 1.5, "hard": 2.0}
 const TYPES: Dictionary[EnemyShipConfig.Type, EnemyShipConfig] = {
 	EnemyShipConfig.Type.FAST: preload("res://Data/Combat/enemy_fast.tres"),
@@ -88,12 +90,16 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 	_opening_ships.clear()
 	required.clear()
 	var free_ships: Array[EnemyShipConfig] = []
-	for type in level.must_spawn:
+	var guaranteed := level.must_spawn.duplicate()
+	if not level.boss_counts_by_difficulty.is_empty():
+		guaranteed[EnemyShipConfig.Type.BOSS] = level.boss_counts_by_difficulty.get(
+			difficulty, level.boss_counts_by_difficulty.get("normal", 0))
+	for type in guaranteed:
 		var config: EnemyShipConfig = TYPES.get(type)
 		if config == null:
 			continue
 		var destination := _opening_ships if type == EnemyShipConfig.Type.BOSS else free_ships
-		for i in range(level.must_spawn[type]):
+		for i in range(guaranteed[type]):
 			required.append(config)
 			destination.append(config)
 
@@ -143,12 +149,13 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 	])
 
 
-func advance(delta: float, occupied: PackedInt32Array, suspended: bool, boss_active := false) -> Array[Arrival]:
+func advance(delta: float, occupied: PackedInt32Array, suspended: bool) -> Array[Arrival]:
 	_cue.stream_paused = suspended
 	var entering: Array[Arrival] = []
 	if suspended:
 		return entering
 
+	_time_to_batch -= delta
 	if not _announced.is_empty():
 		_time_to_entry -= delta
 		var is_snake := _formation == EnemySpawnLevel.Formation.SNAKE
@@ -158,7 +165,9 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool, boss_act
 			for arrival in _announced:
 				if is_snake or _can_enter(arrival.lane, occupied):
 					_enter(arrival, occupied, entering)
-					boss_active = boss_active or arrival.config.enemy_type == EnemyShipConfig.Type.BOSS
+					if arrival.config.enemy_type == EnemyShipConfig.Type.BOSS \
+						and _opening_ships.has(TYPES[EnemyShipConfig.Type.BOSS]):
+						_time_to_batch = BOSS_ENTRY_INTERVAL - CONCH_LEAD
 				elif arrival.opens_battle:
 					_opening_ships.push_front(arrival.config)
 				else:
@@ -166,10 +175,9 @@ func advance(delta: float, occupied: PackedInt32Array, suspended: bool, boss_act
 			_announced.clear()
 
 	if _pool_size() > 0:
-		_time_to_batch -= delta
 		if _time_to_batch <= 0.0 and _announced.is_empty():
 			_time_to_batch = _next_interval()
-			_announced = _select_batch(occupied, boss_active)
+			_announced = _select_batch(occupied)
 			if not _announced.is_empty():
 				_time_to_entry = CONCH_LEAD
 				if _cue.stream != null:
@@ -205,7 +213,7 @@ func resolve_unspawned() -> int:
 	return reserve + announced
 
 
-func _select_batch(occupied: PackedInt32Array, boss_active := false) -> Array[Arrival]:
+func _select_batch(occupied: PackedInt32Array) -> Array[Arrival]:
 	_formation = EnemySpawnLevel.Formation.NONE
 	var empty: Array[Arrival] = []
 	var room := _room(occupied)
@@ -223,14 +231,14 @@ func _select_batch(occupied: PackedInt32Array, boss_active := false) -> Array[Ar
 			empty_lanes.append(lane)
 	if slots.is_empty():
 		return empty
-	# 首领单独入场。同场首领未沉没时，普通船仍可照常进场。
-	var opening_index := 0
-	while boss_active and opening_index < _opening_ships.size() \
-		and _opening_ships[opening_index].enemy_type == EnemyShipConfig.Type.BOSS:
-		opening_index += 1
-	if opening_index < _opening_ships.size():
-		var lane := open_lanes[_rng.randi_range(0, open_lanes.size() - 1)]
-		var arrival := Arrival.new(_opening_ships.pop_at(opening_index), lane, _rng.randf_range(-28.0, 0.0))
+	if not _opening_ships.is_empty():
+		var config: EnemyShipConfig = _opening_ships.pop_front()
+		var is_boss := config.enemy_type == EnemyShipConfig.Type.BOSS
+		# 首领优先走空道，保持每艘到达画面边缘所需的时间一致。
+		var lanes := empty_lanes if is_boss and not empty_lanes.is_empty() else open_lanes
+		var lane := lanes[_rng.randi_range(0, lanes.size() - 1)]
+		var offset := BOSS_ENTRY_OFFSET if is_boss else _rng.randf_range(-28.0, 0.0)
+		var arrival := Arrival.new(config, lane, offset)
 		arrival.opens_battle = true
 		return [arrival]
 

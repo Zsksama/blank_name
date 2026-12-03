@@ -15,6 +15,7 @@ func _run() -> void:
 	_test_template_and_overlap()
 	_test_targets_and_recoil()
 	_test_damage_and_conduction()
+	_test_explosive_push_at_right_edge()
 	_test_swept_hits()
 	_test_destroyed_firearms()
 	_test_retreat_and_sinking()
@@ -177,6 +178,8 @@ func _test_damage_and_conduction() -> void:
 	_check(parts.rng.state == rng_state and parts.hp(ShipParts.Part.RUDDER) == 10.0,
 		"A sail hit does not conduct damage")
 	_close(other.combat.parts.hp(ShipParts.Part.SAIL), 30.0, "Ship instances keep independent HP")
+	other.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.ANTI_SAIL, 8.0)
+	_close(other.combat.parts.hp(ShipParts.Part.CANNON), 32.0, "A base chain shot removes six HP from the gun deck")
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 32.5)
 	_close(parts.speed_multiplier(), 0.4, "A sail at the 10% boundary uses the destroyed multiplier")
 
@@ -224,6 +227,31 @@ func _test_damage_and_conduction() -> void:
 	configured.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 10.0)
 	_close(configured.combat.parts.hp(ShipParts.Part.RUDDER), 5.0, "A template tunes hull-to-rudder conduction separately")
 	_close(configured.combat.parts.hp(ShipParts.Part.RAM), 19.0, "A template tunes hull-to-ram conduction separately")
+	battle.free()
+
+
+func _test_explosive_push_at_right_edge() -> void:
+	var battle = _make_battle()
+	var config := EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY]
+	var sea := battle.get_node("Lanes") as Lanes
+	var edge := sea.sea_right - config.navigation_width * 0.5
+	var enemy: EnemyShip = battle.spawn_enemy(0, config, edge - 8.0)
+	var blast_point := enemy.combat.hitbox(ShipParts.Part.HULL).get_center() - Vector2(10.0, 0.0)
+	battle._on_player_shot(blast_point, Vector2.RIGHT, 0, ShipParts.Ammo.EXPLOSIVE)
+	var shell := _shots(battle).back() as Projectile
+	_close(shell.damage, 32.0, "The player launches a 32-damage explosive shell")
+	var combat_config := battle.get_node("CombatConfig") as CombatConfig
+	_check(combat_config.shell_speed == [640.0, 680.0, 620.0], "All three launch speeds retain their baseline values")
+	_check(shell._explode(blast_point), "The blast hits the ship near the right boundary")
+	_close(enemy.global_position.x, edge, "The rightward blast stops an advancing ship inside the right edge")
+	var retreat_edge := sea.sea_right + config.navigation_width * 0.5
+	var retreating: EnemyShip = battle.spawn_enemy(1, config, retreat_edge - 8.0)
+	retreating.action = EnemyShip.Action.FLEE
+	blast_point = retreating.combat.hitbox(ShipParts.Part.HULL).get_center() - Vector2(10.0, 0.0)
+	battle._on_player_shot(blast_point, Vector2.RIGHT, 1, ShipParts.Ammo.EXPLOSIVE)
+	shell = _shots(battle).back() as Projectile
+	_check(shell._explode(blast_point), "The blast hits an exiting ship in the next lane")
+	_close(retreating.global_position.x, retreat_edge + 24.0, "A rightward blast leaves a retreating ship free to exit")
 	battle.free()
 
 

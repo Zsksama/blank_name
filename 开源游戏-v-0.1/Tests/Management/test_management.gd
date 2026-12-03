@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Session := preload("res://Scripts/Management/management_session.gd")
+const Rules := preload("res://Scripts/Management/management_rules.gd")
 
 var _checks := 0
 var _failures := 0
@@ -13,6 +14,7 @@ func _initialize() -> void:
 	_check_story_and_regular()
 	_check_repair()
 	_check_forge_and_departure()
+	_check_chain_forge_rounding()
 	_check_upgrade_exchange()
 	_check_upgrade_workshops()
 	_check_militia_reserve()
@@ -116,12 +118,12 @@ func _check_forge_and_departure() -> void:
 	kinds.clear()
 	_check(not session.finish_forge(NAN) and session.finish_forge(0.5)
 		and not session.finish_forge(0.5), "A valid stop settles the locked batch exactly once")
-	_check(session.get_state().ammo == {"round": 25, "chain": 28, "grape": 10}
-		and session.get_state().materials == 15, "Green grants 50 percent to all three selected types")
+	_check(session.get_state().ammo == {"round": 25, "chain": 22, "grape": 10}
+		and session.get_state().materials == 15, "Green applies the type-specific yield to the selected types")
 	_check(_items(session).size() == 5 and _items(session).back().bonus_percent == 50, "The batch posts one ledger entry")
 	_check(not session.begin_forge(["chain"]) and session.get_state().materials == 15,
 		"One batch exhausts the default limit even when materials remain")
-	var grades := [Vector2(0.36, 15), Vector2(0.9, 12)]
+	var grades := [Vector2(0.36, 10), Vector2(0.9, 8)]
 	for grade in grades:
 		var new_session := Session.new()
 		_enter_repair(new_session, _result())
@@ -141,7 +143,7 @@ func _check_forge_and_departure() -> void:
 	_check(session.advance_stage(), "Management can settle after multiple purchases")
 	var start: Dictionary = session.start_battle()
 	_check(start.get("battle_id") == 2 and start.get("fort_hp") == 200 and start.get("fort_level") == 2
-		and start.get("ammo") == {"round": 25, "chain": 28, "grape": 10} and start.get("light") == 70,
+		and start.get("ammo") == {"round": 25, "chain": 22, "grape": 10} and start.get("light") == 70,
 		"BattleStart carries immediately settled resources and one automatic fort repair")
 	if start.is_empty():
 		return
@@ -161,6 +163,15 @@ func _check_forge_and_departure() -> void:
 	session.advance_stage()
 	session.advance_stage()
 	_check(session.begin_forge(["chain"]) and session.finish_forge(0.9), "A new rest restores the forge allowance")
+
+
+func _check_chain_forge_rounding() -> void:
+	var rank_two := {"upgrade_ranks": {"C3": 2}}
+	var yields := [Rules.forge_yield(rank_two, "round", 50), Rules.forge_yield(rank_two, "chain", 50),
+		Rules.forge_yield(rank_two, "grape", 50)]
+	_check(yields == [14, 15, 7], "Rank two and green output is [14, 15, 7], measured %s" % [yields])
+	var unbonused := Rules.forge_yield(rank_two, "chain")
+	_check(unbonused == 10, "Rank two still grants 10 chain on a missed QTE, measured %d" % unbonused)
 
 
 func _check_upgrade_exchange() -> void:
@@ -222,7 +233,7 @@ func _check_upgrade_workshops() -> void:
 	var before: Dictionary = session.get_state().ammo
 	_check(session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
 		and session.begin_forge(["chain"]) and session.finish_forge(0.9) and not session.begin_forge(["round"])
-		and session.get_state().ammo == {"round": before.round + 15, "chain": before.chain + 38, "grape": before.grape + 7},
+		and session.get_state().ammo == {"round": before.round + 15, "chain": before.chain + 26, "grape": before.grape + 7},
 		"Rank three adds a second batch and applies cumulative output before QTE rounding")
 	session.advance_stage()
 	_check(_buy(session, "C4", 2), "The second repair rank can be purchased in the next opportunity")

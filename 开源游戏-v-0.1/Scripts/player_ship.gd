@@ -2,6 +2,9 @@ class_name PlayerShip
 extends CharacterBody2D
 
 const Oars := preload("res://Scripts/Combat/player_oars.gd")
+const ShipWake := preload("res://Scripts/Combat/ship_wake.gd")
+const SAIL_ART := preload("res://Assets/Art/Characters/player_ship_sails.png")
+const SAIL_WIND := preload("res://Scripts/Combat/player_sail_wind.gdshader")
 
 signal sunk(ship: PlayerShip)
 signal lane_change_finished
@@ -52,6 +55,11 @@ var _gate_rowing_direction := 1.0
 var _sink_tween: Tween
 var _boarding_release_frame := -2
 var _intact_ship_texture: Texture2D
+var _base_ship_material: Material
+var _wake := ShipWake.new()
+var _sail_motion := ShaderMaterial.new()
+var _wind_time := 0.0
+var _wind_strength := 0.0
 var _part_break_audio_enabled := false
 var _part_conditions: Array[int] = []
 
@@ -63,6 +71,7 @@ var _part_conditions: Array[int] = []
 func _ready() -> void:
 	var sprite := combat.visual_sprite()
 	_intact_ship_texture = sprite.texture
+	_base_ship_material = sprite.material
 	var ship_size := _intact_ship_texture.get_size() * ship_scale
 	combat.configure(damage_profile, ship_size, 1.0)
 	combat.configure_damage_art(null, null, hull_burn_texture, Rect2())
@@ -79,6 +88,12 @@ func _ready() -> void:
 	collider.position.y = combat.position.y
 	_weapon.configure_turrets(combat.get_node("Hitboxes/hit_cannon") as CollisionShape2D)
 	_lanes = get_node_or_null(lanes_path) as Lanes
+	var water_y := art_keel_y - waterline_submerge / ship_scale
+	_wake.configure(_lanes, Vector2(-27.0, water_y - 6.0), Vector2(27.0, water_y))
+	sprite.add_child(_wake)
+	_sail_motion.shader = SAIL_WIND
+	_update_sail_art(ShipParts.Part.SAIL, combat.parts.hp(ShipParts.Part.SAIL),
+		combat.parts.condition(ShipParts.Part.SAIL))
 	if _lanes != null:
 		combat.lane_index = maxi(_lanes.lane_index_at_bottom_y(global_position.y), 0)
 		_lanes.register_ship(combat)
@@ -116,7 +131,14 @@ func _update_sail_art(part: ShipParts.Part, _hp: float, condition: ShipParts.Con
 		texture = torn_ship_texture
 	elif condition == ShipParts.Condition.DESTROYED and ruined_ship_texture != null:
 		texture = ruined_ship_texture
-	combat.visual_sprite().texture = texture
+	var sprite := combat.visual_sprite()
+	sprite.texture = texture
+	var frame := texture as AtlasTexture
+	if frame != null and frame.atlas == SAIL_ART and frame.region.size == Vector2(64.0, 64.0):
+		_sail_motion.set_shader_parameter(&"frame_origin", frame.region.position)
+		sprite.material = _sail_motion
+	else:
+		sprite.material = _base_ship_material
 
 
 func _process(delta: float) -> void:
@@ -128,6 +150,15 @@ func _process(delta: float) -> void:
 		if is_zero_approx(direction) and (is_switching() or not is_zero_approx(velocity.y)):
 			direction = 1.0
 	_oars.update_stroke(delta, direction)
+	var underway := not is_zero_approx(direction)
+	if underway:
+		_wake.transform = Transform2D(Vector2(-direction, 0.0), Vector2.DOWN, Vector2.ZERO)
+	var speed := maxf(absf(velocity.x), move_speed * 0.5) if underway else 0.0
+	_wake.update_motion(delta, speed, move_speed, 0.4)
+	_wind_time = fmod(_wind_time + delta, TAU * 2.0)
+	_wind_strength = move_toward(_wind_strength, 1.4 if underway else 0.3, delta * 4.0)
+	_sail_motion.set_shader_parameter(&"wind_time", _wind_time)
+	_sail_motion.set_shader_parameter(&"wind_strength", _wind_strength)
 
 
 func _physics_process(delta: float) -> void:

@@ -82,8 +82,7 @@ func _test_menu_structure_and_modals() -> void:
 	var quit_btn := menu.get_node("%Quit") as Button
 	_check(start_btn.visible and settings_btn.visible and quit_btn.visible,
 		"Start, Settings, and Quit buttons are visible")
-	_check(not continue_btn.visible and not menu.SHOW_CONTINUE,
-		"Continue button exists and stays hidden via SHOW_CONTINUE = false")
+	_check(continue_btn.text == "继续", "The main menu includes the Continue action")
 	_check(codex_btn.visible == menu.SHOW_CODEX,
 		"Codex button visibility tracks SHOW_CODEX constant")
 	_check(menu.get_node("%Actions").get_child_count() == 5,
@@ -127,11 +126,12 @@ func _test_settings_persistence() -> void:
 
 	(menu.get_node("%Settings") as Button).pressed.emit()
 	await process_frame
-	var master := menu.get_node("%MasterVolume") as HSlider
-	var bgm := menu.get_node("%BgmVolume") as HSlider
-	var sfx := menu.get_node("%SfxVolume") as HSlider
-	var voice := menu.get_node("%VoiceVolume") as HSlider
-	var fullscreen := menu.get_node("%FullscreenToggle") as CheckButton
+	var panel := menu.get_node("%SettingsPanel")
+	var master := panel.get_node("%MasterVolume") as HSlider
+	var bgm := panel.get_node("%BgmVolume") as HSlider
+	var sfx := panel.get_node("%SfxVolume") as HSlider
+	var voice := panel.get_node("%VoiceVolume") as HSlider
+	var fullscreen := panel.get_node("%FullscreenToggle") as CheckButton
 	_check(int(master.value) == 80 and int(bgm.value) == 70 and int(sfx.value) == 80
 		and int(voice.value) == 90 and fullscreen.button_pressed,
 		"Fresh settings defaults match 80 / 70 / 80 / 90 / Fullscreen ON")
@@ -172,11 +172,12 @@ func _test_settings_persistence() -> void:
 	var reloaded := MAIN_MENU.instantiate() as Control
 	root.add_child(reloaded)
 	await process_frame
-	_check(int((reloaded.get_node("%MasterVolume") as HSlider).value) == 50
-		and int((reloaded.get_node("%BgmVolume") as HSlider).value) == 40
-		and int((reloaded.get_node("%SfxVolume") as HSlider).value) == 65
-		and int((reloaded.get_node("%VoiceVolume") as HSlider).value) == 60
-		and not (reloaded.get_node("%FullscreenToggle") as CheckButton).button_pressed,
+	panel = reloaded.get_node("%SettingsPanel")
+	_check(int((panel.get_node("%MasterVolume") as HSlider).value) == 50
+		and int((panel.get_node("%BgmVolume") as HSlider).value) == 40
+		and int((panel.get_node("%SfxVolume") as HSlider).value) == 65
+		and int((panel.get_node("%VoiceVolume") as HSlider).value) == 60
+		and not (panel.get_node("%FullscreenToggle") as CheckButton).button_pressed,
 		"All 5 settings persist cleanly in user://settings.cfg across restart")
 	reloaded.free()
 	await process_frame

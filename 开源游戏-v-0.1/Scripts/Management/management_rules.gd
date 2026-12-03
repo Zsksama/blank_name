@@ -20,6 +20,7 @@ const REPAIR_PERCENT := 5
 const FORGE_COST := 1
 const FORGE_BATCH_LIMIT := 1
 const FORGE_BASE_AMMO := {"round": 8, "chain": 12, "grape": 4}
+const CHAIN_FORGE_YIELD_PERCENT := 70
 const FORGE_ONE_WAY_SECONDS := 0.6
 const FORGE_GREEN_WIDTH := 0.12
 const FORGE_YELLOW_WIDTH := 0.12 # 单侧
@@ -164,8 +165,9 @@ static func forge_limit(state: Dictionary) -> int:
 
 static func forge_yield(state: Dictionary, kind: String, bonus_percent: int = 0) -> int:
 	var output: int = Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_yield_pct", 0)
+	var ammo_percent := CHAIN_FORGE_YIELD_PERCENT if kind == "chain" else 100
 	@warning_ignore("integer_division")
-	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) / 10000
+	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) * ammo_percent / 1_000_000
 
 
 static func forge_bonus_percent(position: float) -> int:

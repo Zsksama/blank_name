@@ -1,11 +1,13 @@
 extends CanvasLayer
 
 signal intro_finished
+signal ending_finished
 signal restart_requested
 signal retry_requested
 
 const PAPER_THEME := preload("res://Scenes/Management/management_theme.tres")
 const CHARACTERS_PER_SECOND := 34.0
+const PARAGRAPH_INDENT := "　　"
 
 var _pages := PackedStringArray()
 var _page := 0
@@ -61,6 +63,8 @@ func _ready() -> void:
 	_body = Label.new()
 	_body.name = "DialogueText"
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_body.autowrap_trim_flags = TextServer.BREAK_TRIM_END_EDGE_SPACES
+	_body.visible_characters_behavior = TextServer.VC_CHARS_AFTER_SHAPING
 	_body.custom_minimum_size.y = 58.0
 	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body.add_theme_font_size_override(&"font_size", 19)
@@ -108,9 +112,17 @@ func _present(title: String, pages: PackedStringArray, is_intro: bool) -> void:
 
 
 func _set_page() -> void:
-	_body.text = _pages[_page]
+	_body.text = indent_paragraphs(_pages[_page])
 	_body.visible_characters = 0
 	_revealed = 0.0
+
+
+static func indent_paragraphs(text: String) -> String:
+	var paragraphs := text.split("\n")
+	for index in paragraphs.size():
+		var paragraph := paragraphs[index].lstrip(" \t　")
+		paragraphs[index] = "" if paragraph.is_empty() else PARAGRAPH_INDENT + paragraph
+	return "\n".join(paragraphs)
 
 
 func _process(delta: float) -> void:
@@ -150,6 +162,7 @@ func _advance() -> void:
 		_next.hide()
 		_restart.show()
 		_retry.visible = _can_retry
+		ending_finished.emit()
 
 
 func _close_intro() -> void:
