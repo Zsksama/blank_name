@@ -1,0 +1,91 @@
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":18.1,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":18.1}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":18.1,"target":"E-02"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":21.4,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":21.5}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":21.5,"target":"E-02"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":25.4,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":25.5}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":25.5,"target":"E-02"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":29.4,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":29.5}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":29.5,"target":"E-02"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":31.1,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":31.2}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":31.2,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":32.8,"target":"player"}
+{"hp_loss":9.0,"kind":"hit","level":0,"part":"guns","t":35.6,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":35.9,"target":"player"}
+{"hp_loss":3.0,"kind":"hit","level":0,"part":"hull","t":36.7,"target":"E-02"}
+{"hp_loss":21.6,"kind":"hit","level":0,"part":"rigging","t":37.5,"target":"E-02"}
+{"hp_loss":1.8,"kind":"hit","level":0,"part":"hull","t":37.5,"target":"E-02"}
+{"hp_loss":3.0,"kind":"hit","level":0,"part":"hull","t":38.5,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":38.8,"target":"player"}
+{"hp_loss":8.4,"kind":"hit","level":0,"part":"rigging","t":39.4,"target":"E-02"}
+{"hp_loss":1.2,"kind":"hit","level":0,"part":"hull","t":39.4,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":43.4,"target":"player"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":46.1,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":46.2}
+{"hp_loss":30.0,"kind":"hit","level":0,"part":"hull","t":46.2,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":46.2,"target":"player"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":46.3,"target":"E-02"}
+{"hp_loss":2.4,"kind":"hit","level":0,"part":"rigging","t":47.4,"target":"player"}
+{"hp_loss":7.7,"kind":"hit","level":0,"part":"guns","t":48.3,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":49.2,"target":"E-02"}
+{"hp_loss":18.0,"kind":"hit","level":0,"part":"rigging","t":49.9,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":50.0}
+{"hp_loss":26.2,"kind":"hit","level":0,"part":"hull","t":50.0,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":50.3,"target":"player"}
+{"hp_loss":7.7,"kind":"hit","level":0,"part":"guns","t":52.0,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":52.0,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":52.4,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":54.1,"target":"player"}
+{"hp_loss":7.7,"kind":"hit","level":0,"part":"guns","t":54.7,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":54.9,"target":"E-02"}
+{"hp_loss":22.7,"kind":"hit","level":0,"part":"guns","t":54.9,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":55.0,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":55.5}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":57.8,"target":"E-02"}
+{"hp_loss":9.0,"kind":"hit","level":0,"part":"hull","t":57.8,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":58.7,"target":"E-02"}
+{"hp_loss":4.0,"kind":"hit","level":0,"part":"hull","t":59.0,"target":"player"}
+{"hp_loss":25.5,"kind":"hit","level":0,"part":"guns","t":59.7,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":60.2}
+{"hp_loss":3.5,"kind":"hit","level":0,"part":"guns","t":60.6,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":60.7}
+{"hp_loss":1.2,"kind":"hit","level":0,"part":"hull","t":60.7,"target":"E-02"}
+{"hp_loss":7.7,"kind":"hit","level":0,"part":"guns","t":61.3,"target":"E-02"}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":63.8,"target":"E-02"}
+{"hp_loss":7.7,"kind":"hit","level":0,"part":"guns","t":64.1,"target":"E-02"}
+{"hp_loss":17.6,"kind":"hit","level":0,"part":"guns","t":64.3,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":65.2}
+{"hp_loss":9.0,"kind":"hit","level":0,"part":"hull","t":66.7,"target":"E-02"}
+{"enemy":"E-02","how":"sunk","kind":"kill","level":0,"t":67.5}
+{"hp_loss":5.1,"kind":"hit","level":0,"part":"guns","t":69.3,"target":"E-02"}
+{"hp_loss":9.0,"kind":"hit","level":0,"part":"hull","t":69.5,"target":"E-02"}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":72.3}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":72.4}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":75.1}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":75.4}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":77.5}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":79.3}
+{"enemy":"E-02","how":"retreated","kind":"kill","level":0,"t":81.4}
+{"ammo_end":{"chain":25,"grape":10,"round":9},"ammo_start":{"chain":30,"grape":10,"round":20},"ammo_used":{"chain":5,"grape":0,"round":11},"by_fort_breach":false,"date":"第 1 次来犯","defeats_left":1,"difficulty":"hard","enemies_defeated":19,"enemy_total":20,"fort_cap":200.0,"fort_end":124.0,"fort_start":200.0,"kills":1,"kind":"battle","lamp_end":45,"lamp_start":45,"level":1,"parts_end":{"guns":54,"hull":45,"ram":20,"rigging":51,"rudder":31},"parts_lost":{"guns":6,"hull":55,"ram":20,"rigging":9,"rudder":9},"parts_start":{"guns":60,"hull":100,"ram":40,"rigging":60,"rudder":40},"seconds_engine":81.4,"seconds_wall":88.7,"time":"2026-12-03T20:14:56","won":true}
+{"ammo":{"chain":26,"grape":11,"round":11},"battle_id":1,"day":1,"event":"enter","fort_hp":124.0,"kind":"manage","light":45,"materials":11,"research":4,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"time":"2026-12-03T20:14:59","upgrade_ranks":{}}
+{"ammo":{"chain":26,"grape":11,"round":11},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"materials":2},"event":"action","fort_hp":124.0,"kind":"manage","light":45,"materials":13,"research":4,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"story","time":"2026-12-03T20:15:01","title":"抬关老爷","upgrade_ranks":{}}
+{"ammo":{"chain":31,"grape":12,"round":14},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"ammo":{"chain":5,"grape":1,"round":3},"light":10,"materials":5,"research":6},"event":"action","fort_hp":124.0,"kind":"manage","light":55,"materials":18,"research":10,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"regular","time":"2026-12-03T20:15:02","title":"平安度日","upgrade_ranks":{}}
+{"ammo":{"chain":31,"grape":12,"round":14},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"fort_hp":10,"materials":-1},"event":"action","fort_hp":134.0,"kind":"manage","light":55,"materials":17,"research":10,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"repair","time":"2026-12-03T20:15:03","title":"修理碉堡","upgrade_ranks":{}}
+{"ammo":{"chain":31,"grape":12,"round":14},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"fort_hp":10,"materials":-1},"event":"action","fort_hp":144.0,"kind":"manage","light":55,"materials":16,"research":10,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"repair","time":"2026-12-03T20:15:03","title":"修理碉堡","upgrade_ranks":{}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":50,"day":1,"delta":{"ammo":{"chain":12,"grape":6,"round":12},"materials":-3},"event":"action","fort_hp":144.0,"kind":"manage","light":55,"materials":13,"research":10,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"forge","time":"2026-12-03T20:15:08","title":"铸造弹药","upgrade_ranks":{}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"materials":-2,"research":1},"event":"action","fort_hp":144.0,"kind":"manage","light":55,"materials":11,"research":11,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:10","title":"招募匠户 · 第 1 档","upgrade_ranks":{"C2":1}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"materials":-4,"research":2},"event":"action","fort_hp":144.0,"kind":"manage","light":55,"materials":7,"research":13,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:11","title":"招募匠户 · 第 2 档","upgrade_ranks":{"C2":2}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"materials":-6,"research":3},"event":"action","fort_hp":144.0,"kind":"manage","light":55,"materials":1,"research":16,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:11","title":"招募匠户 · 第 3 档","upgrade_ranks":{"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"fort_hp":40,"fort_level":1,"research":-1},"event":"action","fort_hp":184.0,"kind":"manage","light":55,"materials":1,"research":15,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:12","title":"堡体 · 第 1 档","upgrade_ranks":{"A1":1,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"fort_hp":40,"fort_level":1,"research":-2},"event":"action","fort_hp":224.0,"kind":"manage","light":55,"materials":1,"research":13,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:12","title":"堡体 · 第 2 档","upgrade_ranks":{"A1":2,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"fort_hp":40,"fort_level":1,"research":-2},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":11,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:13","title":"堡体 · 第 3 档","upgrade_ranks":{"A1":3,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-1},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":10,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:14","title":"市集 · 第 1 档","upgrade_ranks":{"A1":3,"C1":1,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-2},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":8,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:14","title":"市集 · 第 2 档","upgrade_ranks":{"A1":3,"C1":2,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-2},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":6,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:14","title":"市集 · 第 3 档","upgrade_ranks":{"A1":3,"C1":3,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-2},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":4,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:16","title":"炮位 · 第 1 档","upgrade_ranks":{"A1":3,"A2":1,"C1":3,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-3},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":1,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:17","title":"炮位 · 第 2 档","upgrade_ranks":{"A1":3,"A2":2,"C1":3,"C2":3}}
+{"ammo":{"chain":43,"grape":18,"round":26},"battle_id":1,"bonus_percent":null,"day":1,"delta":{"research":-1},"event":"action","fort_hp":264.0,"kind":"manage","light":55,"materials":1,"research":0,"ship_hp":{"guns":54,"hull":45,"ram":20,"rigging":52,"rudder":32},"stage":"upgrade","time":"2026-12-03T20:15:19","title":"修理 · 第 1 档","upgrade_ranks":{"A1":3,"A2":2,"C1":3,"C2":3,"C4":1}}

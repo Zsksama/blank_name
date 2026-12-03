@@ -22,6 +22,7 @@ func _run() -> void:
 		_test_impacts(false, false)
 		_test_partial_dodge()
 		_test_boarding_splash()
+		_test_boss_morale_lock()
 		await _test_boss_sequence()
 		await _test_boss_hints()
 	else:
@@ -62,17 +63,17 @@ func _test_cancel() -> void:
 		return
 	var parts := boss.combat.parts
 	var second_sail := 5 as ShipParts.Part
-	_check(parts.max_hp(ShipParts.Part.SAIL) == 400.0 and parts.max_hp(second_sail) == 400.0
-		and parts.max_hp(ShipParts.Part.HULL) == 1300.0 and parts.max_hp(ShipParts.Part.CANNON) == 1500.0
+	_check(parts.max_hp(ShipParts.Part.SAIL) == 550.0 and parts.max_hp(second_sail) == 550.0
+		and parts.max_hp(ShipParts.Part.HULL) == 1040.0 and parts.max_hp(ShipParts.Part.CANNON) == 1500.0
 		and not boss.combat.hitbox(ShipParts.Part.SAIL).intersects(boss.combat.hitbox(second_sail)),
-		"The hull, both independent sails and the gun deck start at five times their old HP")
+		"The boss has 1040 hull, 550 HP per independent sail, and 1500 gun deck HP")
 	boss.step(0.01, player.combat, front, true)
 	boss.step(3.48, player.combat, front, true)
 	_check(not barrage.visible, "The first 3.5 seconds of charging have no red warning")
 	boss.step(0.03, player.combat, front, true)
 	_check(barrage.visible, "The red warning appears 2.5 seconds before firing")
 	boss.combat.receive_hit(second_sail, ShipParts.Ammo.ANTI_SAIL, 500.0)
-	_check(barrage.visible and parts.hp(ShipParts.Part.SAIL) == 400.0 and parts.hp(second_sail) == 0.0,
+	_check(barrage.visible and parts.hp(ShipParts.Part.SAIL) == 550.0 and parts.hp(second_sail) == 0.0,
 		"Destroying a sail leaves the other sail and the warning intact")
 	boss.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.SOLID, 1800.0)
 	boss.step(3.0, player.combat, front, true)
@@ -166,51 +167,72 @@ func _test_boarding_splash() -> void:
 	var boarding := battle.get_node("Boarding") as BoardingFight
 	boarding._apply_exchange_damage(boss.combat, 20.0)
 	var parts := boss.combat.parts
-	_check(parts.hp(ShipParts.Part.HULL) == 1280.0 and parts.hp(ShipParts.Part.SAIL) == 394.0
-		and parts.hp(ShipParts.Part.SECOND_SAIL) == 394.0,
+	_check(parts.hp(ShipParts.Part.HULL) == 1020.0 and parts.hp(ShipParts.Part.SAIL) == 544.0
+		and parts.hp(ShipParts.Part.SECOND_SAIL) == 544.0,
 		"Boarding applies the existing spill damage to both of the boss's sails")
 	battle.free()
 
 
-func _test_boss_sequence() -> void:
-	var battle := _setup(7, 1.0)
+func _test_boss_morale_lock() -> void:
+	var battle := _setup(7)
+	var escort: EnemyShip = battle.spawn_enemy(0, null, 850.0)
+	battle.morale_bias = -1.0
+	battle._physics_process(0.1)
+	_check(is_equal_approx(battle.enemy_morale, 0.15) and escort.action != EnemyShip.Action.FLEE,
+		"A pending boss keeps morale at 15%% and keeps the escort fighting, measured %.2f" % battle.enemy_morale)
+	battle._spawner.resolve_unspawned()
+	var first: EnemyShip = battle.spawn_enemy(1, load(BOSS), 900.0)
+	var later: EnemyShip = battle.spawn_enemy(3, load(BOSS), 1000.0)
+	later.combat.apply_raw_damage(ShipParts.Part.HULL, later.combat.parts.max_hp(ShipParts.Part.HULL))
+	battle._physics_process(0.1)
+	_check(is_equal_approx(battle.enemy_morale, 0.15) and not battle._retreat_started
+		and escort.action != EnemyShip.Action.FLEE,
+		"The older living boss holds the displayed morale and its escort after the latest arrival sinks, measured %.2f"
+		% battle.enemy_morale)
 	var player: PlayerShip = battle.get_node("PlayerShip")
-	var boss_count := 0
-	for wave in range(3):
-		var bosses := _live_bosses(battle)
-		for step in range(10):
-			if not bosses.is_empty():
-				break
-			battle._update_spawn(1.0)
-			bosses = _live_bosses(battle)
-		_check(bosses.size() == 1, "Boss %d arrives after its predecessor is sunk" % (wave + 1))
-		if bosses.size() != 1:
-			break
-		var boss := bosses[0]
-		boss_count += 1
-		var overlap := false
-		for step in range(6):
-			battle._update_spawn(1.0)
-			overlap = overlap or _live_bosses(battle).size() != 1
-		_check(not overlap, "A surviving boss holds the next boss in reserve")
-		if wave == 0:
-			battle.morale_bias = -1.0
-			battle._begin_retreat_if_needed()
-			boss.combat.parts.set_hp(ShipParts.Part.CANNON, 0.0)
-			boss.step(0.1, player.combat, _front(battle), true, battle.enemy_morale)
-			_check(boss.action != EnemyShip.Action.FLEE,
-				"Low morale cannot remove a boss whose gun deck has been destroyed")
-		boss.combat.apply_raw_damage(ShipParts.Part.HULL, 1300.0)
-		if wave < 2:
-			_check(not battle._victory_pending and not battle.is_over,
-				"The battle remains open while another boss is due")
-	_check(boss_count == 3 and _live_bosses(battle).is_empty(), "Exactly three bosses can be sunk in battle seven")
-	for escort: EnemyShip in battle._live_enemies():
-		escort.combat.apply_raw_damage(ShipParts.Part.HULL, 1000.0)
-	await process_frame
-	_check(battle.is_over and battle.management_session.get_ending() in ["dim", "vigil"],
-		"Sinking the third boss and clearing the escorts reaches the victory ending")
+	first.combat.parts.set_hp(ShipParts.Part.CANNON, 0.0)
+	first.step(0.1, player.combat, _front(battle), true, 0.01)
+	_check(first.action != EnemyShip.Action.FLEE, "The boss itself does not retreat even with a disabled gun deck")
+	first.combat.apply_raw_damage(ShipParts.Part.HULL, first.combat.parts.max_hp(ShipParts.Part.HULL))
+	battle._physics_process(0.1)
+	_check(battle.enemy_morale < 0.10 and battle._retreat_started and escort.action == EnemyShip.Action.FLEE,
+		"The escort can withdraw as soon as the only remaining boss sinks")
 	battle.free()
+
+
+func _test_boss_sequence() -> void:
+	for difficulty in ["easy", "normal", "hard"]:
+		var expected: int = {"easy": 1, "normal": 2, "hard": 3}[difficulty]
+		var battle := _setup(7, 6.0, difficulty)
+		var visible: Array[EnemyShip] = []
+		var entrance_times: Array[float] = []
+		for turn in range(300):
+			battle._physics_process(0.1)
+			for boss in _live_bosses(battle):
+				if boss.global_position.x <= root.get_visible_rect().end.x and not visible.has(boss):
+					visible.append(boss)
+					entrance_times.append(0.1 * (turn + 1))
+		var bosses := _live_bosses(battle)
+		print("Boss entrances · %s · combat seconds %s" % [difficulty, entrance_times])
+		_check(visible.size() == expected and bosses.size() == expected and not battle._spawner.has_pending_boss(),
+			"%s has exactly %d concurrent bosses on screen without sinking any, measured %s"
+			% [difficulty, expected, entrance_times])
+		for index in range(1, entrance_times.size()):
+			var gap := entrance_times[index] - entrance_times[index - 1]
+			_check(absf(gap - 6.0) < 0.15, "%s boss entrances are six seconds apart, measured %.2f" % [difficulty, gap])
+		if difficulty == "hard" and bosses.size() == expected:
+			battle.morale_bias = -1.0
+			bosses.reverse()
+			for boss in bosses:
+				boss.combat.apply_raw_damage(ShipParts.Part.HULL, boss.combat.parts.max_hp(ShipParts.Part.HULL))
+			for escort in battle._live_enemies():
+				escort.position.x = root.get_visible_rect().end.x + escort.config.navigation_width
+			battle._physics_process(0.1)
+			await process_frame
+			_check(battle.is_over and battle.kills == 3 and battle.enemies_defeated == battle.enemy_total
+				and battle.management_session.get_ending() in ["dim", "vigil"],
+				"Sinking all three bosses and making the escorts withdraw accounts for the entire final roster")
+		battle.free()
 
 
 func _live_bosses(battle: Node2D) -> Array[EnemyShip]:
@@ -292,13 +314,13 @@ func _test_boss_hints() -> void:
 	battle.free()
 
 
-func _setup(battle_id: int = 1, spawn_interval: float = 9999.0) -> Node2D:
+func _setup(battle_id: int = 1, spawn_interval: float = 9999.0, difficulty := "normal") -> Node2D:
 	var battle := BATTLE.instantiate()
 	battle.show_opening_dialogue = false
 	battle.gate_launch_time = 0.0
 	battle.spawn_seed = 20
 	battle.spawn_interval_range = Vector2(spawn_interval, spawn_interval)
-	battle.management_session = Session.new("normal", battle_id)
+	battle.management_session = Session.new(difficulty, battle_id)
 	root.add_child(battle)
 	battle.set_physics_process(false)
 	var player: PlayerShip = battle.get_node("PlayerShip")

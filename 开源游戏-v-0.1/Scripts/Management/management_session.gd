@@ -22,6 +22,7 @@ var _defeat_checkpoint: Dictionary
 var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
 var _fort_breached_this_battle := false
+var _fort_notices: Dictionary[StringName, bool] = {}
 
 
 func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
@@ -82,6 +83,14 @@ func get_battle_report() -> Dictionary:
 		for field in REPORT_FIELDS:
 			totals[field] += report.get(field, 0)
 	return totals
+
+
+func has_shown_fort_notice(topic: StringName) -> bool:
+	return _fort_notices.has(topic)
+
+
+func record_fort_notice(topic: StringName) -> void:
+	_fort_notices[topic] = true
 
 
 func select(event: String, choice: String) -> bool:
@@ -248,6 +257,55 @@ func retry_defeat() -> Dictionary:
 	_stage = Rules.Stage.BATTLE
 	changed.emit()
 	return retry_battle()
+
+
+## Captures the next playable battle opening, including the completed port ledger.
+func battle_checkpoint() -> Dictionary:
+	var state := _state.duplicate(true)
+	var ledger := get_ledger()
+	var repair := _auto_fort_repair
+	var previous_breach: bool = _battle_start.get("previous_fort_breach", false)
+	var breached := _fort_breached_this_battle
+	match _stage:
+		Rules.Stage.COMPLETE:
+			repair = Rules.auto_fort_repair(state, state.battle_id + 1)
+			state.fort_hp += repair
+			previous_breach = breached
+			breached = false
+		Rules.Stage.FINISHED:
+			if not can_retry_defeat():
+				return {}
+			state = _defeat_checkpoint.state.duplicate(true)
+			state.defeats_left = _state.defeats_left
+			repair = _defeat_checkpoint.auto_fort_repair
+			previous_breach = _defeat_checkpoint.start.previous_fort_breach
+			ledger.pop_back()
+		Rules.Stage.BATTLE:
+			pass
+		_:
+			return {}
+
+	var notices: Array[String] = []
+	for topic in _fort_notices:
+		notices.append(String(topic))
+	return {
+		"state": state, "ledger": ledger, "auto_fort_repair": repair,
+		"story_enabled": story_enabled, "previous_fort_breach": previous_breach,
+		"fort_breached_this_battle": breached, "fort_notices": notices,
+	}
+
+
+## Rebuilds the opening without applying repairs or paying port income again.
+func restore_battle_checkpoint(checkpoint: Dictionary) -> void:
+	_state = checkpoint.state
+	_ledger.assign(checkpoint.ledger)
+	story_enabled = checkpoint.story_enabled
+	_auto_fort_repair = checkpoint.auto_fort_repair
+	_fort_breached_this_battle = checkpoint.fort_breached_this_battle
+	for topic in checkpoint.fort_notices:
+		_fort_notices[StringName(topic)] = true
+	_battle_start = _make_battle_start(_state.battle_id + 1)
+	_battle_start.previous_fort_breach = checkpoint.previous_fort_breach
 
 
 ## Accepts the confirmed result once and pays port income when there is another battle.

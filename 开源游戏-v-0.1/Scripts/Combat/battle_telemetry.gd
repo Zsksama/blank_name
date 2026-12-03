@@ -25,6 +25,20 @@ var _battle_done_scene: Node = null
 var _manage_scene: Node = null
 var _manage_session: Object = null
 var _manage_state0 := {}
+var _pre_fort := -1.0
+var _pre_light := -1
+var _pre_ammo: Dictionary = {}
+var _pre_parts: Dictionary = {}
+var _last_fort := -1.0
+var _last_lamp := -1
+var _last_total := 0
+var _last_parts: Dictionary = {}
+var _last_ammo: Dictionary = {}
+var _hooked := false
+var _battle_kills := 0
+var _last_cap := 0.0
+var _last_level := 0
+var _last_date := ""
 var _manage_day := 0
 
 
@@ -45,7 +59,9 @@ func _poll_battle(delta: float) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
-	if not ("is_over" in scene) or not ("fortress_hp" in scene):
+	var over_v: Variant = scene.get("is_over")
+	var hp_v: Variant = scene.get("fortress_hp")
+	if over_v == null or hp_v == null:
 		return
 	if scene == _battle_done_scene:
 		return
@@ -54,70 +70,129 @@ func _poll_battle(delta: float) -> void:
 		_battle_t0 = Time.get_ticks_msec()
 		_battle_engine = 0.0
 		_battle_written = false
-		_battle_start = {
-			"fort": _fort(scene), "cap": float(scene.get("fortress_hp_cap") or 0.0),
-			"lamp": int(scene.get("lamp_value") or 0),
-			"ammo": _ammo(scene), "parts": _parts(scene),
-			"level": _level_id(scene), "date": _date_name(scene),
-			"difficulty": _difficulty(scene),
-		}
-		print("[记录] 开始记录战斗：第 %d 关" % int(_battle_start["level"]))
-		_hook_battle(scene)
-	if _battle == null:
-		return
-
+		_battle_start = {}
+		_hooked = false
 	_battle_engine += delta
-	if bool(_battle.get("is_over")) and not _battle_written:
+
+	# 每帧都读一遍（不依赖开局时序），存成 _last_*，结算时直接用
+	var lv: Variant = scene.get("spawn_level")
+	if lv != null:
+		_last_level = int(lv.get("level_id"))
+		_last_date = str(lv.get("display_name"))
+	var cap_v: Variant = scene.get("fortress_hp_cap")
+	if cap_v != null:
+		_last_cap = float(cap_v)
+	var lamp_v: Variant = scene.get("lamp_value")
+	if lamp_v != null:
+		_last_lamp = int(lamp_v)
+	var total_v: Variant = scene.get("enemy_total")
+	if total_v != null:
+		_last_total = int(total_v)
+	if not _hooked and _last_cap >= 10.0 and float(hp_v) > 1.0:
+		_hooked = true
+		_hook_battle(scene)
+		print("[telemetry] hooked: level=%d fort=%.0f/%.0f" % [_last_level, float(hp_v), _last_cap])
+	if not bool(over_v):
+		_last_fort = float(hp_v)
+		var p_now: Dictionary = _parts(scene)
+		if not p_now.is_empty():
+			_last_parts = p_now
+		var a_now: Dictionary = _ammo(scene)
+		if not a_now.is_empty():
+			_last_ammo = a_now
+	if bool(over_v) and not _battle_written:
 		_battle_written = true
 		_write_battle(_battle)
 		_battle_done_scene = _battle
 
 
 func _write_battle(scene: Node) -> void:
-	var start: Dictionary = _battle_start
-	var ammo_start: Dictionary = start.get("ammo", {})
-	var ammo_end := _ammo(scene)
+	var fort_end: float = _last_fort
+	var fort_start: float = _pre_fort if _pre_fort >= 0.0 else fort_end
+	var lamp_start: int = _pre_light if _pre_light >= 0 else _last_lamp
+	var ammo_end: Dictionary = _last_ammo
+	if ammo_end.is_empty():
+		ammo_end = _ammo(scene)
+	var ammo_start: Dictionary = _pre_ammo if not _pre_ammo.is_empty() else ammo_end.duplicate()
 	var used := {}
 	for key in AMMO_KEYS:
 		used[key] = int(ammo_start.get(key, 0)) - int(ammo_end.get(key, 0))
 
-	var parts_start: Dictionary = start.get("parts", {})
-	var parts_end := _parts(scene)
+	var parts_end: Dictionary = _last_parts
+	if parts_end.is_empty():
+		parts_end = _parts(scene)
+	var parts_start: Dictionary = _pre_parts if not _pre_parts.is_empty() else parts_end.duplicate()
 	var lost := {}
 	for key in PART_KEYS:
 		lost[key] = int(parts_start.get(key, 0)) - int(parts_end.get(key, 0))
 
-	var fort_end := _fort(scene)
-	var won := bool(scene.get("is_over")) and fort_end > 0.0
+	var won := fort_end > 0.0
 	_append({
 		"kind": "battle",
 		"time": Time.get_datetime_string_from_system(),
-		"level": int(start.get("level", 0)),
-		"date": start.get("date", ""),
-		"difficulty": start.get("difficulty", ""),
+		"level": _last_level,
+		"date": _last_date,
+		"difficulty": _difficulty(scene),
 		"won": won,
 		"by_fort_breach": fort_end <= 0.0,
 		"seconds_wall": snappedf(float(Time.get_ticks_msec() - _battle_t0) / 1000.0, 0.1),
 		"seconds_engine": snappedf(_battle_engine, 0.1),
-		"kills": int(scene.get("kills") or 0),
-		"enemies_defeated": int(scene.get("enemies_defeated") or 0),
-		"enemy_total": int(scene.get("enemy_total") or 0),
-		"fort_start": snappedf(float(start.get("fort", 0.0)), 0.1),
+		"kills": _battle_kills,
+		"enemies_defeated": _battle_kills,
+		"enemy_total": _last_total,
+		"fort_start": snappedf(fort_start, 0.1),
 		"fort_end": snappedf(fort_end, 0.1),
-		"fort_cap": snappedf(float(start.get("cap", 0.0)), 0.1),
-		"lamp_start": int(start.get("lamp", 0)),
-		"lamp_end": int(scene.get("lamp_value") or 0),
+		"fort_cap": snappedf(_last_cap, 0.1),
+		"lamp_start": lamp_start,
+		"lamp_end": _last_lamp,
 		"defeats_left": int(scene.get("defeats_left") or 0),
 		"ammo_start": ammo_start, "ammo_end": ammo_end, "ammo_used": used,
 		"parts_start": parts_start, "parts_end": parts_end, "parts_lost": lost,
 	})
-	print("[记录] 战斗完成：第 %d 关 · 引擎 %.1fs · %s · 实心 -%d" % [
-		int(start.get("level", 0)), _battle_engine,
-		"胜" if won else "败", int(used.get("round", 0))])
+	print("[telemetry] battle done: level=%d fort=%.0f/%.0f total=%d round_used=%d" % [
+		_last_level, fort_end, _last_cap, _last_total, int(used.get("round", 0))])
+	_pre_fort = -1.0
+	_pre_light = -1
+	_pre_ammo = {}
+	_pre_parts = {}
 
 
 # ---------------------------------------------------------------- 经营
 
+
+
+func _on_battle_finished(won: bool, by_fort_breach: bool) -> void:
+	# 信号在结算瞬间发出，此时所有属性都是终值，最可靠
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var hp_v: Variant = scene.get("fortress_hp")
+	var cap_v: Variant = scene.get("fortress_hp_cap")
+	var lamp_v: Variant = scene.get("lamp_value")
+	var total_v: Variant = scene.get("enemy_total")
+	var lv: Variant = scene.get("spawn_level")
+	if hp_v == null or cap_v == null:
+		return
+	_last_fort = float(hp_v)
+	_last_cap = float(cap_v)
+	if lamp_v != null:
+		_last_lamp = int(lamp_v)
+	if total_v != null:
+		_last_total = int(total_v)
+	if lv != null:
+		_last_level = int(lv.get("level_id"))
+		_last_date = str(lv.get("display_name"))
+	var p_now: Dictionary = _parts(scene)
+	if not p_now.is_empty():
+		_last_parts = p_now
+	var a_now: Dictionary = _ammo(scene)
+	if not a_now.is_empty():
+		_last_ammo = a_now
+	if _battle_written:
+		return
+	_battle_written = true
+	_write_battle(scene)
+	_battle_done_scene = scene
 
 func _poll_management() -> void:
 	var scene := get_tree().current_scene
@@ -136,7 +211,7 @@ func _poll_management() -> void:
 	if not session.is_connected("settled", cb):
 		session.connect("settled", cb)
 	print("[记录] 接入经营会话（第 %d 天）" % _manage_day)
-	_append({
+	var enter_row := {
 		"kind": "manage",
 		"event": "enter",
 		"time": Time.get_datetime_string_from_system(),
@@ -149,7 +224,12 @@ func _poll_management() -> void:
 		"fort_hp": snappedf(float(_manage_state0.get("fort_hp", 0.0)), 0.1),
 		"ship_hp": _manage_state0.get("ship_hp", {}),
 		"upgrade_ranks": _manage_state0.get("upgrade_ranks", {}),
-	})
+	}
+	_append(enter_row)
+	_pre_fort = float(enter_row.get("fort_hp", -1.0))
+	_pre_light = int(enter_row.get("light", -1))
+	_pre_ammo = (enter_row.get("ammo", {}) as Dictionary).duplicate()
+	_pre_parts = (enter_row.get("ship_hp", {}) as Dictionary).duplicate()
 
 
 func _on_settled(entry: Dictionary) -> void:
@@ -184,29 +264,32 @@ func _state_of(session: Object) -> Dictionary:
 
 
 func _level_id(scene: Node) -> int:
-	var level = scene.get("level")
-	if level != null and "display_name" in level:
-		var name := str(level.get("display_name"))
-		if name.length() >= 2:
-			var digits := ""
-			for i in range(name.length()):
-				var ch := name.substr(i, 1)
-				if ch >= "0" and ch <= "9":
-					digits += ch
-			if digits != "":
-				return int(digits)
+	var lv = scene.get("spawn_level")
+	if lv == null:
+		lv = scene.get("level")
+	if lv != null and "level_id" in lv:
+		return int(lv.get("level_id"))
+	if lv != null and "display_name" in lv:
+		var txt := str(lv.get("display_name"))
+		var digits := ""
+		for i in range(txt.length()):
+			var ch := txt.substr(i, 1)
+			if ch >= "0" and ch <= "9":
+				digits += ch
+		if digits != "":
+			return int(digits)
 	var state := _state_of(_manage_session)
 	if not state.is_empty():
 		return int(state.get("battle_id", 0))
 	return 0
 
-
 func _date_name(scene: Node) -> String:
-	var level = scene.get("level")
-	if level != null and "display_name" in level:
-		return str(level.get("display_name"))
+	var lv = scene.get("spawn_level")
+	if lv == null:
+		lv = scene.get("level")
+	if lv != null and "display_name" in lv:
+		return str(lv.get("display_name"))
 	return ""
-
 
 func _difficulty(scene: Node) -> String:
 	var session = scene.get("management_session")
@@ -258,6 +341,14 @@ func _hook_battle(scene: Node) -> void:
 		scene.connect("enemy_sunk", _on_enemy_sunk)
 	if scene.has_signal("enemy_retreated") and not scene.is_connected("enemy_retreated", _on_enemy_retreated):
 		scene.connect("enemy_retreated", _on_enemy_retreated)
+	# 开战瞬间取真实起点（此时弹药/堡血/部位都已结算完，不会被经营里的铸造干扰）
+	_pre_fort = float(scene.get("fortress_hp"))
+	_pre_light = int(scene.get("lamp_value"))
+	_pre_ammo = _ammo(scene)
+	_pre_parts = _parts(scene)
+	_battle_kills = 0
+	if scene.has_signal("on_battle_finished") and not scene.is_connected("on_battle_finished", _on_battle_finished):
+		scene.connect("on_battle_finished", _on_battle_finished)
 	_hook_combat(scene.get("_player"), "player")
 	var enemies := scene.get_node_or_null(^"Enemies")
 	if enemies != null:
@@ -294,12 +385,13 @@ func _on_struck(part: int, _point: Vector2, hp_loss: float, tag: String) -> void
 		"level": int(_battle_start.get("level", 0)),
 	})
 
-
 func _on_enemy_sunk(ship: Node) -> void:
+	_battle_kills += 1
 	_append({"kind": "kill", "t": snappedf(_battle_engine, 0.1), "enemy": _enemy_id(ship), "how": "sunk", "level": int(_battle_start.get("level", 0))})
 
 
 func _on_enemy_retreated(ship: Node) -> void:
+	_battle_kills += 1
 	_append({"kind": "kill", "t": snappedf(_battle_engine, 0.1), "enemy": _enemy_id(ship), "how": "retreated", "level": int(_battle_start.get("level", 0))})
 
 

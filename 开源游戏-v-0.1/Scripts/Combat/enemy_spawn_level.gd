@@ -8,11 +8,10 @@ enum Formation { NONE, SNAKE, BUTTERFLY }
 @export_enum("day", "night") var time_of_day := "day"
 @export_enum("clear", "storm") var weather := "clear"
 @export_range(0, 500, 1, "or_greater") var budget := 30
-## 单波最多同时排几艘（默认 5，与 enemy_spawner 的 MAX_PER_BATCH 一致）。
-@export_range(1, 5) var max_per_batch := 5
-
 @export var allowed_types: Array[EnemyShipConfig.Type] = []
 @export var must_spawn: Dictionary[EnemyShipConfig.Type, int] = {}
+## 有难度表时，用它覆盖必出名单的首领数量。
+@export var boss_counts_by_difficulty: Dictionary[String, int] = {}
 ## 开场优先派出的船型，有必出项则直接使用，否则从预算购买。
 @export var opening_types: Array[EnemyShipConfig.Type] = []
 @export var formation_pool: Array[Formation] = []

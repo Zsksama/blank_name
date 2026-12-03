@@ -3,11 +3,12 @@
 [ext_resource type="Script" path="res://Scripts/Management/management_view.gd" id="1_view"]
 [ext_resource type="Theme" path="res://Scenes/Management/management_theme.tres" id="2_theme"]
 [ext_resource type="Script" path="res://Scripts/Management/management_compass.gd" id="3_compass"]
-[ext_resource type="Texture2D" path="res://Assets/Art/UI/management_harbor.png" id="4_harbor"]
+[ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/Stages/stage_story.png" id="4_harbor"]
 [ext_resource type="Script" path="res://Scripts/Management/management_forge_qte.gd" id="5_forge"]
 [ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/rili.png" id="6_calendar"]
 [ext_resource type="Script" path="res://Scripts/Management/management_upgrade_tree.gd" id="7_upgrades"]
 [ext_resource type="Texture2D" path="res://Assets/Art/UI/Management/sinanshao.png" id="8_spoon"]
+[ext_resource type="Script" path="res://Scripts/ui/lantern_art.gd" id="9_lantern"]
 
 [node name="Management" type="Control" unique_id=93119527]
 texture_filter = 1
@@ -64,16 +65,20 @@ mouse_filter = 2
 unique_name_in_owner = true
 z_index = 1
 layout_mode = 1
-anchors_preset = 5
+anchors_preset = 8
 anchor_left = 0.5
+anchor_top = 0.5
 anchor_right = 0.5
-offset_left = -128.0
-offset_top = -10.0
-offset_right = 128.0
-offset_bottom = 78.0
+anchor_bottom = 0.5
+offset_left = -124.0
+offset_top = -31.0
+offset_right = 124.0
+offset_bottom = 31.0
 grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
 expand_mode = 1
+script = ExtResource("9_lantern")
 
 [node name="LightValue" type="Label" parent="Sheet/StatusPanel/Status/Light"]
 unique_name_in_owner = true
@@ -82,14 +87,16 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+offset_left = 54.0
+offset_right = -12.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 1
 theme_type_variation = &"Heading"
 theme_override_colors/font_color = Color(1, 0.97, 0.8, 1)
-theme_override_colors/font_outline_color = Color(0.26, 0.08, 0.02, 1)
+theme_override_colors/font_outline_color = Color(0.09, 0.15, 0.19, 1)
 theme_override_constants/outline_size = 5
-theme_override_font_sizes/font_size = 25
+theme_override_font_sizes/font_size = 22
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -262,13 +269,13 @@ unique_name_in_owner = true
 layout_mode = 1
 anchor_top = 0.5
 anchor_bottom = 0.5
-offset_left = -9.0
-offset_top = -22.0
-offset_right = 29.0
-offset_bottom = 22.0
+offset_left = -6.0
+offset_top = -18.0
+offset_right = 24.0
+offset_bottom = 18.0
 grow_vertical = 2
 mouse_default_cursor_shape = 2
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 22
 text = "‹"
 tooltip_text = "上一阶段"
 accessibility_name = "上一阶段"
@@ -280,14 +287,14 @@ anchor_left = 1.0
 anchor_top = 0.5
 anchor_right = 1.0
 anchor_bottom = 0.5
-offset_left = -29.0
-offset_top = -22.0
-offset_right = 9.0
-offset_bottom = 22.0
+offset_left = -24.0
+offset_top = -18.0
+offset_right = 6.0
+offset_bottom = 18.0
 grow_horizontal = 0
 grow_vertical = 2
 mouse_default_cursor_shape = 2
-theme_override_font_sizes/font_size = 26
+theme_override_font_sizes/font_size = 22
 text = "›"
 tooltip_text = "下一阶段"
 accessibility_name = "下一阶段"
@@ -351,6 +358,7 @@ theme_type_variation = &"Story"
 layout_mode = 2
 follow_focus = true
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 2
 
 [node name="UpgradeTree" type="VBoxContainer" parent="Sheet/Columns/Events/UpgradePanel/UpgradeScroll"]
 unique_name_in_owner = true
@@ -399,7 +407,7 @@ horizontal_scroll_mode = 0
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-mouse_filter = 2
+mouse_filter = 1
 bbcode_enabled = true
 fit_content = true
 scroll_active = false

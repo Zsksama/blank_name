@@ -5,8 +5,7 @@ const OAR := preload("res://Assets/Art/Characters/Enemy/enemy_oar.png")
 const HULL_DAMAGE := preload("res://Assets/Art/Effects/Enemy/fx_hull_damaged_px.png")
 const HULL_FIRE := preload("res://Assets/Art/Effects/Enemy/fx_hull_burning_px.png")
 const WEAPON_SMOKE := preload("res://Assets/Art/Effects/Enemy/fx_weapon_disabled_px.png")
-const BOW_WAKE := preload("res://Assets/Art/Effects/Enemy/fx_bow_wake.png")
-const STERN_TRAIL := preload("res://Assets/Art/Effects/Enemy/fx_stern_trail.png")
+const ShipWake := preload("res://Scripts/Combat/ship_wake.gd")
 const BRAZIER := preload("res://Assets/Art/Effects/Enemy/fx_brazier_flame.png")
 const HIT_FLASH := preload("res://Scripts/Combat/enemy_hit_flash.gdshader")
 const CLIP := &"default"
@@ -24,12 +23,9 @@ var _hull_damage: Sprite2D
 var _hull_fire: AnimatedSprite2D
 var _weapon_smoke: AnimatedSprite2D
 var _brazier: AnimatedSprite2D
-var _wake: Node2D
-var _bow: AnimatedSprite2D
-var _stern: AnimatedSprite2D
+var _wake := ShipWake.new()
 var _oars: Node2D
 var _anchors: Dictionary[Node2D, Vector2] = {}
-var _trail_alpha := 0.0
 var _retreat_boost := 0.0
 var _flash: ShaderMaterial
 var _flash_frames := 0
@@ -79,18 +75,10 @@ func configure(enemy: EnemyShip) -> void:
 
 func _setup_movement_fx(config: EnemyShipConfig) -> void:
 	var water_y := _art_center.y + config.sprite.get_height() * config.art_keel_ratio
-	_wake = Node2D.new()
-	_wake.name = "Wake"
-	_wake.show_behind_parent = true
-	_art.add_child(_wake)
-	_bow = _new_animation(_wake, "BowWake", BOW_WAKE, 4, 8.0)
 	var bow_scale := 1.35 if _aft != null else 1.0
-	_bow.scale = Vector2.ONE * bow_scale
-	_bow.position = Vector2(config.wake_x.x, water_y - 6.0 * bow_scale) - _art_center
-	_stern = _new_animation(_wake, "SternTrail", STERN_TRAIL, 3, 6.0)
-	_stern.centered = false
-	_stern.offset = Vector2(0.0, -4.0)
-	_stern.position = Vector2(config.wake_x.y, water_y) - _art_center
+	_wake.configure(ship.lanes, Vector2(config.wake_x.x, water_y - 6.0 * bow_scale) - _art_center,
+		Vector2(config.wake_x.y, water_y) - _art_center, bow_scale)
+	_art.add_child(_wake)
 
 	var oars := ROWING.new()
 	oars.name = "Oars"
@@ -109,21 +97,13 @@ func _process(delta: float) -> void:
 		_brazier.speed_scale = 1.65 if charging else 1.0
 		_brazier.scale = Vector2.ONE * (1.35 if charging else 1.0)
 	var speed := absf(ship.horizontal_speed) if ship.combat.targetable else 0.0
-	var moving := speed > 0.1
-	var progress := clampf(speed / EnemyShipConfig.MAX_SPEED, 0.0, 1.0)
-	if moving:
+	if speed > 0.1:
 		var extra_speed := speed / maxf(ship.config.speed, 1.0) - 1.0
 		_retreat_boost = clampf(extra_speed * 0.5, 0.0, 1.0) if ship.action == EnemyShip.Action.FLEE else 0.0
-	_trail_alpha = move_toward(_trail_alpha, 1.0 if moving else 0.0, delta * 6.0)
-	_show_loop(_bow, moving)
-	_bow.speed_scale = lerpf(6.0, 10.0, progress) / 8.0
-	_show_loop(_stern, _trail_alpha > 0.0)
-	_stern.speed_scale = lerpf(5.0, 8.0, progress) / 6.0
-	_stern.scale.x = lerpf(1.0, 1.65, _retreat_boost)
-	_stern.self_modulate.a = _trail_alpha * lerpf(0.70, 1.0, _retreat_boost)
-	_oars.visible = _trail_alpha > 0.0 and ship.combat.targetable
+	_wake.update_motion(delta, speed, EnemyShipConfig.MAX_SPEED, _retreat_boost)
+	_oars.visible = _wake.trail_alpha > 0.0 and ship.combat.targetable
 	if _oars.visible:
-		_oars.modulate.a = _trail_alpha
+		_oars.modulate.a = _wake.trail_alpha
 		var rowing_direction := signf(ship.horizontal_speed) * (-1.0 if _art.flip_h else 1.0)
 		var stroke_rate := 1.38 + (1.0 - ship.combat.parts.speed_multiplier()) * 1.4
 		_oars.update_stroke(delta, rowing_direction, stroke_rate)

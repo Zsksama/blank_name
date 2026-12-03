@@ -3,6 +3,7 @@ extends Area2D
 
 signal fortress_hit(damage: float)
 signal barrage_landed(lane: int, point: Vector2, damage: float)
+signal missed_water
 
 enum Visual { CANNONBALL, ARROW, MATCHLOCK }
 
@@ -136,7 +137,7 @@ func _ready() -> void:
 		Visual.CANNONBALL:
 			if from_player:
 				_sprite.texture = AmmoArt.BY_TYPE[ammo]
-				_sprite.scale = Vector2(0.4, 0.4)
+				_sprite.scale = Vector2.ONE * (0.26 if ammo == ShipParts.Ammo.SOLID else 0.4)
 				_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 				_sprite.material = PLAYER_AMMO_MATERIAL
 				if ammo == ShipParts.Ammo.EXPLOSIVE:
@@ -202,8 +203,10 @@ func _physics_process(delta: float) -> void:
 		if water_fraction <= 1.0:
 			_stop(end)
 			if not submerged:
-				_explode(end)
+				var hit_by_explosion := _explode(end)
 				lanes.splash_at(lane_index, lanes.to_local(end).x, false, from_player, _splash_strength())
+				if from_player and _hit_parts.is_empty() and not hit_by_explosion:
+					missed_water.emit()
 			return
 	global_position = end
 	if end.x >= _fortress_edge_x:
@@ -330,15 +333,16 @@ func _first_fortress_entry(from: Vector2, motion: Vector2) -> float:
 	return -1.0 if is_inf(first) else first
 
 
-func _explode(point: Vector2) -> void:
+func _explode(point: Vector2) -> bool:
 	if explode_radius <= 0.0 or lanes == null:
-		return
+		return false
 	lanes.blast_at(lane_index, point, explode_radius)
 	GameAudio.play(&"player_shell_explode")
 	var targets := lanes.targets_in_lane(lane_index, team)
 	if is_instance_valid(explosion_owner) and explosion_owner.lane_index == lane_index and explosion_owner.targetable:
 		targets.append(explosion_owner)
 	var centered_direction := 1.0
+	var hit_target := false
 	for ship in targets:
 		var bounds := ship.hitbox_bounds()
 		var hull_distance := point.distance_to(point.clamp(bounds.position, bounds.end))
@@ -349,6 +353,7 @@ func _explode(point: Vector2) -> void:
 			var closest := point.clamp(box.position, box.end)
 			var distance := point.distance_to(closest)
 			if distance <= explode_radius:
+				hit_target = hit_target or ship.targetable
 				var falloff := lerpf(1.0, 0.5, distance / explode_radius)
 				ship.receive_hit(part, ammo, damage * falloff, closest, from_player)
 		if ship.targetable:
@@ -357,6 +362,7 @@ func _explode(point: Vector2) -> void:
 				direction = centered_direction
 				centered_direction = -centered_direction
 			ship.blast_pushed.emit(direction * explode_push_distance * (1.0 - hull_distance / explode_radius))
+	return hit_target
 
 
 ## 有命中时返回进入矩形的步进比例，无交集时返回 -1。

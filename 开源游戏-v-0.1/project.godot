@@ -17,8 +17,8 @@ config/icon="res://icon.svg"
 
 [autoload]
 
-Telemetry="*res://Scripts/Combat/battle_telemetry.gd"
 AudioSystem="*res://Scripts/Audio/game_audio.gd"
+Telemetry="*res://Scripts/Combat/battle_telemetry.gd"
 
 [display]
 
@@ -64,5 +64,7 @@ fire={
 3d/physics_engine="Jolt Physics"
 
 [rendering]
+
+textures/vram_compression/import_etc2_astc=true
 
 rendering_device/driver.windows="d3d12"

@@ -2,6 +2,7 @@ class_name ShipParts
 extends RefCounted
 
 signal part_changed(part: Part, hp: float, condition: Condition)
+signal part_destroyed(part: Part)
 signal parts_destroyed_by_player(parts: Array[Part])
 
 ## CANNON 保留为现有资源与脚本中的技术字段，显示名为「火器与弓手」。
@@ -54,8 +55,11 @@ func set_hp(part: Part, amount: float, maximum: float = -1.0) -> void:
 	var changed := bounded != _hp[part]
 	_hp[part] = bounded
 	var new_condition := condition(part)
+	var just_destroyed := new_condition == Condition.DESTROYED and old_condition != Condition.DESTROYED
 	if changed or new_condition != old_condition:
 		part_changed.emit(part, bounded, new_condition)
+	if just_destroyed:
+		part_destroyed.emit(part)
 
 
 func repair_toward(part: Part, amount: float, cap: float) -> void:
@@ -135,10 +139,13 @@ func apply_hit(part: Part, ammo: Ammo, damage: float, from_player := false) -> b
 			changed = true
 			var changed_part := index as Part
 			var new_condition := condition(changed_part)
-			if from_player and new_condition == Condition.DESTROYED \
-				and _condition_at(changed_part, previous_hp[index]) != Condition.DESTROYED:
+			var just_destroyed := new_condition == Condition.DESTROYED \
+				and _condition_at(changed_part, previous_hp[index]) != Condition.DESTROYED
+			if from_player and just_destroyed:
 				destroyed.append(changed_part)
 			part_changed.emit(changed_part, _hp[index], new_condition)
+			if just_destroyed:
+				part_destroyed.emit(changed_part)
 	if not destroyed.is_empty():
 		parts_destroyed_by_player.emit(destroyed)
 	return changed

@@ -108,8 +108,22 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		_check(icon != null and icon.texture != null and icon.texture.resource_path.get_file() == ammo_files[kind],
 			"Management supplies show the matching art next to %s stock" % kind)
 	_check(start.text == "下一阶段" and compass.is_visible_in_tree(), "The persistent UI is present on story")
+	var harbor := view.get_node("%Harbor") as TextureRect
+	_check(harbor != null and harbor.visible and harbor.texture != null
+		and harbor.texture.resource_path.ends_with("stage_story.png"),
+		"Story stage displays its dedicated redrawn illustration")
+	var story_text := view.get_node("%Story") as Label
+	var paragraphs := story_text.text.split("\n")
+	_check(story_text.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
+		and paragraphs.size() == 3 and paragraphs[0].begins_with("　　")
+		and paragraphs[1].begins_with("　　") and paragraphs[2].begins_with("　　"),
+		"The seasonal card aligns all three indented paragraph starts")
+	_check(ledger.text.contains("回港自动发物资") and ledger.tooltip_text.contains("按灯火档位"),
+		"The ledger explains the automatically granted port income")
 	await _click(story)
 	_check(session.get_stage() == 1 and start.disabled, "Continue advances once and management requires a choice")
+	_check(harbor.visible and harbor.texture.resource_path.ends_with("stage_regular.png"),
+		"Regular management stage switches to its market wharf illustration")
 	var rest := _button(view, "rest")
 	await _click(rest)
 	_check(session.get_stage() == 1 and rest.button_pressed and session.get_state().materials == 13,
@@ -137,6 +151,7 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		and compass_mobilize.global_position.y == compass_trade.global_position.y
 		and compass_trade.get_global_rect().end.y <= compass.global_position.y,
 		"The selected option appears in a horizontal row of columns above the compass")
+	await create_timer(0.30).timeout
 	_check(_spoon_points_at(compass, compass_rest), "The center option aligns with the spoon handle")
 	if previous != null and next != null and compass_trade != null:
 		_move_mouse(compass.get_global_rect().get_center())
@@ -144,9 +159,12 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		_move_mouse(compass_trade.get_global_rect().get_center(), MOUSE_BUTTON_MASK_LEFT)
 		_send_mouse_button(compass_trade.get_global_rect().get_center(), false)
 		await process_frame
-		_check(session.get_selection() == "trade" and _spoon_points_at(compass, compass_trade),
-			"Dragging the spoon selects the right-hand column and turns the handle toward it")
+		_check(session.get_selection() == "trade" and not _spoon_points_at(compass, compass_trade),
+			"Dragging the spoon selects the right-hand column immediately while its handle eases toward it")
+		await create_timer(0.30).timeout
+		_check(_spoon_points_at(compass, compass_trade), "The handle finishes at the dragged target")
 		await _click(compass_mobilize)
+		await create_timer(0.30).timeout
 		_check(_spoon_points_at(compass, compass_mobilize), "Clicking the left-hand column turns the spoon toward it")
 		await _click(compass_trade)
 		await _click(compass_trade)
@@ -168,6 +186,8 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(view.get_node("%Feedback").get_child_count() > 0, "Resource changes produce top-bar flytext")
 
 	var repair := _button(view, "RepairShip")
+	_check(harbor.visible and harbor.texture.resource_path.ends_with("stage_repair.png"),
+		"Repair stage switches to its drydock and bastion masonry illustration")
 	await _click(repair)
 	var hammer := repair.find_child("Hammer", true, false) as AnimatedSprite2D
 	_check(hammer != null and hammer.is_playing() and hammer.sprite_frames.get_frame_count(&"default") == 4,
@@ -181,6 +201,8 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 
 	await _click(next if next != null else start)
 	_check(session.get_stage() == 3 and compass.is_visible_in_tree(), "Forge opens with the compass still visible")
+	_check(harbor.visible and harbor.texture.resource_path.ends_with("stage_forge.png"),
+		"Forge stage switches to its coastal arsenal foundry illustration")
 	for kind in ammo_files:
 		var option := _button(view, "Forge_" + kind)
 		_check(option.icon != null and option.icon.resource_path.get_file() == ammo_files[kind],
@@ -197,7 +219,7 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	await process_frame
 	_check(not session.is_forging() and session.get_state().materials == before.materials - 3
 		and session.get_state().ammo.round >= before.ammo.round + 8
-		and session.get_state().ammo.chain >= before.ammo.chain + 12
+		and session.get_state().ammo.chain >= before.ammo.chain + 8
 		and session.get_state().ammo.grape >= before.ammo.grape + 4,
 		"Space stops the shared timing bar and grants all selected ammunition")
 	var receipts: Array = session.get_ledger().back().items
@@ -211,6 +233,8 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	await _click(start, true)
 	_check(session.get_stage() == 4 and start.text == "经营结算" and not start.disabled,
 		"Double-clicking the persistent advance button cannot skip the upgrade stage")
+	_check(harbor.visible and harbor.texture.resource_path.ends_with("stage_upgrade.png"),
+		"Upgrade stage displays its garrison drafting chamber illustration")
 	if session.get_stage() != 4:
 		await create_timer(0.9).timeout
 		return
@@ -226,7 +250,7 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(ship.is_visible_in_tree() and not ship.disabled and next_ship.disabled and top_ship.disabled,
 		"An unbought branch offers only its first rank")
 	_check(ship.tooltip_text.contains("舰体 100 → 110") and next_ship.tooltip_text.contains("船体 第 1 档")
-		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("60%"),
+		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("35%"),
 		"Hover text gives before and after durability, the reduction cap and the exact prerequisite")
 	await _click(ship)
 	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2

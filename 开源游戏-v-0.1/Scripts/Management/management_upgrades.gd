@@ -4,8 +4,8 @@ extends RefCounted
 enum Status { AVAILABLE, LOCKED, PURCHASED, UNAFFORDABLE }
 
 const FORT_BASE_RANGE := 454.0
-const FORT_REDUCTION_CAP := 0.60
-const FORT_REDUCTION_RANGES := [Vector2i.ZERO, Vector2i(1, 4), Vector2i(2, 6), Vector2i(4, 10)]
+const FORT_REDUCTION_CAP := 0.35
+const FORT_REDUCTION_RANGES := [Vector2i.ZERO, Vector2i(1, 3), Vector2i(2, 5), Vector2i(3, 7)]
 
 const LINES := {
 	"碉堡": ["A1", "A2", "A3", "A4", "A5"],
@@ -54,8 +54,8 @@ const BRANCHES := {
 	]},
 	"C1": {"title": "市集", "icon": "市", "tiers": [
 		{"cost": 1, "effects": {"entry_materials": 2}},
-		{"cost": 2, "effects": {"entry_materials": 4, "entry_light": 1}},
 		{"cost": 2, "effects": {"entry_materials": 3, "entry_light": 1}},
+		{"cost": 2, "effects": {"entry_materials": 4, "entry_light": 1}},
 	]},
 	"C2": {"title": "招募匠户", "icon": "匠", "currency": "materials", "tiers": [
 		{"cost": 2, "research": 1}, {"cost": 4, "research": 2}, {"cost": 6, "research": 3},

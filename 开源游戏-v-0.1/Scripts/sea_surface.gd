@@ -18,6 +18,7 @@ static var _default_surface: Texture2D
 @export var surface_texture: Texture2D
 @export var draw_to_left_edge := false
 @export var draw_to_right_edge := false
+@export var draw_to_bottom_edge := false
 @export_range(0.0, 1.0, 0.01) var reflection_opacity := 0.32
 
 
@@ -75,11 +76,12 @@ var _boarding := false
 var _animated := true
 var _mirrors_visible := false
 var _camera_margin := 0.0
+var _draw_bottom := 0.0
 
 
 func _ready() -> void:
 	process_priority = 5
-	if draw_to_right_edge:
+	if draw_to_right_edge or draw_to_bottom_edge:
 		get_viewport().size_changed.connect(_update_geometry)
 	for index in range(RIPPLE_COUNT):
 		_ripples.append(Ripple.new())
@@ -363,7 +365,7 @@ func _apply_ripple(ripple: Ripple) -> void:
 func _band_bottom(row_index: int, index: int) -> Vector2:
 	if row_index + 1 < _rows.size():
 		return _rows[row_index + 1].points[index]
-	return Vector2(_rows[row_index].points[index].x, _lanes.sea_bottom)
+	return Vector2(_rows[row_index].points[index].x, _draw_bottom)
 
 
 func _update_geometry() -> void:
@@ -377,6 +379,11 @@ func _update_geometry() -> void:
 	var point_count := _segments + 1 + _left_vertex + _right_vertex
 	var view_right := to_local(get_viewport_rect().end + Vector2(_camera_margin, 0.0)).x
 	var render_right := maxf(_lanes.sea_right + 1.0, view_right)
+	_draw_bottom = _lanes.sea_bottom
+	if draw_to_bottom_edge:
+		# 只延长近岸海面的绘制范围，航道与弹道仍使用原来的水位。
+		var view := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+		_draw_bottom = maxf(_draw_bottom, view.end.y)
 	for row_index in range(_rows.size()):
 		var row := _rows[row_index]
 		for index in range(row.points.size()):

@@ -33,6 +33,7 @@ var _cooldown_left := 0.0
 var _lane := 0
 var _visual := Projectile.Visual.MATCHLOCK
 var waiting_for_entrance := false
+var targets_fortress := false
 var _entrance_cue_left := 0.0
 
 
@@ -87,11 +88,13 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 	_lane = _combat.lane_index
 	var target_x := fortress_front
 	var player_x := player.aim_point().x
-	if player.targetable and player.lane_index == _lane and absf(player_x - x) <= _range:
+	var targets_player := player.targetable and player.lane_index == _lane and absf(player_x - x) <= _range
+	if targets_player:
 		target_x = player_x
 	elif not fortress_alive or absf(fortress_front - x) > _range:
 		return
 
+	targets_fortress = not targets_player
 	_visual = Projectile.Visual.ARROW if absf(target_x - x) <= ARROW_RANGE else Projectile.Visual.MATCHLOCK
 	var local_x := _lanes.to_local(Vector2(target_x, 0.0)).x
 	local_x = clampf(local_x, _lanes.sea_left + RADIUS.x, _lanes.sea_right - RADIUS.x)

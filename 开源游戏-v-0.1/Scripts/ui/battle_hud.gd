@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const ReloadDial := preload("res://Scripts/ui/reload_ring.gd")
 const BattlePauseMenu := preload("res://Scripts/ui/battle_pause_menu.gd")
+const BattleNotices := preload("res://Scripts/ui/battle_notices.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
@@ -16,26 +17,217 @@ const LEFT_PARTS := [
 const PART_GLYPHS := ["撞", "炮", "舰", "帆", "舵"]
 const PART_COLORS := [Color("#7be1a7"), Color("#ffd070"), Color("#ff7675")]
 const LEVEL_MARKS := ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ"]
-const PANEL := Color("#172631ed")
-const EDGE := Color("#6c8d9b")
+const PANEL := Color("#12212cef")
+const EDGE := Color("#887451")
+const BRASS := Color("#c6a265")
 const INK := Color("#f1f5e8")
 const GOLD := Color("#ffe7ac")
 const MUTED := Color("#a5b4bc")
+const MORALE_HIGH := Color("#f0654a")
+const MORALE_MID := Color("#f0a54e")
+const MORALE_LOW := Color("#e4ce6a")
+const MORALE_CRIT := Color("#dc4e49")
+
+
+class MoraleBackdrop extends Control:
+	var ratio := 1.0
+	var tint := Color("#f0a54e")
+	var bar_rect := Rect2(24, 56, 14, 152)
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta, TAU * 4.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var box := Rect2(Vector2.ZERO, size)
+		var crit := ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var low := ratio < 0.30
+		var pulse := 0.5 + 0.5 * sin(_clock * (7.5 if crit else (3.6 if low else 2.2)))
+
+		# Lacquered dark wood & sea-ink military tally frame
+		draw_rect(box, Color("#0d1a24f0"), true)
+		if crit:
+			draw_rect(box, Color(MORALE_CRIT, 0.14 + 0.16 * pulse), true)
+		elif ratio > 0.85:
+			draw_rect(box, Color(MORALE_HIGH, 0.07 + 0.04 * pulse), true)
+		var border := MORALE_CRIT.lightened(0.2 * pulse) if crit else (MORALE_LOW if low else BRASS.darkened(0.18))
+		draw_rect(box, border, false, 1.8 if crit else 1.4, true)
+		draw_rect(box.grow(-3.0), Color(border, 0.32), false, 1.0, true)
+
+		# Ming corner brackets
+		var accent := border.lightened(0.24)
+		for corner in [
+			[box.position, Vector2(1, 0), Vector2(0, 1)],
+			[Vector2(box.end.x, box.position.y), Vector2(-1, 0), Vector2(0, 1)],
+			[Vector2(box.position.x, box.end.y), Vector2(1, 0), Vector2(0, -1)],
+			[box.end, Vector2(-1, 0), Vector2(0, -1)],
+		]:
+			var p: Vector2 = corner[0]
+			draw_line(p, p + corner[1] * 6.0, accent, 2.0, true)
+			draw_line(p, p + corner[2] * 6.0, accent, 2.0, true)
+
+		# Header divider under title/percent
+		draw_line(Vector2(8, 49), Vector2(size.x - 8, 49), Color(BRASS, 0.42), 1.0, true)
+
+		# Brass bezel around the gauge well
+		draw_rect(bar_rect.grow(2.0), Color("#081118"), true)
+		draw_rect(bar_rect.grow(2.0), Color(border, 0.58), false, 1.2, true)
+
+		# Four-tier graduation notches: 85% (嚣), 30% (稳), 10% (溃)
+		for mark: float in [0.85, 0.60, 0.30]:
+			var my: float = bar_rect.position.y + bar_rect.size.y * (1.0 - mark)
+			var tick_col := Color(GOLD, 0.55) if mark == 0.85 or mark == 0.30 else Color(EDGE, 0.38)
+			draw_line(Vector2(bar_rect.position.x - 5.0, my), Vector2(bar_rect.position.x - 1.5, my), tick_col, 1.2, true)
+			draw_line(Vector2(bar_rect.end.x + 1.5, my), Vector2(bar_rect.end.x + 5.0, my), tick_col, 1.2, true)
+
+		# Retreat threshold line (10%) with well-padded "溃" tag on left
+		var retreat_y := bar_rect.position.y + bar_rect.size.y * (1.0 - EnemyShip.RETREAT_MORALE_THRESHOLD)
+		var retreat_col := Color("#ffe6a8", 0.85 + 0.15 * pulse) if crit else Color("#f4c4a2e0")
+		var retreat_line_col := Color("#ff6a5c", 0.78 + 0.22 * pulse) if crit else Color("#f0a287cc")
+		draw_line(Vector2(bar_rect.position.x - 5.0, retreat_y), Vector2(bar_rect.end.x + 6.0, retreat_y), retreat_line_col, 1.8 if crit else 1.4, true)
+		var font := ThemeDB.fallback_font
+		draw_string(font, Vector2(6.0, retreat_y + 4.0), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, Color("#0a141c"))
+		draw_string(font, Vector2(5.0, retreat_y + 3.5), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, retreat_col)
+
+		# Rising ember aura right at the active fill meniscus
+		var fill_y := bar_rect.position.y + bar_rect.size.y * (1.0 - clampf(ratio, 0.0, 1.0))
+		if ratio > 0.02:
+			var glow_r := 9.0 + 3.0 * pulse
+			draw_circle(Vector2(bar_rect.get_center().x, fill_y), glow_r, Color(tint, 0.16 + 0.10 * pulse), true, -1.0, true)
+
+
+class MoralePennant extends Control:
+	var tint := Color("#f0a54e")
+	var ratio := 1.0
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		var speed := 8.5 if ratio > 0.85 else (6.2 if ratio >= 0.30 else 3.8)
+		_clock = fposmod(_clock + delta * speed, TAU * 8.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var crit := ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var low := ratio < 0.30
+		var droop := 0.0 if ratio > 0.50 else lerpf(0.0, 4.0, 1.0 - ratio * 2.0)
+		var amp := 2.2 if ratio > 0.85 else (1.5 if ratio >= 0.30 else 0.9)
+		var pole_x := 4.0
+		var top_y := 2.0
+		var bot_y := 13.0
+		var length := 21.0
+
+		# Waving Ming swallowtail war pennant polygon
+		var top_pts := PackedVector2Array()
+		var bot_pts := PackedVector2Array()
+		for i in range(6):
+			var u := float(i) / 5.0
+			var wave := sin(_clock - u * 4.2) * amp * u
+			var x := pole_x + u * length
+			var taper := lerpf(1.0, 0.38, u)
+			var mid := lerpf(top_y + 4.5, top_y + 4.5 + droop, u) + wave
+			var half_h := 4.6 * taper
+			top_pts.append(Vector2(x, mid - half_h))
+			bot_pts.append(Vector2(x, mid + half_h))
+		# Swallowtail notch at the trailing tip
+		var tip_mid := (top_pts[-1] + bot_pts[-1]) * 0.5
+		var notch := tip_mid + Vector2(-4.8, 0.0)
+		var poly := PackedVector2Array()
+		poly.append_array(top_pts)
+		poly.append(notch)
+		bot_pts.reverse()
+		poly.append_array(bot_pts)
+
+		var draw_tint := tint
+		if crit:
+			var flash := 0.5 + 0.5 * sin(_clock * 2.4)
+			draw_tint = tint.lerp(Color("#ffd6b5"), 0.35 * flash)
+		draw_colored_polygon(poly, draw_tint)
+
+		# Inner gilt chevron accent stripe on the banner
+		var stripe_end := Vector2(pole_x + length * 0.62, top_y + 4.5 + droop * 0.62 + sin(_clock - 2.6) * amp * 0.62)
+		draw_line(Vector2(pole_x + 2.5, top_y + 4.5), stripe_end, Color("#fff0c0bb"), 1.3, true)
+
+		# Crisp dark-ink outline around the swallowtail cloth
+		var outline := poly.duplicate()
+		outline.append(poly[0])
+		draw_polyline(outline, Color("#241512f2"), 1.2, true)
+
+		# Pole, bronze spear finial & red silk tassel
+		draw_line(Vector2(pole_x, 0.5), Vector2(pole_x, bot_y + 3.0), Color("#f2e3c2"), 2.0, true)
+		draw_line(Vector2(pole_x, 0.5), Vector2(pole_x, bot_y + 3.0), Color("#503824"), 0.8, true)
+		draw_circle(Vector2(pole_x, 0.5), 2.1, Color("#ffe39a"), true, -1.0, true)
+		draw_line(Vector2(pole_x, 2.2), Vector2(pole_x - 2.2, 5.8 + sin(_clock) * 0.7), Color("#d94436"), 1.3, true)
+
+
+class FortGaugeBackdrop extends Control:
+	var ratio := 1.0
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta, TAU * 2.0)
+		if ratio <= 0.25:
+			queue_redraw()
+
+	func _draw() -> void:
+		var box := Rect2(Vector2.ZERO, size)
+		var low := ratio <= 0.25
+		var pulse := 0.5 + 0.5 * sin(_clock * 6.0)
+		var border := Color("#e86258").lightened(0.18 * pulse) if low else Color("#8f8368")
+		draw_rect(box, Color("#0d1a24ec"), true)
+		if low:
+			draw_rect(box, Color("#e86258", 0.12 + 0.12 * pulse), true)
+		draw_rect(box, border, false, 1.4, true)
+		# Top gold seal badge frame behind fort level roman numeral
+		var seal := Rect2(4.0, 4.0, size.x - 8.0, 24.0)
+		draw_rect(seal, Color("#1f2e38"), true)
+		draw_rect(seal, Color(BRASS, 0.72), false, 1.1, true)
+		# Damage tier ticks at 60% and 25% matching fortress damage thresholds
+		var bar_top := 34.0
+		var bar_h := 172.0
+		for mark: float in [0.60, 0.25]:
+			var my: float = bar_top + bar_h * (1.0 - mark)
+			var col := Color("#ff8f70") if mark == 0.25 else Color("#ffe29e")
+			draw_line(Vector2(6.0, my), Vector2(11.0, my), col, 1.5, true)
+			draw_line(Vector2(size.x - 11.0, my), Vector2(size.x - 6.0, my), col, 1.5, true)
+
+
+class HeaderPlaque extends Control:
+	func _draw() -> void:
+		var box := Rect2(Vector2.ZERO, size)
+		draw_rect(box, Color("#0e1c26df"), true)
+		draw_rect(box, Color(BRASS, 0.55), false, 1.3, true)
+		draw_line(Vector2(10.0, size.y * 0.56), Vector2(size.x - 10.0, size.y * 0.56), Color(BRASS, 0.26), 1.0, true)
+		var c := 5.0
+		var hi := Color(GOLD, 0.75)
+		draw_line(box.position, box.position + Vector2(c, 0), hi, 1.8, true)
+		draw_line(box.position, box.position + Vector2(0, c), hi, 1.8, true)
+		draw_line(box.end, box.end - Vector2(c, 0), hi, 1.8, true)
+		draw_line(box.end, box.end - Vector2(0, c), hi, 1.8, true)
 
 
 class RingMeter extends Control:
 	var ratio := 1.0
 	var tint := Color.WHITE
 	var title := ""
-	const STROKE := 3.0
+	const STROKE := 3.2
 
 	func _draw() -> void:
 		var center := size * 0.5
 		var radius := minf(size.x, size.y) * 0.5 - STROKE
-		draw_circle(center, radius, PANEL, true, -1.0, true)
-		draw_arc(center, radius, -PI / 2.0, TAU - PI / 2.0, 64, tint.darkened(0.66), STROKE, true)
+		draw_circle(center, radius + 2.5, Color("#0c1822f0"), true, -1.0, true)
+		draw_arc(center, radius + 2.2, 0.0, TAU, 44, Color(BRASS, 0.42), 1.0, true)
+		draw_arc(center, radius, -PI / 2.0, TAU - PI / 2.0, 56, tint.darkened(0.68), STROKE, true)
 		if ratio > 0.0:
-			draw_arc(center, radius, -PI / 2.0, TAU * ratio - PI / 2.0, 64, tint, STROKE, true)
+			draw_arc(center, radius, -PI / 2.0, TAU * ratio - PI / 2.0, 56, tint, STROKE, true)
+			var head := center + Vector2.from_angle(TAU * ratio - PI / 2.0) * radius
+			draw_circle(head, 2.0, tint.lightened(0.45), true, -1.0, true)
 		var font := ThemeDB.fallback_font
 		draw_string(font, Vector2(0, center.y + 5), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, tint.lightened(0.42))
 
@@ -47,17 +239,24 @@ var _part_meters: Array[RingMeter] = []
 var _modes: Array[Button] = []
 var _ammo_group: Control
 var _ammo_message: Label
-var _lamp: TextureRect
+var _lamp: LanternArt
 var _lamp_value: Label
-var _lamp_tier := ""
+var _lamp_tier_label: Label
 var _kills: Label
 var _level: Label
 var _enemy_count: Label
 var _fort: Control
+var _fort_backdrop: FortGaugeBackdrop
 var _fort_bar: ProgressBar
+var _fort_fill: StyleBoxFlat
 var _fort_level: Label
+var _morale_backdrop: MoraleBackdrop
 var _morale_bar: ProgressBar
 var _morale_percent: Label
+var _morale_flag: MoralePennant
+var _morale_fill: StyleBoxFlat
+var _morale_clock := 0.0
+var _morale_ratio := 1.0
 var _ring = ReloadDial.new()
 var _mode_group: Control
 var _mode_glow: Panel
@@ -78,6 +277,7 @@ var _boarding_tween: Tween
 var _mode_tween: Tween
 var _kills_tween: Tween
 var _empty_tween: Tween
+var _notices := BattleNotices.new()
 
 
 func _ready() -> void:
@@ -85,6 +285,9 @@ func _ready() -> void:
 	_build_battle_readouts()
 	_build_weapons()
 	_build_pause()
+	_notices.name = "BattleNotices"
+	add_child(_notices)
+	_notices.configure($BossHint)
 	_empty_click = AudioStreamPlayer.new()
 	_empty_click.name = "EmptyClick"
 	_empty_click.stream = EMPTY_CLICK
@@ -98,15 +301,29 @@ func _exit_tree() -> void:
 		get_tree().paused = false
 
 
-func bind(player: PlayerShip, weapon: PlayerWeapon) -> void:
+func bind(player: PlayerShip, weapon: PlayerWeapon, save_before_exit: Callable = Callable()) -> void:
 	_player = player
 	_weapon = weapon
+	_pause_menu.save_before_exit = save_before_exit
 	_ring.weapon = weapon
 	_weapon.state_changed.connect(_refresh_weapon)
 	player.combat.parts.part_changed.connect(_on_part_changed)
 	_refresh_weapon()
 	for part: ShipParts.Part in LEFT_PARTS:
 		_on_part_changed(part, player.combat.parts.hp(part), player.combat.parts.condition(part))
+
+
+func _process(delta: float) -> void:
+	if _morale_bar == null:
+		return
+	if _morale_ratio < 0.30:
+		_morale_clock = fposmod(_morale_clock + delta, TAU * 4.0)
+		var crit := _morale_ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var pulse := 0.5 + 0.5 * sin(_morale_clock * (7.5 if crit else 3.6))
+		var base_tint := MORALE_CRIT if crit else MORALE_LOW
+		_morale_fill.bg_color = base_tint.lightened(0.24 * pulse if crit else 0.10 * pulse)
+		_morale_percent.add_theme_color_override(&"font_color",
+			Color("#ff9d92").lerp(Color("#fff2c6"), pulse) if crit else Color("#f8e69a"))
 
 
 func set_battle_status(
@@ -116,12 +333,16 @@ func set_battle_status(
 	_level.text = level_name
 	_enemy_count.text = "敌人 %d / %d" % [resolved, roster]
 	var tier := ManagementRules.light_tier(light)
-	if tier.id != _lamp_tier:
-		_lamp_tier = tier.id
-		_lamp.texture = LanternArt.frame(_lamp_tier)
+	_lamp.show_tier(tier.id)
 	_lamp_value.text = "灯火 %d" % light
+	_lamp_value.add_theme_color_override(&"font_color", LanternArt.TINTS[tier.id])
 	_lamp_value.tooltip_text = "%s · %d / 100" % [tier.title, light]
+	_lamp_tier_label.text = "· %s ·" % tier.title
+	_lamp_tier_label.add_theme_color_override(&"font_color", LanternArt.TINTS[tier.id])
 	_fort_bar.value = fort_ratio
+	_fort_backdrop.ratio = fort_ratio
+	_fort_backdrop.queue_redraw()
+	_fort_fill.bg_color = Color("#78dfa3") if fort_ratio > 0.60 else (Color("#f3ba61") if fort_ratio > 0.25 else Color("#e86258"))
 	_fort_level.text = LEVEL_MARKS[clampi(fort_level, 1, LEVEL_MARKS.size()) - 1]
 	_fort.tooltip_text = "堡耐久  %d%%" % roundi(_fort_bar.value * 100.0)
 	_pause_menu.set_progress(level_name, light, fort_ratio)
@@ -138,12 +359,51 @@ func set_battle_status(
 
 
 func set_enemy_morale(ratio: float) -> void:
+	if _morale_bar.value == ratio and not _morale_percent.text.is_empty():
+		return
+	_morale_ratio = ratio
 	_morale_bar.value = ratio
 	var percent := roundi(ratio * 100.0)
 	# 四舍五入不能把已经触发撤退的气焰显示成 10%。
 	if ratio < EnemyShip.RETREAT_MORALE_THRESHOLD:
 		percent = mini(percent, roundi(EnemyShip.RETREAT_MORALE_THRESHOLD * 100.0) - 1)
 	_morale_percent.text = "%d%%" % percent
+	var tint := _morale_tier_color(ratio)
+	_morale_fill.bg_color = tint
+	_morale_percent.add_theme_color_override(&"font_color", tint.lightened(0.32))
+	_morale_backdrop.ratio = ratio
+	_morale_backdrop.tint = tint
+	_morale_backdrop.queue_redraw()
+	_morale_flag.tint = tint
+	_morale_flag.ratio = ratio
+	_morale_flag.position.y = _morale_bar.position.y + _morale_bar.size.y * (1.0 - _morale_bar.value) - 8.0
+	_morale_flag.queue_redraw()
+
+
+static func _morale_tier_color(ratio: float) -> Color:
+	if ratio > 0.85:
+		return MORALE_HIGH
+	if ratio >= 0.30:
+		return MORALE_MID.lerp(MORALE_HIGH, inverse_lerp(0.30, 0.85, ratio) * 0.45)
+	if ratio >= EnemyShip.RETREAT_MORALE_THRESHOLD:
+		return MORALE_LOW
+	return MORALE_CRIT
+
+
+func notify_battle(topic: StringName) -> bool:
+	return _notices.notify(topic)
+
+
+func advance_battle_notices(delta: float, fort_hp: float) -> void:
+	_notices.advance(delta, fort_hp)
+
+
+func dismiss_battle_notice(id: StringName) -> void:
+	_notices.dismiss(id)
+
+
+func stop_battle_notices() -> void:
+	_notices.stop()
 
 
 func fit_fort_clearance(edge: float) -> void:
@@ -212,30 +472,46 @@ func _build_ammo_and_parts() -> void:
 
 
 func _build_battle_readouts() -> void:
-	_lamp = TextureRect.new()
-	_lamp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_lamp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_lamp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-96, 14, 192, 66))
-	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(0, 0, 192, 66), 22, GOLD)
-	_lamp_value.add_theme_color_override("font_outline_color", Color("#42170c"))
+	_lamp = LanternArt.new()
+	_lamp.icon_left_pad = 12.0
+	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-94, 11, 188, 56))
+	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(52, 5, 128, 29), 20, GOLD)
+	_lamp_value.add_theme_color_override("font_outline_color", Color("#0c1821"))
 	_lamp_value.add_theme_constant_override("outline_size", 5)
-	_kills = _label(self, "Kills", Vector2(0.5, 0), Rect2(-90, 94, 180, 24), 16, GOLD)
-	_level = _label(self, "Level", Vector2(1, 0), Rect2(-246, 22, 222, 34), 25)
+	_track_pointer(_lamp_value)
+	_lamp_tier_label = _label(_lamp, "Tier", Vector2.ZERO, Rect2(52, 31, 128, 19), 12, GOLD)
+	_lamp_tier_label.add_theme_color_override("font_outline_color", Color("#0c1821"))
+	_lamp_tier_label.add_theme_constant_override("outline_size", 3)
+
+	_kills = _label(self, "Kills", Vector2(0.5, 0), Rect2(-74, 73, 148, 25), 15, GOLD)
+	_kills.add_theme_stylebox_override(&"normal", _panel(Color("#0f1d27dc"), Color(BRASS, 0.45), 11, 1))
+
+	var right_frame := HeaderPlaque.new()
+	_place(right_frame, self, "RightReadout", Vector2(1, 0), Rect2(-254, 14, 236, 78))
+	_level = _label(self, "Level", Vector2(1, 0), Rect2(-246, 18, 218, 34), 24, GOLD)
 	_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_enemy_count = _label(self, "EnemyCount", Vector2(1, 0), Rect2(-246, 62, 222, 26), 17)
+	_enemy_count = _label(self, "EnemyCount", Vector2(1, 0), Rect2(-246, 56, 218, 28), 16, INK)
 	_enemy_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	_fort = Control.new()
-	_place(_fort, self, "FortHealth", Vector2(0, 0.5), Rect2(4, -105, 29, 210))
+	_place(_fort, self, "FortHealth", Vector2(0, 0.5), Rect2(4, -108, 34, 216))
 	_track_pointer(_fort)
-	_fort_level = _label(_fort, "Level", Vector2.ZERO, Rect2(0, 0, 29, 28), 18, GOLD)
-	_fort_bar = _bar(_fort, "Bar", Rect2(12, 30, 5, 180), Color("#88dfa9"))
+	_fort_backdrop = FortGaugeBackdrop.new()
+	_place(_fort_backdrop, _fort, "Backdrop", Vector2.ZERO, Rect2(0, 0, 34, 216))
+	_fort_level = _label(_fort, "Level", Vector2.ZERO, Rect2(0, 2, 34, 28), 17, GOLD)
+	_fort_bar = _bar(_fort, "Bar", Rect2(13, 34, 8, 172), Color("#78dfa3"))
+	_fort_fill = _fort_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
 
 	var morale := get_node("Morale") as Control
-	_label(morale, "Title", Vector2.ZERO, Rect2(0, 0, 58, 23), 15, GOLD).text = "气焰"
-	_morale_percent = _label(morale, "Percent", Vector2.ZERO, Rect2(0, 25, 58, 23), 16)
-	_morale_bar = _bar(morale, "Bar", Rect2(24, 54, 10, 166), Color("#f2a667"))
+	_morale_backdrop = MoraleBackdrop.new()
+	_morale_backdrop.bar_rect = Rect2(24, 56, 12, 154)
+	_place(_morale_backdrop, morale, "Backing", Vector2.ZERO, Rect2(-8, -3, 72, 226))
+	_label(morale, "Title", Vector2.ZERO, Rect2(-8, 1, 72, 22), 15, GOLD).text = "气焰"
+	_morale_percent = _label(morale, "Percent", Vector2.ZERO, Rect2(-8, 23, 72, 23), 16)
+	_morale_bar = _bar(morale, "Bar", Rect2(24, 56, 12, 154), MORALE_MID)
+	_morale_fill = _morale_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
+	_morale_flag = MoralePennant.new()
+	_place(_morale_flag, morale, "Flag", Vector2.ZERO, Rect2(33, 48, 28, 18))
 
 
 func _build_weapons() -> void:

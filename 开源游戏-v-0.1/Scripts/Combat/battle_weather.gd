@@ -46,9 +46,10 @@ func apply(level: EnemySpawnLevel, enabled: bool, enable_clouds: bool) -> void:
 	var sea_adjust := Vector3(palette.sea_saturation, palette.sea_brightness, palette.sea_contrast)
 	_grade_layer(_sky, _sky_material, palette.sky_tint, sky_adjust)
 	_grade_layer(_sea_backdrop, _sea_material, palette.sea_tint, sea_adjust)
+	_lanes.water_effect_material = _sea_backdrop.material as ShaderMaterial
 	_lanes.sea.set_weather(level.wave_amplitude_scale(), level.wave_speed_scale())
 	_lanes.sea.set_water_grade(palette.sea_tint, sea_adjust, palette.reflection_strength)
-	_fortress.set_weather_tint(palette.fortress_tint)
+	_fortress.set_weather_surf(palette.fortress_tint, level.wave_amplitude_scale(), level.wave_speed_scale())
 
 	_clouds.visible = enabled and enable_clouds
 	set_process(_clouds.visible)

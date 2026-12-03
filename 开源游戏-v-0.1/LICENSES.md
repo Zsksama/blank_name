@@ -8,10 +8,11 @@
 
 | 素材名称 | 作者 | 来源网址 | 许可证 | 下载日期 | 是否修改 | 修改内容 | 许可文件 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 示例：Medieval Village Tileset | 某某 | https://… | CC BY 4.0 | 2026-11-21 | 是 | 调色、裁剪 | LICENSE.txt |
 | 出怪海螺 `Assets/Audio/SFX/enemy_spawn.ogg` | 待项目组确认 | 策划配套文件 `音效音乐/enemy_spawn.ogg`，文件元数据标注使用 LMMS | 待项目组确认 | 2026-11-27 | 否 | 原文件复制至项目资源目录 | 待补录 |
+| Godot 4.7.2 运行时 | Godot Engine contributors | [Godot Engine](https://godotengine.org/license/) | MIT 及运行时随附的第三方许可 | 2026-12-03 | 否 | 使用官方 Windows 导出模板 | Windows 压缩包 `LICENSES` 目录内的 Godot 声明 |
+| Godot 默认字体及字体回退 | 见 Godot 随附版权声明 | [Godot Engine](https://godotengine.org/license/) | 见 Godot 随附版权声明 | — | 否 | 正文使用引擎默认主题。标题优先用系统已安装的字体，发行包不附同名字体文件 | Windows 压缩包 `LICENSES` 目录内的 Godot 声明 |
 
-> 上表示例行在正式提交前删掉。
+出怪海螺的作者和可再分发许可仍待补录，第三方资产占比待这条及其余交付素材由项目组核齐后统计。
 
 ## 二、本项目自产内容
 
@@ -41,6 +42,13 @@
 | Codex、Godot Image | 主角船帆与划桨 | 基于美术组船身绘制 `Assets/Art/Characters/player_ship_sails.png`，包含完整、破损、毁坏三态。使用美术组木桨制作划水循环 | — |
 | OpenAI ImageGen | 沿海堡的破损、破坏、门毁三态 | `Assets/Art/Environment/fort_coastal_damaged.png`、`fort_coastal_broken.png`、`fort_coastal_open.png`，由美术组的堡图派生裂纹、坍塌和透明水门，门毁图沿用破坏态墙面 | 在 Godot 中裁取左侧 296×941，并与完整态统一显示范围 |
 | OpenAI ImageGen | 沿海堡的早期炮位原型 | `Assets/Art/Environment/fort_cannon_embrasure.png`，参考原堡图的石材颜色与视角绘制石砌矩形炮孔 | 试做时截取炮管和炮孔供场景联调 |
+| Gemini ImageGen | 经营五段重绘插图（M5） | `Assets/Art/UI/Management/Stages/stage_story.png`、`stage_regular.png`、`stage_repair.png`、`stage_forge.png`、`stage_upgrade.png`，按剧情/经营/修理/铸造/升级五段分别绘制的纸墨像素风永昌堡港口插图 | 统一裁切至 3:1（1200×400）并按经营阶段切换接入 |
+| Gemini ImageGen | 敌船漂浮残骸贴图（M4） | `Assets/Art/Effects/wreck_planks.png`、`wreck_sail.png`、`wreck_hull_piece.png`，与敌船像素画风统一的木板、断帆与碎船体残骸 | 透明去底、边缘去紫边、像素量化至 52px 宽并接入随浪漂浮逻辑 |
+| Gemini ImageGen | 海浪拍打堡底 4 帧浪花（M3） | `Assets/Art/Effects/fort_wave_crash.png`，四帧（涌起/拍击/浪花飞溅/回落）海岸拍岸浪花序列帧 | 透明去底、边缘羽化、拼装为 256×64 四帧精灵表并由 `FortSurf` 随天气与波浪同步驱动 |
+| Gemini ImageGen | 城头灯火三档像素灯笼 | `Assets/Art/UI/Management/denghuo.png`，渺茫/温和/明亮三档明代六角灯笼图标 | 透明去底、对齐至 96×48（单帧 32×48）并配合 `LanternArt` 呼吸光晕与点亮动画 |
+| Python PIL（基于 `视觉参考图/战斗场景堡ai设计图.png`） | 沿海堡四态重绘、水门开关分层与堡-海连接处（M1/M2） | `Assets/Art/Environment/fort_coastal_intact.png`、`fort_coastal_damaged.png`、`fort_coastal_broken.png`、`fort_coastal_open.png` 及水门开关动画分层 `fort_gate_cutout.png`、`fort_gate_door.png`、`fort_gate_far_jamb.png`、`fort_gate_canal.png` | 对齐五航道炮位与水门受击轮廓、重绘偏右约 80° 内嵌石拱水门与 3 号敌台前景遮挡、拆分升降木闸门与远侧石柱分层实现穿门遮挡、并添加潮间带条石护基与破损/焚毁/门毁三态 |
+
+| Codex | 程序开发与发版整理 | 12 月 3 日的自动存档、菜单、战斗与经营交互、回归测试和发行说明 | 依据策划任务卡修改并在 Godot 中验收。配音试听未进发行包 |
 
 ## 四、游戏内署名（主菜单「制作人员 / Credits」页）
 

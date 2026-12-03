@@ -4,6 +4,7 @@ extends Area2D
 signal sunk(ship: EnemyShip)
 signal retreated(ship: EnemyShip)
 signal fired(origin: Vector2, velocity: Vector2, lane: int, damage: float)
+signal fortress_position_reached
 signal barrage_fired(origin: Vector2, landings: Array[BossBarrage.Landing], lane: int, visual: Projectile.Visual)
 signal barrage_warning_shown
 signal barrage_interrupted
@@ -12,6 +13,13 @@ enum Action { SINK, FLEE, ATTACK_PLAYER, ATTACK_FORTRESS, ADVANCE, HOLD, ENTER_G
 enum Target { NONE, PLAYER, FORTRESS }
 
 const RETREAT_SPEED_MULTIPLIER := 3.0
+const RETREAT_SPEED_BY_TYPE := {
+	EnemyShipConfig.Type.FAST: 1.0,
+	EnemyShipConfig.Type.NORMAL: 1.15,
+	EnemyShipConfig.Type.HEAVY: 1.6,
+	EnemyShipConfig.Type.FIREPOWER_1: 1.15,
+	EnemyShipConfig.Type.FIREPOWER_2: 1.15,
+}
 const RETREAT_MORALE_THRESHOLD := 0.10
 const DAMAGED_RETREAT_SINK_TIME := 6.0
 const MIN_FRIENDLY_GAP := 90.0
@@ -65,6 +73,7 @@ var _patrol_goal_x := 0.0
 var _patrol_speed := 0.0
 var _flag: CentipedeFlag
 var _destroyed_sails := 0
+var _reached_fortress_position := false
 var _barrage: BossBarrage
 
 @onready var combat: ShipCombat = $Combat
@@ -160,6 +169,9 @@ func step(delta: float, player: ShipCombat, fortress_front: float, fortress_aliv
 		_navigate(delta, stop_x, allow_sway, Vector2(fortress_front, fortress_front + patrol_range))
 		if absf(global_position.x - fortress_front) <= config.attack_range:
 			_aim_and_fire(Vector2(fortress_front, lanes.lane_center_y(lane_index)))
+		if not _reached_fortress_position and (global_position.x <= stop_x or is_equal_approx(global_position.x, stop_x)):
+			_reached_fortress_position = true
+			fortress_position_reached.emit()
 	else:
 		_select_target(Target.NONE)
 		combat.face(-1.0)
@@ -277,7 +289,8 @@ func _flee(delta: float) -> void:
 	var screen_right := maxf(lanes.sea_right, get_viewport_rect().end.x)
 	var half_width := config.navigation_width * 0.5
 	var sail_damaged := combat.parts.speed_multiplier() < 1.0
-	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER
+	var type_scale: float = RETREAT_SPEED_BY_TYPE.get(config.enemy_type, 1.0)
+	horizontal_speed = _speed() * RETREAT_SPEED_MULTIPLIER * type_scale
 	if sail_damaged:
 		var hull_hp := combat.parts.hp(ShipParts.Part.HULL)
 		var drain_rate := combat.parts.max_hp(ShipParts.Part.HULL) / DAMAGED_RETREAT_SINK_TIME
@@ -313,8 +326,12 @@ func _select_target(next: Target) -> void:
 func _on_blast_pushed(distance: float) -> void:
 	if boarding_locked:
 		return
-	global_position.x = clampf(global_position.x + distance, lanes.sea_left + config.navigation_width * 0.5,
-		lanes.sea_right + config.navigation_width * 0.5)
+	if action == Action.FLEE:
+		global_position.x += distance
+		return
+	var half_width := config.navigation_width * 0.5
+	global_position.x = clampf(global_position.x + distance, lanes.sea_left + half_width,
+		lanes.sea_right - half_width)
 
 
 func sail_into_gate(lane: int, approach: Vector2, passage: Vector2, berth: Vector2, duration: float) -> Tween:

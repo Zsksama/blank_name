@@ -1,19 +1,37 @@
 extends SceneTree
 
 const Story := preload("res://Scripts/Combat/campaign_story.gd")
+const Dialogue := preload("res://Scripts/ui/campaign_dialogue.gd")
 
 var _checks := 0
 var _failures := 0
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	_test_briefing_branches()
 	_test_cannon_branches()
 	_test_seasonal_cards()
 	_test_boss_hints()
 	_test_endings()
+	_test_dialogue_indent()
 	print("Campaign story checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
+
+
+func _test_dialogue_indent() -> void:
+	var dialogue := Dialogue.new()
+	root.add_child(dialogue)
+	dialogue.open_intro(PackedStringArray(["头儿，水门底下可是你？\n　咱乡兵各守一头。"]))
+	var body := dialogue.find_child("DialogueText", true, false) as Label
+	_check(body.text == "　　头儿，水门底下可是你？\n　　咱乡兵各守一头。",
+		"Each authored paragraph starts with exactly two full-width spaces")
+	_check(body.autowrap_trim_flags & TextServer.BREAK_TRIM_START_EDGE_SPACES == 0,
+		"Automatic line breaking preserves the first-line indentation")
+	dialogue.free()
 
 
 func _test_briefing_branches() -> void:

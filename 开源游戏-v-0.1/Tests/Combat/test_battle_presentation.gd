@@ -3,6 +3,7 @@ extends SceneTree
 const BATTLE := preload("res://Scenes/battle.tscn")
 const FAST := preload("res://Data/Combat/enemy_fast.tres")
 const HEAVY := preload("res://Data/Combat/enemy_heavy.tres")
+const BOSS := preload("res://Data/Combat/enemy_boss.tres")
 const ManagementSession := preload("res://Scripts/Management/management_session.gd")
 
 var _checks := 0
@@ -34,8 +35,144 @@ func _run() -> void:
 	await _test_part_break_replay()
 	await _test_last_ship_replay_queue()
 	_test_weather_profiles()
+	_test_ship_wake_and_wreck()
+	await _test_boss_arrival_replay()
+	await _test_resized_battle_view()
 	print("Battle presentation checks: %d/%d passed" % [_checks - _failed, _checks])
 	quit(0 if _failed == 0 else 1)
+
+
+
+func _test_resized_battle_view() -> void:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1280, 720)
+	root.add_child(viewport)
+	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
+	battle.gate_launch_time = 0.0
+	viewport.add_child(battle)
+	battle.set_physics_process(false)
+	var lanes := battle.get_node("Lanes") as Lanes
+	var sea := lanes.sea
+	var band := sea.get_node("WaterLayers/WaterBand%d" % lanes.lane_count) as Polygon2D
+	var fortress := battle.get_node("Fortress") as Fortress
+	var original_gate := fortress.gate_entrance()
+	var original_fort := fortress.art_bounds()
+	var original_lane := lanes.lane_bottom_y(lanes.lane_count - 1)
+	var hint := battle.get_node("HUD/Hint") as Label
+	sea.waves_enabled = false
+	await process_frame
+	for height in [800, 960, 720]:
+		viewport.size = Vector2i(1280, height)
+		await process_frame
+		await process_frame
+		var drawn_bottom := 0.0
+		for point in band.polygon:
+			drawn_bottom = maxf(drawn_bottom, point.y)
+		_check(is_equal_approx(drawn_bottom, float(height)) and hint.get_global_rect().end.y <= drawn_bottom,
+			"Textured water extends below the bottom HUD at viewport height %d" % height)
+	_check(is_equal_approx(original_lane, lanes.lane_bottom_y(lanes.lane_count - 1))
+		and fortress.gate_entrance() == original_gate and fortress.art_bounds() == original_fort,
+		"Resizing the presentation preserves the lane and fortress coordinates")
+	viewport.free()
+
+
+func _test_boss_arrival_replay() -> void:
+	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
+	battle.management_session = ManagementSession.new("normal", 7)
+	battle.gate_launch_time = 0.0
+	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
+	root.add_child(battle)
+	battle.set_physics_process(false)
+	var panel := battle.get_node("PartBreakReplay") as Control
+	var caption := panel.get_node("Caption") as Label
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	battle.spawn_enemy(2, BOSS, 1120.0)
+	battle._process(0.0)
+	await create_timer(1.6, true, false, true).timeout
+	_check(panel.visible and caption.text == "贼首" and panel.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"The boss arrival holds its named, nonblocking close-up")
+	_check(root.get_camera_2d() == null and not player.controls_locked and is_equal_approx(Engine.time_scale, 1.0),
+		"The boss close-up keeps controls, camera and normal battle speed available after the entry beat")
+	await create_timer(0.95, true, false, true).timeout
+	_check(not panel.visible, "The boss close-up dismisses itself after the replay")
+	battle.free()
+
+
+func _test_ship_wake_and_wreck() -> void:
+	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
+	battle.gate_launch_time = 0.0
+	battle.spawn_levels.assign([EnemySpawner.LEVELS[6]])
+	root.add_child(battle)
+	var lanes := battle.get_node("Lanes") as Lanes
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var art := player.combat.visual_sprite()
+	var hull := player.combat.hitbox(ShipParts.Part.HULL)
+	player.velocity.x = 20.0
+	player._process(0.2)
+	var wake := art.get_node_or_null("Wake") as Node2D
+	var trail := wake.get_node_or_null("SternTrail") as AnimatedSprite2D if wake != null else null
+	_check(trail != null and trail.visible and trail.is_playing(), "A moving player ship plays the existing stern trail")
+	var motion := art.material as ShaderMaterial
+	if motion != null:
+		var before: float = motion.get_shader_parameter(&"wind_time")
+		player._process(0.2)
+		_check(float(motion.get_shader_parameter(&"wind_time")) > before, "The existing sails and pennant animate while moving")
+	else:
+		_check(false, "The existing sails and pennant animate while moving")
+	player.combat.parts.set_hp(ShipParts.Part.SAIL, 39.0)
+	var torn := art.texture as AtlasTexture
+	player.combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	var torn_down := art.texture as AtlasTexture
+	_check(torn.region.position.x == 64.0 and torn_down.region.position.x == 128.0
+		and player.combat.hitbox(ShipParts.Part.HULL) == hull, "Motion preserves both damaged frames and the combat boxes")
+	var enemy: EnemyShip = battle.spawn_enemy(0, FAST, 870.0)
+	var enemy_wake := enemy.combat.visual_sprite().get_node("Wake") as Node2D
+	enemy.combat.visual_sprite().get_node("EnemyShipArt")._process(0.2)
+	_check(wake != null and wake.material != null and wake.material == enemy_wake.material
+		and float((enemy_wake.material as ShaderMaterial).get_shader_parameter(&"weather_adjust").y) < 1.0,
+		"Both ship wakes use the same darkened storm sea palette")
+	battle.weather_visuals_enabled = false
+	player.velocity = Vector2.ZERO
+	player._process(0.2)
+	_check(trail != null and not trail.visible and wake.material == null, "Stopping fades the trail and neutral weather clears its tint")
+	enemy.combat.apply_raw_damage(ShipParts.Part.HULL, enemy.combat.parts.max_hp(ShipParts.Part.HULL))
+	var wreck := lanes.get_node_or_null("WreckDebris") as Node2D
+	_check(wreck != null and lanes.has_space(0, 870.0, enemy.combat.navigation_width, EnemyShip.MIN_FRIENDLY_GAP),
+		"The hull sinks into floating debris without reserving space in the lane")
+	if wreck != null:
+		_check(wreck.PIECE_TEXTURES.size() == 3 and wreck.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
+			"Floating wreck debris renders with all three crisp pixel-art wreckage textures")
+		wreck.call("_process", 1.4)
+		_check(wreck.modulate.a < 1.0 and not wreck.is_queued_for_deletion(), "Debris sinks and fades while still afloat")
+		wreck.call("_process", 1.1)
+		_check(wreck.is_queued_for_deletion(), "Debris is released after two and a half seconds")
+	var surf := battle.get_node_or_null("Fortress/FortSurf") as Node2D
+	_check(surf != null and surf.CRASH_SHEET != null and surf._cycles.size() == lanes.lane_count,
+		"Fortress includes M2/M3 shoreline surf and wave-crash animation synchronized across all lanes")
+	if surf != null:
+		surf._process(0.5)
+		_check(surf.material == lanes.water_effect_material,
+			"Fortress shoreline surf adopts the active weather water grading")
+		var sub_ok: bool = surf._submerged_bands.size() == lanes.lane_count
+		for lane_i in range(surf._submerged_bands.size()):
+			var band: Node2D = surf._submerged_bands[lane_i]
+			if band == null or band.z_index >= lanes.content_z(lane_i) or band.material != lanes.water_effect_material:
+				sub_ok = false
+		_check(sub_ok, "Fortress submerged seabed foundations render per-lane below ships with synced water grading")
+	var fort_node: Fortress = battle.get_node("Fortress")
+	var gate_node := battle.get_node_or_null("Fortress/FortGate") as Node2D
+	_check(gate_node != null and gate_node.z_index == lanes.content_z(battle.water_gate_lane) - 1,
+		"Fortress animated water-gate back layer sits strictly behind the passing player ship")
+	fort_node.set_gate_open(1.0)
+	_check(is_equal_approx(fort_node.gate_open_amount, 1.0) and gate_node != null and gate_node.visible,
+		"Opening the water gate activates the cutout and reveals the raised gate & inner canal")
+	fort_node.set_gate_open(0.0)
+	_check(is_equal_approx(fort_node.gate_open_amount, 0.0) and gate_node != null and not gate_node.visible,
+		"Closing the water gate hides the back pass-through layer cleanly")
+	battle.free()
 
 
 func _test_upgraded_watchtower() -> void:

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const BATTLE := preload("res://Scenes/battle.tscn")
+const SETTINGS_PATH := "user://settings.cfg"
 
 var _checks := 0
 var _failed := 0
@@ -83,6 +84,10 @@ func _run() -> void:
 	_test_reload_progress(battle)
 	battle.free()
 
+	battle = _battle()
+	_test_aim_guide(battle)
+	battle.free()
+
 	battle = _battle(true)
 	_check(battle.has_node("Rain") and battle.get_node("Rain").visible, "The storm level starts with rain")
 	if battle.has_node("Rain"):
@@ -104,12 +109,24 @@ func _test_lamp_art(battle: Node2D) -> void:
 		var frame := lamp.texture as AtlasTexture
 		_check(frame != null and frame.atlas.resource_path.ends_with("/Management/denghuo.png")
 			and frame.region.position.x == sample[1], "Battle uses the expected lantern frame at %d" % sample[0])
+	var lighting_up := lamp.self_modulate.a
+	if lamp.has_method("_process"):
+		lamp.call("_process", 0.4)
+	var lit := lamp.self_modulate
+	if lamp.has_method("_process"):
+		lamp.call("_process", 0.7)
+	_check(lit.a > lighting_up and lamp.self_modulate != lit,
+		"The new tier lights up and breathes after the transition")
+	var current_frame := lamp.texture as AtlasTexture
+	_check(current_frame != null and current_frame.region.size == Vector2(32, 48) and lamp.get_node_or_null("Plaque") != null,
+		"The upgraded lantern uses the 32x48 palace lantern art with its animated plaque")
 
 
 func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:
 	var projectiles := battle.get_node("Projectiles")
 	var ammo_files := ["solid.png", "anti_sail.png", "explosive.png"]
 	var ammo_types := [ShipParts.Ammo.SOLID, ShipParts.Ammo.ANTI_SAIL, ShipParts.Ammo.EXPLOSIVE]
+	var shot_scales: Array[float] = []
 	for index in range(ammo_files.size()):
 		var filename: String = ammo_files[index]
 		var button := ammunition.get_node("Ammo%d" % (index + 1)) as Button
@@ -120,7 +137,9 @@ func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:
 		var sprite := projectile.get_node("Sprite2D") as Sprite2D
 		_check(sprite.texture.resource_path.get_file() == filename and sprite.texture.get_size() == Vector2(50, 50),
 			"The player's shot uses the matching 50px projectile texture for slot %d" % index)
+		shot_scales.append(sprite.scale.x)
 		projectile.free()
+	_check(shot_scales[0] < shot_scales[1], "The solid projectile is drawn smaller than the chain shot")
 	var fortress_shell: Projectile = battle.launch_projectile(Vector2(0, 220), Vector2(850, 0), 1,
 		ShipCombat.Team.ALLY, 1.0, ShipParts.Ammo.SOLID, 0.0)
 	var fortress_sprite := fortress_shell.get_node("Sprite2D") as Sprite2D
@@ -196,11 +215,24 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 		var settings := pause_menu.find_child("Settings", true, false) as Button
 		settings.pressed.emit()
 		var volume := pause_menu.find_child("MasterVolume", true, false) as HSlider
+		var had_settings := FileAccess.file_exists(SETTINGS_PATH)
+		var previous_settings := FileAccess.get_file_as_bytes(SETTINGS_PATH) if had_settings else PackedByteArray()
 		var old_volume := AudioServer.get_bus_volume_db(0)
-		volume.value = 0.5
-		_check(volume.is_visible_in_tree() and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)),
+		var was_muted := AudioServer.is_bus_mute(0)
+		volume.value = 49.0 if volume.value == 50.0 else 50.0
+		_check(volume.is_visible_in_tree() and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(volume.value / 100.0)),
 			"Pause settings apply the selected volume immediately")
-		volume.value = db_to_linear(old_volume)
+		AudioServer.set_bus_volume_db(0, old_volume)
+		AudioServer.set_bus_mute(0, was_muted)
+		if had_settings:
+			var file := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+			if file != null:
+				file.store_buffer(previous_settings)
+				file.close()
+		else:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS_PATH))
+		root.push_input(escape)
+		_check(paused and not volume.is_visible_in_tree(), "Escape closes settings and keeps the battle paused")
 	root.push_input(escape)
 	_check(not paused and (pause_menu == null or not pause_menu.visible), "Escape also resumes combat")
 	paused = false
@@ -228,6 +260,26 @@ func _test_reload_progress(battle: Node2D) -> void:
 	_check(stable, "Both reload arcs use the full firing duration despite delayed or repeated HUD frames")
 
 
+func _test_aim_guide(battle: Node2D) -> void:
+	var weapon := battle.get_node("PlayerShip/Combat/Weapon") as PlayerWeapon
+	var guide := weapon.get_node("Preview") as Line2D
+	weapon._update_preview()
+	var reticle := guide.get_node_or_null("LandingReticle") as Node2D
+	_check(guide.visible and guide.width > 2.0 and guide.gradient != null
+		and guide.gradient.sample(0.0).a > guide.gradient.sample(1.0).a,
+		"The active ballistic guide is wider and fades toward the endpoint")
+	_check(reticle != null and reticle.position.is_equal_approx(guide.points[-1]),
+		"The guide reticle sits at the actual sampled endpoint")
+	var resting := guide.modulate.a
+	weapon.ammo[0] = 1
+	weapon.try_fire()
+	weapon._process(0.016)
+	_check(guide.visible and guide.modulate.a > resting,
+		"Firing the last shell briefly highlights the guide")
+	weapon._process(0.3)
+	_check(not guide.visible, "The empty weapon hides the guide once the shot highlight ends")
+
+
 func _test_morale() -> void:
 	var level := EnemySpawnLevel.new()
 	level.budget = 0
@@ -242,6 +294,8 @@ func _test_morale() -> void:
 	battle._on_boarding_morale_changed(-10.0)
 	_check(is_equal_approx(bar.value, battle.enemy_morale) and percent.text == "37%",
 		"The morale HUD immediately reflects the boarding penalty")
+	var flag := battle.get_node_or_null("HUD/Morale/Flag") as Control
+	var flag_y := flag.position.y if flag != null else INF
 	for batch in range(2):
 		battle._update_spawn(10000.0)
 		battle._update_spawn(0.7)
@@ -263,6 +317,11 @@ func _test_morale() -> void:
 	battle._physics_process(2.0)
 	_check(survivor.action == EnemyShip.Action.FLEE and is_equal_approx(bar.value, 0.098) and percent.text == "9%",
 		"The continuous drop crosses the retreat threshold in the AI and in the displayed percent together")
+	_check(flag != null and flag.position.y > flag_y, "The pennant follows the declining morale")
+	_check(BattleHUD._morale_tier_color(0.95) != BattleHUD._morale_tier_color(0.55)
+		and BattleHUD._morale_tier_color(0.55) != BattleHUD._morale_tier_color(0.20)
+		and BattleHUD._morale_tier_color(0.20) != BattleHUD._morale_tier_color(0.05),
+		"Morale gauge uses four distinct tier colors across high, mid, low, and retreat bands")
 	_check(count.text == "敌人 1 / 2", "Turning to flee leaves the live ship uncounted when the roster has already entered")
 	battle.free()
 

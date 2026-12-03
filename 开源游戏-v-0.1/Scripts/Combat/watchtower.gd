@@ -1,6 +1,8 @@
 class_name Watchtower
 extends Node2D
 
+signal target_locked
+
 const MARK_YELLOW := Color(1.0, 0.84, 0.23)
 const MARK_RED := Color(1.0, 0.27, 0.16)
 const MARK_CONTRAST := Color(0.10, 0.07, 0.06, 0.9)
@@ -137,6 +139,7 @@ func _set_target(lock: Lock, next: EnemyShip) -> void:
 	next.retreated.connect(_on_target_left)
 	GameAudio.play(&"fort_watchtower_lock")
 	lock.phase = 0.0
+	target_locked.emit()
 
 
 func _on_target_part_changed(part: ShipParts.Part, _hp: float, _condition: ShipParts.Condition, lock: Lock) -> void:

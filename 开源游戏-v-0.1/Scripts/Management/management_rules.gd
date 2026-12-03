@@ -20,6 +20,7 @@ const REPAIR_PERCENT := 5
 const FORGE_COST := 1
 const FORGE_BATCH_LIMIT := 1
 const FORGE_BASE_AMMO := {"round": 8, "chain": 12, "grape": 4}
+const CHAIN_FORGE_YIELD_PERCENT := 70
 const FORGE_ONE_WAY_SECONDS := 0.6
 const FORGE_GREEN_WIDTH := 0.12
 const FORGE_YELLOW_WIDTH := 0.12 # 单侧
@@ -54,8 +55,6 @@ const OPTIONS := {
 		},
 	],
 }
-
-const MATERIAL_SCALE_BY_DAY := {1: 1.0, 2: 1.0, 3: 1.0, 4: 0.6, 5: 0.6, 6: 0.6, 7: 0.6}
 
 const LIGHT_TIERS := [
 	{"id": "faint", "title": "渺茫", "minimum": 0, "recommendation": "mobilize",
@@ -166,8 +165,9 @@ static func forge_limit(state: Dictionary) -> int:
 
 static func forge_yield(state: Dictionary, kind: String, bonus_percent: int = 0) -> int:
 	var output: int = Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_yield_pct", 0)
+	var ammo_percent := CHAIN_FORGE_YIELD_PERCENT if kind == "chain" else 100
 	@warning_ignore("integer_division")
-	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) / 10000
+	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) * ammo_percent / 1_000_000
 
 
 static func forge_bonus_percent(position: float) -> int:
@@ -195,16 +195,9 @@ static func apply_upgrade(state: Dictionary, branch: String, rank: int, upgrade:
 			state.ship_hp[part] += effects.ship_hp
 
 
-static func material_income_scale(day: int) -> float:
-	return MATERIAL_SCALE_BY_DAY.get(day, 0.6)
-
-
 static func add_resources(state: Dictionary, gains: Dictionary) -> void:
 	for key in BALANCES:
-		var raw: int = gains.get(key, 0)
-		if key == "materials" and raw > 0:
-			raw = int(round(float(raw) * material_income_scale(int(state.get("day", 1)))))
-		state[key] += raw
+		state[key] += gains.get(key, 0)
 	state.light = clampi(state.light + gains.get("light", 0), 0, 100)
 	var ammo: Dictionary = gains.get("ammo", {})
 	for kind in ammo:

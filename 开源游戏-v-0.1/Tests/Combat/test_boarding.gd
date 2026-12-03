@@ -148,7 +148,32 @@ func _test_active_and_passive_approach() -> void:
 	follower.step(3.0, player.combat, 60.0, true)
 	_check(follower.position.x >= fast.position.x + fast.config.min_gap - 0.01,
 		"A following fast ship leaves space behind a ship that has boarded the player")
+	if boarding.active:
+		_test_fast_boarders_on_deck(boarding, fast)
 	battle.free()
+
+
+func _test_fast_boarders_on_deck(boarding: BoardingFight, fast: EnemyShip) -> void:
+	var effects := boarding._effects
+	var art := fast.combat.visual_sprite()
+	var image := fast.config.sprite.get_image()
+	var bounds := Rect2i(Vector2i(0, 2), image.get_size() - Vector2i(0, 2))
+	fast.combat.set_wave_pose(3.0, 0.06)
+	effects.advance(0.42)
+	for heading: float in [-1.0, 1.0]:
+		fast.combat.face(heading)
+		for direction: float in [-1.0, 1.0]:
+			for index in range(2):
+				var foot := effects._boarder_foot_position(fast.combat, direction, index)
+				var local := art.to_local(effects.to_global(foot))
+				var facing_contact := local.x * direction > 0.0
+				if art.flip_h:
+					local.x *= -1.0
+				var pixel := Vector2i((local - art.get_rect().position).floor())
+				var on_deck := bounds.has_point(pixel) and image.get_pixelv(pixel).a > 0.5 \
+					and image.get_pixelv(pixel - Vector2i(0, 2)).a <= 0.5
+				_check(facing_contact and on_deck, "Fast boarder %d stands on the contact-side deck (heading %s, contact %s, pixel %s)"
+					% [index + 1, heading, direction, pixel])
 
 
 func _test_input_when_boarding_ends() -> void:
