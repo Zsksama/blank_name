@@ -452,6 +452,39 @@ Godot 4.7.2 独立副本冷导入通过，战斗主场景与经营演示均能�
 - 既有回归实测：音频 69/69、分区 HUD 50/50、战斗联调 99/99、表现 83/83、接舷 54/54、首领弹幕 61/61、剧情文案 36/36、敌船美术 146/146、敌船逻辑 130/130、出怪 155/155、经营逻辑 103/103、经营界面 62/62 全部通过；`test_campaign.gd` 51/52（唯一失败项为工作区既有未提交修改 `battle.tscn` 开启了 `debug_instant_win = true` 所致）。
 - 1280×720 与 1920×1080 Forward+ 实机渲染复核主菜单、难度/设置弹层及图鉴三大模块，画面布局与文本显示均无溢出崩版。
 
+## 战役存档、视觉重绘、数值调整与发行配置（59c43e9） · 2026-12-03
+
+### 战役自动存档与菜单闭环
+
+- 新增 `Scripts/Management/campaign_save.gd`，将战役检查点（版本 1）保存至 `user://save_auto.json`。写入采用临时文件落盘、回读校验后将旧档轮转为 `.bak` 再替换的原子流程；读取时严格校验数值范围、升级档位与账本结构，主档损坏时自动回退至备份档。
+- `ManagementSession` 新增 `battle_checkpoint()` 与 `restore_battle_checkpoint()`。在战局开局、港口休整结算后及破堡仍具兜底重守资格时自动写入存档；通关播完结局或耗尽兜底次数后自动清除存档。
+- 抽离独立设置面板 `Scenes/settings_panel.tscn`（`Scripts/ui/settings_panel.gd`），供主菜单与战斗暂停菜单共用，统一持久化总音量、音乐、音效、配音及全屏配置至 `user://settings.cfg`。
+- 主菜单（`Scripts/ui/main_menu.gd`）按有效存档动态显示「继续」入口；已有存档时开始新战役会弹出覆盖确认面板（`OverwritePanel`）。
+- 战斗暂停菜单（`Scripts/ui/battle_pause_menu.gd`）接入完整设置面板与战内图鉴入口（`codex.gd` 支持 `back_requested` 信号以「返回暂停 · Esc」模式返回而不中断战局）；返回主菜单前先确保当关开局存档写入成功，失败时保留在暂停页提示重试。
+
+### 战斗机制、首领战与平衡调整
+
+- 调整关卡预算与首领配置：第 4 关预算 `68 → 62`，第 5 关预算 `80 → 84`；`enemy_spawn_level.gd` 与第 7 关新增按难度配置首领数量（`boss_counts_by_difficulty`：晏年 1 / 常年 2 / 警年 3 艘）。首领船航速由 `8` 提至 `12 px/s`，两面帆耐久由 `400` 提至 `550`，舰体耐久由 `1300` 调为 `1040`（火器保持 `1500`）。
+- 优化多首领入场与气焰规则：多艘首领优先选择空航道并按 `6.0` 秒间隔依次入场；入场演出改为通过右上 `PartBreakReplay.show_boss_arrival` 播放 `2.0` 秒忽略时间缩放的「贼首」特写，移除旧首领镜头缩放逻辑。场上或待出队列存在首领时，敌军气焰保底 `15%`（`BOSS_MORALE_FLOOR`），防止提前触发溃退。
+- 调整弹药与战斗反馈：爆炸弹基础伤害 `14 → 32`，破帆弹对火器与弓手伤害倍率 `0.20 → 0.75`，玩家实心弹飞行贴图缩放为 `0.26`；敌船撤退速度按船型区分倍率（普通/火力船 `1.15`、重船 `1.6`），非撤退敌船受爆炸击退限制在海面边界内；新增单场一次的贴近接舷提示 `boarding_approach`（「贴近贼船，便能接舷」）；`player_weapon.gd` 预瞄轨迹升级为渐变抛物线与脉冲落点准星（`LandingReticle`），开火后短暂高亮实射弹道，暂停、悬停控件或空仓时自动隐藏。
+
+### 堡体、水门、海面与界面视觉重绘（M1–M5）
+
+- **永昌堡与水门开关分层（M1）**：重绘四态堡图（`fort_coastal_intact/damaged/broken/open.png`，对齐 `224×720` 画幅与五道炮位），新增 `Scripts/Combat/fort_gate.gd`、`Scripts/fort_gate_mask.gdshader` 及暗渠/闸门/远侧石柱/镂空四张分层贴图。出港、回港与破堡时同步播放包铁木闸门升降与滴水效果，并实现船只穿行水门时的前后层次遮挡。
+- **堡底拍浪、沉船残骸与船只特效（M2–M4）**：新增 `Scripts/Combat/fort_surf.gd` 与 4 帧 `fort_wave_crash.png`，绘制随波浪与天气同步的堡脚浪沫、拍岸浪花及分道水下地基；`lanes.gd` 新增 `WreckDebris`，敌船沉没后在对应航道生成三块像素残骸（`wreck_planks/sail/hull_piece.png`）随浪漂浮 2.5 秒并可被过往船只轻推让路；抽离 `Scripts/Combat/ship_wake.gd` 统一驱动主角船与敌船的船头破浪及船尾拖尾，并为主角船新增 `Scripts/Combat/player_sail_wind.gdshader` 实现风帆与旗帜随航行动态飘动。
+- **HUD、灯火与五段港口插画（M5）**：重绘三档六角灯笼 `Assets/Art/UI/Management/denghuo.png`（96×48），将 `LanternArt` 升级为带深海墨牌匾、呼吸烛光、浮尘火星与切档光环的共享组件；`battle_hud.gd` 与 `reload_ring.gd` 统一为深海墨底黄铜边框风格，新增动态飘扬燕尾气焰旗（`MoralePennant`）、10%「溃」刻度与低气焰脉冲、堡耐久 60%/25% 损档刻度、右上战报牌匾及装填表盘刻度；经营界面接入 5 张 3:1 分段港口插画（`Assets/Art/UI/Management/Stages/stage_*.png`）并按阶段淡入切换。
+
+### 经营数值与交互排版
+
+- A1 堡体三档单次受击随机减伤下调为 `1–3 / 2–5 / 3–7` 点，单次减免上限由 `60%` 降为 `35%`；铸造破帆弹产量追加 `70%` 系数（`CHAIN_FORGE_YIELD_PERCENT = 70`），同步更新 [升级说明表.md](升级说明表.md)。
+- `management_compass.gd` 司南指针新增 `0.24` 秒平滑旋转补间；紧凑调整升级树字号与卡片间距以匹配五段港口插画布局；账本为「入港补给」补充说明与悬停提示；`campaign_dialogue.gd` 与经营剧情卡统一为正文段落加上全角首行缩进。
+
+### 开源许可、发行配置与 Dora SSR 入口
+
+- 新增仓库根目录 `LICENSE`（AGPL-3.0）与 `LICENSES/CC-BY-4.0.txt`，在 [LICENSES.md](LICENSES.md) 补齐 Godot 4.7.2 运行时、字体及当日 M1–M5 素材与开发登记，重写 [README.md](README.md) 为《潮落灯明》完整游玩、操作、导出与调试说明。
+- 新增 `export_presets.cfg`（`Windows x64` 导出预设，内嵌 PCK 并排除 `Tests/*`、`addons/*`、`build/*`）与仓库根目录 `init.lua`（支持 Dora SSR 1.10.2 Windows OpenGL 版通过 `GodotNode` 优先运行 `TideEbbsLampsHold.pck` 或源码工程）。
+- 新增存档回归 `Tests/Combat/test_campaign_save.gd`（39/39），并扩充 HUD、提示、表现、战役、剧情、敌船、出怪与经营测试集；全量 17 套回归及 Windows / Dora SSR 发行包验证结果见下文。
+
 ## 战斗视口底部补齐 · 2026-12-03
 
 窗口比例变高时，底部 HUD 随视口下移，海面图层和墙体仍止于 720，露出背景底图。现在近景海面和反射遮罩使用实际可见高度，墙脚以现有石墙纹理连续延伸。航道、炮位、水门和碰撞仍以设计画幅为准。
