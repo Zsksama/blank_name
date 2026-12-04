@@ -10,11 +10,21 @@ const ACQUIRED := Color("#3d573e")
 
 var _balance := Label.new()
 var _opportunity := Label.new()
+var _controls_guide := Label.new()
 var _headings: Dictionary[String, Label] = {}
 var _branches: Dictionary[String, Label] = {}
 var _buttons: Dictionary[String, Array] = {}
 var _card_styles: Dictionary[String, StyleBox] = {}
 var _purchased_style: StyleBoxFlat
+var _last_state: Dictionary = {}
+var _active := false
+var _detail_popup: PanelContainer
+var _detail_title: Label
+var _detail_meta: Label
+var _detail_body: Label
+var _detail_footer: Label
+var _detail_branch := ""
+var _detail_rank := 0
 
 
 func _ready() -> void:
@@ -34,9 +44,17 @@ func _ready() -> void:
 	_balance.theme_type_variation = &"Heading"
 	_balance.add_theme_font_size_override("font_size", 17)
 	_balance.size_flags_horizontal = SIZE_EXPAND_FILL
+	_balance.mouse_filter = MOUSE_FILTER_PASS
 	summary.add_child(_balance)
 	_opportunity.theme_type_variation = &"Muted"
 	summary.add_child(_opportunity)
+
+	_controls_guide.name = "UpgradeControlsGuide"
+	_controls_guide.text = "操作说明：左键单击查看详情　｜　左键双击或右键直接升级"
+	_controls_guide.theme_type_variation = &"Muted"
+	_controls_guide.add_theme_font_size_override("font_size", 12)
+	_controls_guide.add_theme_color_override("font_color", Color("#6e442c"))
+	add_child(_controls_guide)
 	add_child(HSeparator.new())
 
 	var columns := HBoxContainer.new()
@@ -55,6 +73,111 @@ func _ready() -> void:
 	var bottom_pad := Control.new()
 	bottom_pad.custom_minimum_size.y = 8
 	add_child(bottom_pad)
+	_build_detail_popup()
+	visibility_changed.connect(func():
+		if not is_visible_in_tree():
+			close_detail_popup()
+	)
+
+
+func _build_detail_popup() -> void:
+	_detail_popup = PanelContainer.new()
+	_detail_popup.name = "UpgradeDetailPopup"
+	_detail_popup.top_level = true
+	_detail_popup.z_index = 25
+	_detail_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_detail_popup.custom_minimum_size = Vector2(320, 0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#fbf5e6fa")
+	style.border_color = Color("#9f6c3a")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 10.0
+	style.shadow_color = Color(0.08, 0.06, 0.04, 0.36)
+	style.shadow_size = 8
+	_detail_popup.add_theme_stylebox_override(&"panel", style)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 5)
+	_detail_popup.add_child(box)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override(&"separation", 8)
+	box.add_child(header)
+	_detail_title = Label.new()
+	_detail_title.name = "DetailTitle"
+	_detail_title.size_flags_horizontal = SIZE_EXPAND_FILL
+	_detail_title.theme_type_variation = &"Heading"
+	_detail_title.add_theme_font_size_override(&"font_size", 16)
+	_detail_title.add_theme_color_override(&"font_color", SEAL)
+	header.add_child(_detail_title)
+
+	var close_btn := Button.new()
+	close_btn.name = "DetailClose"
+	close_btn.text = "×"
+	close_btn.custom_minimum_size = Vector2(26, 24)
+	close_btn.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	close_btn.pressed.connect(close_detail_popup)
+	header.add_child(close_btn)
+
+	_detail_meta = Label.new()
+	_detail_meta.name = "DetailMeta"
+	_detail_meta.add_theme_font_size_override(&"font_size", 13)
+	_detail_meta.add_theme_color_override(&"font_color", Color("#6a5133"))
+	box.add_child(_detail_meta)
+
+	box.add_child(HSeparator.new())
+
+	_detail_body = Label.new()
+	_detail_body.name = "DetailBody"
+	_detail_body.custom_minimum_size = Vector2(288, 0)
+	_detail_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_body.add_theme_font_size_override(&"font_size", 14)
+	_detail_body.add_theme_color_override(&"font_color", Color("#2a221c"))
+	box.add_child(_detail_body)
+
+	_detail_footer = Label.new()
+	_detail_footer.name = "DetailFooter"
+	_detail_footer.custom_minimum_size = Vector2(288, 0)
+	_detail_footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_footer.add_theme_font_size_override(&"font_size", 12)
+	_detail_footer.add_theme_color_override(&"font_color", Color("#686153"))
+	box.add_child(_detail_footer)
+
+	_detail_popup.hide()
+	add_child(_detail_popup)
+
+
+func is_detail_popup_open() -> bool:
+	return _detail_popup != null and _detail_popup.visible
+
+
+func close_detail_popup() -> void:
+	if _detail_popup != null:
+		_detail_popup.hide()
+	_detail_branch = ""
+	_detail_rank = 0
+
+
+func _input(event: InputEvent) -> void:
+	if _detail_popup == null or not _detail_popup.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		close_detail_popup()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var pos: Vector2 = event.global_position
+		if _detail_popup.get_global_rect().has_point(pos):
+			return
+		for cards: Array in _buttons.values():
+			for btn: Button in cards:
+				if btn.get_global_rect().has_point(pos):
+					return
+		close_detail_popup()
 
 
 func _add_branch(column: VBoxContainer, branch: String) -> void:
@@ -84,14 +207,79 @@ func _add_branch(column: VBoxContainer, branch: String) -> void:
 		button.clip_text = true
 		for state in _card_styles:
 			button.add_theme_stylebox_override(state, _card_styles[state])
-		button.pressed.connect(purchase_requested.emit.bind(branch, rank))
+		button.gui_input.connect(_on_node_gui_input.bind(branch, rank, button))
 		ranks.add_child(button)
 		buttons.append(button)
 	_buttons[branch] = buttons
 
 
+func _on_node_gui_input(event: InputEvent, branch: String, rank: int, button: Button) -> void:
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	if event.button_index == MOUSE_BUTTON_RIGHT:
+		button.accept_event()
+		close_detail_popup()
+		if _active and not _last_state.is_empty() and Upgrades.status(_last_state, branch, rank) == Upgrades.Status.AVAILABLE:
+			purchase_requested.emit(branch, rank)
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		button.accept_event()
+		if event.double_click:
+			close_detail_popup()
+			if _active and not _last_state.is_empty() and Upgrades.status(_last_state, branch, rank) == Upgrades.Status.AVAILABLE:
+				purchase_requested.emit(branch, rank)
+		else:
+			_open_detail_popup(branch, rank, button)
+
+
+func _open_detail_popup(branch: String, rank: int, button: Button) -> void:
+	if _detail_popup == null or _last_state.is_empty():
+		return
+	_detail_branch = branch
+	_detail_rank = rank
+	var data: Dictionary = Upgrades.BRANCHES[branch]
+	var costs_materials := Upgrades.currency(branch) == "materials"
+	var exact_tier_cost := Upgrades.exact_cost(_last_state, branch, rank)
+	var cost_text := Rules.format_decimal(exact_tier_cost)
+	var status := Upgrades.status(_last_state, branch, rank)
+	var status_text: String = ["可升级", "前置未满足", "已升级", "材料不足" if costs_materials else "研究点不足"][status]
+	var prerequisite := "无" if rank == 1 else "%s 第 %d 档" % [data.title, rank - 1]
+	_detail_title.text = "%s %s · 第 %d 档" % [data.icon, data.title, rank]
+	_detail_meta.text = "花费 %s %s　｜　状态：%s" % [cost_text, "材料" if costs_materials else "研究点", status_text]
+	_detail_body.text = _description(branch, rank)
+	_detail_footer.text = "前置：%s　｜　双击节点或右键直接升级" % prerequisite
+	_detail_popup.size = Vector2(320.0, 0.0)
+	_detail_popup.reset_size()
+	_detail_popup.show()
+	var btn_rect := button.get_global_rect()
+	var min_size := _detail_popup.get_combined_minimum_size()
+	var popup_size := Vector2(maxf(320.0, min_size.x), min_size.y)
+	_detail_popup.size = popup_size
+	var vp := get_viewport_rect().size
+	var px := clampf(btn_rect.get_center().x - popup_size.x * 0.5, 14.0, maxf(14.0, vp.x - popup_size.x - 14.0))
+	var py := btn_rect.position.y - popup_size.y - 10.0
+	if py < 12.0:
+		if btn_rect.end.y + 10.0 + popup_size.y <= vp.y - 12.0:
+			py = btn_rect.end.y + 10.0
+		else:
+			py = clampf(btn_rect.get_center().y - popup_size.y * 0.5, 12.0, maxf(12.0, vp.y - popup_size.y - 12.0))
+			if btn_rect.end.x + 12.0 + popup_size.x <= vp.x - 12.0:
+				px = btn_rect.end.x + 12.0
+			elif btn_rect.position.x - 12.0 - popup_size.x >= 12.0:
+				px = btn_rect.position.x - 12.0 - popup_size.x
+	_detail_popup.global_position = Vector2(px, py)
+
+
 func render(state: Dictionary, active: bool) -> void:
+	_last_state = state.duplicate(true)
+	_active = active
+	if not active:
+		close_detail_popup()
 	_balance.text = "可用研究点  %d" % state.research
+	var exact_res := Rules.exact_balance(state, "research")
+	var res_debt := Rules.cost_debt(state, "research")
+	_balance.tooltip_text = "%s 研究点" % Rules.format_decimal(exact_res) if res_debt <= Rules.COST_EPS else (
+		"%.1f 研究点（待扣小数 %.1f）" % [exact_res, res_debt])
 	_opportunity.text = "第 %d / %d 次升级" % [state.battle_id, Rules.CAMPAIGN_BATTLES - 1]
 	for branch in _buttons:
 		var buttons: Array = _buttons[branch]
@@ -103,15 +291,16 @@ func render(state: Dictionary, active: bool) -> void:
 			var status := Upgrades.status(state, branch, rank)
 			var purchased := status == Upgrades.Status.PURCHASED
 			button.disabled = not active or status != Upgrades.Status.AVAILABLE
-			button.mouse_default_cursor_shape = CURSOR_ARROW if button.disabled else CURSOR_POINTING_HAND
+			button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 			var mark: String = ["◇", "·", "✓", "○"][status]
-			var tier := Upgrades.tier(branch, rank)
-			button.text = "%s %d\n%d %s\n%s" % [mark, rank, tier.cost, currency, Upgrades.caption(branch, rank)]
+			var exact_tier_cost := Upgrades.exact_cost(state, branch, rank)
+			var cost_label := Rules.format_decimal(exact_tier_cost)
+			button.text = "%s %d\n%s %s\n%s" % [mark, rank, cost_label, currency, Upgrades.caption(branch, rank)]
 			var reason: String = ["", "前置未满足", "已升级", "材料不足" if costs_materials else "研究点不足"][status]
 			var prerequisite := "无" if rank == 1 else "%s 第 %d 档" % [Upgrades.BRANCHES[branch].title, rank - 1]
 			var details := PackedStringArray([
 				button.accessibility_name,
-				"花费 %d %s" % [tier.cost, "材料" if costs_materials else "研究点"],
+				"花费 %s %s" % [cost_label, "材料" if costs_materials else "研究点"],
 				_description(branch, rank),
 				"前置  %s" % prerequisite,
 			])
@@ -125,6 +314,10 @@ func render(state: Dictionary, active: bool) -> void:
 			else:
 				button.add_theme_stylebox_override("disabled", _card_styles.disabled)
 				button.remove_theme_color_override("font_disabled_color")
+	if _detail_popup != null and _detail_popup.visible and _buttons.has(_detail_branch) and _detail_rank > 0:
+		var cards: Array = _buttons[_detail_branch]
+		if _detail_rank <= cards.size():
+			_open_detail_popup(_detail_branch, _detail_rank, cards[_detail_rank - 1])
 
 
 func _description(branch: String, rank: int) -> String:
@@ -135,13 +328,15 @@ func _description(branch: String, rank: int) -> String:
 			var previous := Upgrades.fort_reduction_range(rank - 1)
 			var reduced := Upgrades.fort_reduction_range(rank)
 			var previous_text := "0" if previous == Vector2i.ZERO else "%d–%d" % [previous.x, previous.y]
-			return "堡体耐久上限 %d → %d\n每次受击随机减免 %s → %d–%d 点\n最多抵扣本次伤害的 %d%%" % [
+			var previous_cap := roundi(Upgrades.fort_reduction_cap(rank - 1) * 100.0)
+			var next_cap := roundi(Upgrades.fort_reduction_cap(rank) * 100.0)
+			return "堡体耐久上限 %d → %d\n每次受击随机减免 %s → %d–%d 点\n单次减免上限 %d%% → %d%%" % [
 				Rules.fort_cap(rank), Rules.fort_cap(rank + 1), previous_text, reduced.x, reduced.y,
-				roundi(Upgrades.FORT_REDUCTION_CAP * 100),
+				previous_cap, next_cap,
 			]
 		"A2":
 			return ("炮位 4 → 6 门\n最外侧两条航道各添 1 门" if rank == 1
-				else "增加炮位\n堡炮火力由 6 门提高到约 9 门的水平")
+				else "炮位 6 → 7 门\n水门道加装 1 门炮，全部炮口射击间隔缩短 15%")
 		"A3":
 			return _fort_gun_description(before, after, rank)
 		"A4":
@@ -165,8 +360,25 @@ func _description(branch: String, rank: int) -> String:
 		"B3":
 			var details := "基础乡兵战力 %d → %d" % [100 + before.get("boarding_power", 0), 100 + after.boarding_power]
 			if after.has("defeats_left"):
-				details += "\n重守余量 +0 → +%d 次" % after.defeats_left
+				details += "\n失败兜底次数 +%d" % after.defeats_left
 			return details
+		"B4":
+			return "玩家唬船炮弹伤害 +%d%% → +%d%%" % [
+				before.get("player_damage_pct", 0), after.player_damage_pct,
+			]
+		"B5":
+			var prev_interval := Upgrades.field_repair_interval(rank - 1)
+			var next_interval := Upgrades.field_repair_interval(rank)
+			var prev_rate := Upgrades.field_repair_rate(rank - 1) * 100.0
+			var next_rate := Upgrades.field_repair_rate(rank) * 100.0
+			if rank == 1:
+				return "战中每 %d 秒，为己方船只每个受损部位\n恢复最大血量的 %s%%（暂停时停计，按小数累计）" % [
+					roundi(next_interval), Rules.format_decimal(next_rate),
+				]
+			return "战中自动修船周期 %d → %d 秒\n每次恢复各受损部位上限 %s%% → %s%%" % [
+				roundi(prev_interval), roundi(next_interval),
+				Rules.format_decimal(prev_rate), Rules.format_decimal(next_rate),
+			]
 		"C1":
 			var details := "每次入港额外材料 +%d → +%d" % [before.get("entry_materials", 0), after.entry_materials]
 			if after.has("entry_light"):
@@ -191,8 +403,6 @@ func _fort_gun_description(before: Dictionary, after: Dictionary, rank: int) -> 
 			Upgrades.FORT_BASE_RANGE * (1.0 + before.get("fort_range_pct", 0) / 100.0),
 			Upgrades.FORT_BASE_RANGE * (1.0 + after.fort_range_pct / 100.0),
 		]
-	if after.has("fort_cooldown_pct"):
-		details += "\n射击间隔缩为升级前的 %d%%" % (100 - after.fort_cooldown_pct)
 	return details
 
 

@@ -54,9 +54,10 @@ func _run() -> void:
 func _test_boss_sails(ship: EnemyShip, art: Sprite2D) -> void:
 	var fore := art.get_node_or_null("SailOverlay") as Sprite2D
 	var aft := art.get_node_or_null("SecondSail") as Sprite2D
-	_check(art.texture.resource_path.get_file() == "bosschuan_hull.png" and fore != null and aft != null,
-		"Boss draws a hull and two separate sail layers")
-	if fore == null or aft == null:
+	var flags := art.get_node_or_null("FlagOverlay") as Sprite2D
+	_check(art.texture.resource_path.get_file() == "bosschuan_hull.png" and fore != null and aft != null and flags != null,
+		"Boss draws a hull, two separate sail layers, and animated flag layer")
+	if fore == null or aft == null or flags == null:
 		return
 	for fore_ratio: float in [1.0, 0.75, 0.10]:
 		for aft_ratio: float in [1.0, 0.75, 0.10]:
@@ -66,7 +67,7 @@ func _test_boss_sails(ship: EnemyShip, art: Sprite2D) -> void:
 				and (aft.texture as AtlasTexture).region.position.x == _frame_at(aft_ratio) * 128,
 				"Boss combines independent sail conditions %s, %s" % [fore_ratio, aft_ratio])
 	ship.combat.face(1.0)
-	_check(art.flip_h and fore.flip_h and aft.flip_h, "Boss layers face together")
+	_check(art.flip_h and fore.flip_h and aft.flip_h and flags.flip_h, "Boss layers face together")
 	ship.combat.face(-1.0)
 
 
@@ -100,10 +101,14 @@ func _test_effects(ship: EnemyShip, art: Sprite2D) -> void:
 	_check(bow.visible and stern.visible and oars.visible and bow.is_playing() and stern.is_playing(),
 		"Moving animates the bow wake, stern trail and oars")
 	ship.horizontal_speed = 0.0
+	var idle_target: Sprite2D = art.get_node("SailOverlay") as Sprite2D if ship.config.enemy_type == EnemyShipConfig.Type.BOSS else art
+	var idle_y_before := (idle_target.texture as AtlasTexture).region.position.y
 	controller._process(0.04)
 	_check(not bow.visible and stern.visible and stern.self_modulate.a < 1.0, "Stopping fades out the stern trail")
-	controller._process(0.3)
+	controller._process(0.45)
 	_check(not stern.visible and not stern.is_playing() and not oars.visible, "Stopped ship finishes fading")
+	_check((idle_target.texture as AtlasTexture).region.position.y != idle_y_before,
+		"Stopped enemy ships keep animating sails and flags gently")
 	ship.action = EnemyShip.Action.FLEE
 	ship.horizontal_speed = 48.0
 	ship.combat.face(1.0)

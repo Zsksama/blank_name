@@ -64,9 +64,9 @@ func _test_cancel() -> void:
 	var parts := boss.combat.parts
 	var second_sail := 5 as ShipParts.Part
 	_check(parts.max_hp(ShipParts.Part.SAIL) == 550.0 and parts.max_hp(second_sail) == 550.0
-		and parts.max_hp(ShipParts.Part.HULL) == 1040.0 and parts.max_hp(ShipParts.Part.CANNON) == 1500.0
+		and parts.max_hp(ShipParts.Part.HULL) == 1248.0 and parts.max_hp(ShipParts.Part.CANNON) == 1500.0
 		and not boss.combat.hitbox(ShipParts.Part.SAIL).intersects(boss.combat.hitbox(second_sail)),
-		"The boss has 1040 hull, 550 HP per independent sail, and 1500 gun deck HP")
+		"The boss has 1248 hull, 550 HP per independent sail, and 1500 gun deck HP")
 	boss.step(0.01, player.combat, front, true)
 	boss.step(3.48, player.combat, front, true)
 	_check(not barrage.visible, "The first 3.5 seconds of charging have no red warning")
@@ -167,7 +167,7 @@ func _test_boarding_splash() -> void:
 	var boarding := battle.get_node("Boarding") as BoardingFight
 	boarding._apply_exchange_damage(boss.combat, 20.0)
 	var parts := boss.combat.parts
-	_check(parts.hp(ShipParts.Part.HULL) == 1020.0 and parts.hp(ShipParts.Part.SAIL) == 544.0
+	_check(parts.hp(ShipParts.Part.HULL) == 1228.0 and parts.hp(ShipParts.Part.SAIL) == 544.0
 		and parts.hp(ShipParts.Part.SECOND_SAIL) == 544.0,
 		"Boarding applies the existing spill damage to both of the boss's sails")
 	battle.free()
@@ -175,19 +175,28 @@ func _test_boarding_splash() -> void:
 
 func _test_boss_morale_lock() -> void:
 	var battle := _setup(7)
+	var lock_tag := battle.get_node_or_null("HUD/Morale/LockTag") as Label
+	var morale_backing := battle.get_node_or_null("HUD/Morale/Backing") as Control
+	var morale_percent := battle.get_node("HUD/Morale/Percent") as Label
+	battle._physics_process(0.1)
+	_check(lock_tag != null and lock_tag.visible and lock_tag.text == "锁底15%"
+		and morale_backing != null and is_equal_approx(morale_backing.morale_floor, 0.15),
+		"Battle seven shows the 15%% boss morale floor indicator while morale is above the floor")
 	var escort: EnemyShip = battle.spawn_enemy(0, null, 850.0)
 	battle.morale_bias = -1.0
 	battle._physics_process(0.1)
-	_check(is_equal_approx(battle.enemy_morale, 0.15) and escort.action != EnemyShip.Action.FLEE,
-		"A pending boss keeps morale at 15%% and keeps the escort fighting, measured %.2f" % battle.enemy_morale)
+	_check(is_equal_approx(battle.enemy_morale, 0.15) and escort.action != EnemyShip.Action.FLEE
+		and morale_percent.text == "15%" and lock_tag != null and lock_tag.visible and lock_tag.text == "已锁15%",
+		"A pending boss pins morale at 15%%, activates the locked visual tag, and keeps the escort fighting, measured %.2f"
+		% battle.enemy_morale)
 	battle._spawner.resolve_unspawned()
 	var first: EnemyShip = battle.spawn_enemy(1, load(BOSS), 900.0)
 	var later: EnemyShip = battle.spawn_enemy(3, load(BOSS), 1000.0)
 	later.combat.apply_raw_damage(ShipParts.Part.HULL, later.combat.parts.max_hp(ShipParts.Part.HULL))
 	battle._physics_process(0.1)
 	_check(is_equal_approx(battle.enemy_morale, 0.15) and not battle._retreat_started
-		and escort.action != EnemyShip.Action.FLEE,
-		"The older living boss holds the displayed morale and its escort after the latest arrival sinks, measured %.2f"
+		and escort.action != EnemyShip.Action.FLEE and lock_tag != null and lock_tag.visible and lock_tag.text == "已锁15%",
+		"The older living boss holds the displayed morale, lock indicator, and escort after the latest arrival sinks, measured %.2f"
 		% battle.enemy_morale)
 	var player: PlayerShip = battle.get_node("PlayerShip")
 	first.combat.parts.set_hp(ShipParts.Part.CANNON, 0.0)
@@ -195,8 +204,9 @@ func _test_boss_morale_lock() -> void:
 	_check(first.action != EnemyShip.Action.FLEE, "The boss itself does not retreat even with a disabled gun deck")
 	first.combat.apply_raw_damage(ShipParts.Part.HULL, first.combat.parts.max_hp(ShipParts.Part.HULL))
 	battle._physics_process(0.1)
-	_check(battle.enemy_morale < 0.10 and battle._retreat_started and escort.action == EnemyShip.Action.FLEE,
-		"The escort can withdraw as soon as the only remaining boss sinks")
+	_check(battle.enemy_morale < 0.10 and battle._retreat_started and escort.action == EnemyShip.Action.FLEE
+		and lock_tag != null and not lock_tag.visible and is_equal_approx(morale_backing.morale_floor, 0.0),
+		"Clearing the last boss removes the floor lock indicator and lets the escort withdraw")
 	battle.free()
 
 

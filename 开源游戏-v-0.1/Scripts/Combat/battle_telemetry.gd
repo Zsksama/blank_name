@@ -1,16 +1,11 @@
 extends Node
 
-## ⚠️ 临时测试工具（战斗 + 经营数据记录器）——不是游戏功能
-##
-## 用途：天羽跑关卡时自动记录每场战斗、每个经营动作，供数值调参复盘。
-## **合并前请删除**，删除方法见 `程序agent反馈/测试/测试记录三.md` 第 7 节：
-##   1. 删本文件
-##   2. 删 `project.godot` 里 `[autoload]` 的 `Telemetry=` 那一行
-## 不删也不影响游戏（只读数据、只写本地文件），但它属于测试脚手架，不该进正式版。
-##
-## 输出：`user://battle_log.jsonl`（每行一条 JSON，UTF-8，追加写）
-##   行内 `kind` 区分：`battle`（一局战斗）/ `manage`（一次经营动作或一轮进出）
+## 临时测试工具（战斗 + 经营数据记录器）——不是游戏功能。
+## 用途：跑关时自动记录每场战斗、每个经营动作，供数值调参复盘。
+## **合并前请删除**：1. 删本文件 2. 删 project.godot 里 [autoload] 的 Telemetry= 那一行。
+## 输出：user://battle_log.jsonl（每行一条 JSON，UTF-8，追加写）。
 
+const BUILD_TAG := "1204a"
 const LOG_PATH := "user://battle_log.jsonl"
 const AMMO_KEYS := ["round", "chain", "grape"]
 const PART_KEYS := ["rigging", "hull", "guns", "rudder", "ram"]  # 顺序必须与 ShipParts.Part 枚举一致：SAIL, HULL, CANNON, RUDDER, RAM
@@ -129,6 +124,7 @@ func _write_battle(scene: Node) -> void:
 	var won := fort_end > 0.0
 	_append({
 		"kind": "battle",
+		"build": BUILD_TAG,
 		"time": Time.get_datetime_string_from_system(),
 		"level": _last_level,
 		"date": _last_date,
@@ -198,12 +194,20 @@ func _poll_management() -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
+	var holder: Node = scene
 	var session = scene.get("_session")
 	if session == null or not (session is Object):
+		# 新版经营是覆盖在战斗场景上的 CanvasLayer，不是独立场景
+		var overlay := scene.get_node_or_null("ManagementOverlay")
+		if overlay == null or overlay.get_child_count() == 0:
+			return
+		holder = overlay.get_child(0)
+		session = holder.get("_session")
+	if session == null or not (session is Object):
 		return
-	if session == _manage_session and scene == _manage_scene:
+	if session == _manage_session and holder == _manage_scene:
 		return
-	_manage_scene = scene
+	_manage_scene = holder
 	_manage_session = session
 	_manage_state0 = _state_of(session)
 	_manage_day = int(_manage_state0.get("day", 0))

@@ -5,9 +5,12 @@ const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const SAVE_PATH := "user://save_auto.json"
 const BACKUP_PATH := SAVE_PATH + ".bak"
+const INFERNO_BEST_PATH := "user://inferno_best.cfg"
 const VERSION := 1
 const MAX_FILE_BYTES := 256 * 1024
 const MAX_AMOUNT := 2147483647
+const FLOAT_KEYS := ["cost_multiplier", "enemy_hull_multiplier"]
+const FLOAT_CONTAINERS := ["cost_debt", "repair_frac"]
 
 
 static func load_session() -> Session:
@@ -67,6 +70,42 @@ static func clear() -> Error:
 	return _remove_file(SAVE_PATH)
 
 
+static func load_inferno_best() -> Dictionary:
+	var file := ConfigFile.new()
+	if file.load(INFERNO_BEST_PATH) != OK:
+		return {}
+	var result := {
+		"battle_id": file.get_value("best", "battle_id", 0),
+		"battle_time_ms": file.get_value("best", "battle_time_ms", -1),
+		"light": file.get_value("best", "light", -1),
+	}
+	return result if _valid_inferno_result(result) else {}
+
+
+static func record_inferno_best(result: Dictionary) -> Error:
+	if not _valid_inferno_result(result):
+		return ERR_INVALID_DATA
+	var best := load_inferno_best()
+	if not best.is_empty() and (result.battle_id < best.battle_id
+		or (result.battle_id == best.battle_id and result.battle_time_ms >= best.battle_time_ms)):
+		return OK
+	var file := ConfigFile.new()
+	for key in ["battle_id", "battle_time_ms", "light"]:
+		file.set_value("best", key, result[key])
+	var temp_path := "%s.%d.tmp" % [INFERNO_BEST_PATH, OS.get_process_id()]
+	var error := file.save(temp_path)
+	if error == OK:
+		error = _rename(temp_path, INFERNO_BEST_PATH)
+	if error != OK:
+		_remove_file(temp_path)
+	return error
+
+
+static func _valid_inferno_result(result: Dictionary) -> bool:
+	return _amount(result.get("battle_id"), Rules.CAMPAIGN_BATTLES) and result.battle_id > 0 \
+		and _amount(result.get("battle_time_ms")) and _amount(result.get("light"), 100)
+
+
 static func _read_checkpoint(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > MAX_FILE_BYTES:
@@ -88,12 +127,16 @@ static func _remove_file(path: String) -> Error:
 
 
 ## JSON parses numbers as floats. Convert exact, in-range integers before validating.
-static func _normalize_numbers(container: Variant) -> void:
+static func _normalize_numbers(container: Variant, keep_floats: bool = false) -> void:
 	var keys: Variant = container.keys() if container is Dictionary else range(container.size())
 	for key in keys:
 		var value: Variant = container[key]
+		var nested_float: bool = keep_floats or (container is Dictionary and key in FLOAT_CONTAINERS)
 		if value is Dictionary or value is Array:
-			_normalize_numbers(value)
+			_normalize_numbers(value, nested_float)
+		elif keep_floats or (container is Dictionary and key in FLOAT_KEYS):
+			if value is int or value is float:
+				container[key] = float(value)
 		elif value is float and absf(value) <= MAX_AMOUNT and value == floorf(value):
 			container[key] = int(value)
 
@@ -107,6 +150,8 @@ static func _valid_checkpoint(checkpoint: Dictionary) -> bool:
 	if not _valid_state(state) or ledger.size() != state.day:
 		return false
 	if not _amount(checkpoint.get("auto_fort_repair"), state.fort_hp):
+		return false
+	if not _amount(checkpoint.get("battle_time_ms", 0)):
 		return false
 	for flag in ["story_enabled", "previous_fort_breach", "fort_breached_this_battle"]:
 		if checkpoint.get(flag) is not bool:
@@ -122,8 +167,15 @@ static func _valid_checkpoint(checkpoint: Dictionary) -> bool:
 
 
 static func _valid_state(state: Dictionary) -> bool:
-	if not Rules.DIFFICULTIES.has(state.get("difficulty")):
+	var difficulty: Variant = state.get("difficulty")
+	if not Rules.DIFFICULTIES.has(difficulty):
 		return false
+	for key in FLOAT_KEYS:
+		if state.has(key):
+			if not _valid_multiplier(state[key], str(difficulty)):
+				return false
+		elif str(difficulty) == Rules.INFERNO_DIFFICULTY:
+			return false
 	if not _amount(state.get("battle_id"), Rules.CAMPAIGN_BATTLES - 1) \
 		or not _amount(state.get("day"), state.battle_id):
 		return false
@@ -132,6 +184,26 @@ static func _valid_state(state: Dictionary) -> bool:
 	for key in Rules.BALANCES:
 		if not _amount(state.get(key)):
 			return false
+	if state.has("cost_debt"):
+		var debt: Variant = state.get("cost_debt")
+		if debt is not Dictionary:
+			return false
+		for key in debt:
+			if key not in Rules.BALANCES or not _valid_fraction(debt[key]):
+				return false
+	if state.has("repair_frac"):
+		var frac: Variant = state.get("repair_frac")
+		if frac is not Dictionary:
+			return false
+		if frac.has("fort") and not _valid_fraction(frac.fort):
+			return false
+		if frac.has("ship"):
+			var ship_frac: Variant = frac.ship
+			if ship_frac is not Dictionary:
+				return false
+			for part in ship_frac:
+				if not Rules.PART_NAMES.has(part) or not _valid_fraction(ship_frac[part]):
+					return false
 	var ranks: Variant = state.get("upgrade_ranks")
 	if ranks is not Dictionary:
 		return false
@@ -202,6 +274,27 @@ static func _valid_delta(delta: Variant) -> bool:
 				if key not in Rules.CHANGING_SCALARS or value is not int:
 					return false
 	return true
+
+
+static func _valid_multiplier(value: Variant, difficulty: String) -> bool:
+	if value is not float and value is not int:
+		return false
+	var number := float(value)
+	if not is_finite(number):
+		return false
+	if difficulty != Rules.INFERNO_DIFFICULTY:
+		return is_equal_approx(number, 1.0)
+	var tenths := roundf(number * 10.0)
+	return is_equal_approx(number * 10.0, tenths) \
+		and number >= Rules.INFERNO_MIN_MULTIPLIER - 0.001 \
+		and number <= Rules.INFERNO_MAX_MULTIPLIER + 0.001
+
+
+static func _valid_fraction(value: Variant) -> bool:
+	if value is not float and value is not int:
+		return false
+	var number := float(value)
+	return is_finite(number) and number >= -0.0001 and number < 1.0
 
 
 static func _amount(value: Variant, maximum: int = MAX_AMOUNT) -> bool:

@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_template_and_overlap()
+	_test_overtake_slower_ship()
 	_test_targets_and_recoil()
 	_test_damage_and_conduction()
 	_test_explosive_push_at_right_edge()
@@ -77,6 +78,55 @@ func _test_template_and_overlap() -> void:
 	_close(faster.position.x, faster_start - 12.0, "The alternate resource is also bounded by the enemy speed cap")
 	_check(faster.try_change_lane(3) and faster.lane_index == 3,
 		"The same enemy scene can accept an open lane with an alternate template")
+	battle.free()
+
+
+func _test_overtake_slower_ship() -> void:
+	var battle = _make_battle()
+	var player: PlayerShip = battle.get_node("PlayerShip")
+	var fortress: Fortress = battle.get_node("Fortress")
+	var front := fortress.target_x(0)
+	var heavy: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY], 920.0)
+	var fast: EnemyShip = battle.spawn_enemy(0, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 1030.0)
+	heavy._stop_offset = 0.0
+	fast._stop_offset = 0.0
+	var heavy_start := heavy.position.x
+	for tick in range(300):
+		heavy.step(0.1, player.combat, front, true)
+		fast.step(0.1, player.combat, front, true)
+	_check(fast.position.x < heavy.position.x - EnemyShip.MIN_FRIENDLY_GAP
+		and heavy.position.x < heavy_start - 100.0,
+		"A faster ship overtakes a slower ship in the same lane while both keep advancing")
+
+	var crippled_fast: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 900.0)
+	var healthy_fast: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 1010.0)
+	crippled_fast._stop_offset = 0.0
+	healthy_fast._stop_offset = 0.0
+	crippled_fast.combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	for tick in range(300):
+		crippled_fast.step(0.1, player.combat, front, true)
+		healthy_fast.step(0.1, player.combat, front, true)
+	_check(healthy_fast.position.x < crippled_fast.position.x,
+		"A healthy fast ship overtakes a sail-crippled fast ship ahead in the same lane")
+
+	var stopped_normal: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL], front + 399.0)
+	var close_fp2: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.FIREPOWER_2], front + 540.0)
+	stopped_normal._stop_offset = 0.0
+	close_fp2._stop_offset = 0.0
+	for tick in range(350):
+		stopped_normal.step(0.1, player.combat, front, true)
+		close_fp2.step(0.1, player.combat, front, true)
+	_check(close_fp2.position.x < stopped_normal.position.x - EnemyShip.MIN_FRIENDLY_GAP
+		and absf(close_fp2.position.x - front) <= close_fp2.config.attack_range + 1.0,
+		"A shorter-range ship overtakes a patrolling longer-range ship ahead to reach firing range")
+
+	var locked_heavy: EnemyShip = battle.spawn_enemy(4, EnemySpawner.TYPES[EnemyShipConfig.Type.HEAVY], 800.0)
+	var polite_fast: EnemyShip = battle.spawn_enemy(4, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 980.0)
+	locked_heavy.boarding_locked = true
+	for tick in range(120):
+		polite_fast.step(0.1, player.combat, front, true)
+	_check(polite_fast.position.x >= locked_heavy.position.x + locked_heavy.config.min_gap - 0.01,
+		"Even a faster ship does not overtake a ship locked in boarding")
 	battle.free()
 
 
@@ -174,14 +224,14 @@ func _test_damage_and_conduction() -> void:
 	var rng_state := parts.rng.state
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 12.5)
 	_close(parts.hp(ShipParts.Part.SAIL), 22.5, "Solid ammo uses the sail's damage multiplier")
-	_close(parts.speed_multiplier(), 0.7, "A sail at the 75% boundary slows movement")
+	_close(parts.speed_multiplier(), 0.85, "A sail at the 75% boundary slows movement")
 	_check(parts.rng.state == rng_state and parts.hp(ShipParts.Part.RUDDER) == 10.0,
 		"A sail hit does not conduct damage")
 	_close(other.combat.parts.hp(ShipParts.Part.SAIL), 30.0, "Ship instances keep independent HP")
 	other.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.ANTI_SAIL, 8.0)
 	_close(other.combat.parts.hp(ShipParts.Part.CANNON), 32.0, "A base chain shot removes six HP from the gun deck")
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 32.5)
-	_close(parts.speed_multiplier(), 0.4, "A sail at the 10% boundary uses the destroyed multiplier")
+	_close(parts.speed_multiplier(), 0.65, "A sail at the 10% boundary uses the destroyed multiplier")
 
 	var max_hull := parts.max_hp(ShipParts.Part.HULL)
 	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, max_hull * 0.25)
@@ -291,10 +341,12 @@ func _test_swept_hits() -> void:
 	var second: EnemyShip = battle.spawn_enemy(1)
 	second.position.x = 1000.0
 	var cannon := second.combat.hitbox(ShipParts.Part.CANNON).get_center()
+	battle.difficulty = "hard"
 	var cannon_shot: Projectile = battle.launch_projectile(cannon + Vector2(0, -22), Vector2(0, 400), 1, ShipCombat.Team.ALLY, 10.0)
 	cannon_shot._physics_process(0.1)
-	_check(cannon_shot.is_queued_for_deletion(), "The cannon is a hard hitbox")
+	_check(cannon_shot.is_queued_for_deletion(), "The cannon is a hard hitbox on hard/inferno")
 	_close(second.combat.parts.hp(ShipParts.Part.HULL), max_hull - 4.25, "A physical cannon hit gives its hull companion damage")
+	battle.difficulty = "normal"
 
 	var backward: Projectile = battle.launch_projectile(Vector2(second.position.x + 100.0, second.combat.aim_point().y), Vector2(-3000, 0), 1, ShipCombat.Team.ALLY, 10.0)
 	backward._physics_process(0.15)
@@ -315,7 +367,23 @@ func _test_swept_hits() -> void:
 
 
 func _test_destroyed_firearms() -> void:
+	# C2: On easy and normal, allied shells penetrate intact enemy firearms into the hull behind.
+	for pen_diff in ["easy", "normal"]:
+		var pen_battle = _make_battle()
+		pen_battle.difficulty = pen_diff
+		var pen_ship: EnemyShip = pen_battle.spawn_enemy(1, ENEMY, 800.0)
+		var pen_pt := pen_ship.combat.hitbox(ShipParts.Part.CANNON).get_center()
+		var pen_end := Vector2(pen_pt.x, pen_ship.combat.hitbox(ShipParts.Part.HULL).get_center().y)
+		var pen_before_hull := pen_ship.combat.parts.hp(ShipParts.Part.HULL)
+		var pen_shell: Projectile = pen_battle.launch_projectile(pen_pt, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 10.0)
+		_check(pen_shell.cannon_penetrable and pen_shell._resolve_hits(pen_pt, pen_end)
+			and pen_ship.combat.parts.hp(ShipParts.Part.HULL) < pen_before_hull - 10.0,
+			"C2: On %s, allied shell penetrates intact CANNON and hits HULL behind" % pen_diff)
+		pen_battle.free()
+
+	# On hard and inferno, intact/damaged firearms still block until destroyed.
 	var battle = _make_battle()
+	battle.difficulty = "hard"
 	var ship: EnemyShip = battle.spawn_enemy(1, ENEMY, 800.0)
 	var cannon := ShipParts.Part.CANNON
 	var hull := ShipParts.Part.HULL
@@ -324,8 +392,8 @@ func _test_destroyed_firearms() -> void:
 	var parts := ship.combat.parts
 	parts.set_hp(cannon, parts.max_hp(cannon) * 0.11)
 	var hard: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 2.0)
-	_check(hard._resolve_hits(point, end) and hard.is_queued_for_deletion() and not parts.can_fire(),
-		"Damaged firearms still stop the shell that destroys them")
+	_check(not hard.cannon_penetrable and hard._resolve_hits(point, end) and hard.is_queued_for_deletion() and not parts.can_fire(),
+		"C2: On hard, damaged firearms still stop the shell that destroys them")
 
 	var soft: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 1.0)
 	var before := parts.hp(cannon)
@@ -526,11 +594,11 @@ func _test_fortress_and_end_flow() -> void:
 		shell = battle.launch_projectile(Vector2(x, y), Vector2(-1000, 0), lane, ShipCombat.Team.ENEMY, 8.0)
 		shell._physics_process(0.1)
 	_close(battle.fortress_hp, 0.0, "Confirmed enemy impacts in different lanes share the same fortress HP")
-	_check(battle.is_over and battle.management_session.get_ending() == "breach",
-		"Zero shared fortress HP triggers defeat")
+	_check(battle.is_over and battle.management_session.can_retry_defeat(),
+		"Zero shared fortress HP triggers a pending defeat")
 	await create_timer(0.15).timeout
 	_check(current_scene == battle and battle.get_node("CampaignDialogue").visible,
-		"A breach without a surviving enemy still opens the terminal dialogue")
+		"A breach without a surviving enemy still opens the choice panel")
 	if current_scene != null:
 		var finished := current_scene
 		current_scene = null
@@ -539,6 +607,7 @@ func _test_fortress_and_end_flow() -> void:
 
 func _make_battle():
 	var battle = BATTLE.instantiate()
+	battle.difficulty = "hard"
 	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	battle.gate_launch_time = 0.0

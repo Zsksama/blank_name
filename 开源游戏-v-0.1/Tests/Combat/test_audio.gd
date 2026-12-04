@@ -48,8 +48,17 @@ func _test_assets_and_buses(audio: GameAudio) -> void:
 		_check(AudioServer.get_bus_index(bus_name) >= 0, "Audio bus exists: %s" % String(bus_name))
 
 	var all_events := GameAudio.EVENTS.size() + GameAudio.AMBIENT_TRACKS.size() + GameAudio.BGM_TRACKS.size()
-	_check(all_events == 54 and GameAudio.BGM_TRACKS.has(&"bgm_boss"),
-		"The 53 checklist sound entries and the boss mix are registered (found %d)" % all_events)
+	_check(all_events == 57 and GameAudio.BGM_TRACKS.has(&"bgm_boss")
+		and GameAudio.BGM_TRACKS[&"bgm_boss"].path == "res://Assets/Audio/BGM/bgm_boss.ogg",
+		"All 57 audio entries including Round 6 festival/forge/ding SFX and boss BGM are registered (found %d)" % all_events)
+	var rally_files: Array = GameAudio.EVENTS[&"boarding_rally"].files
+	_check(rally_files.size() == 1 and str(rally_files[0]).ends_with("boarding_rally_drum.ogg")
+		and not ResourceLoader.exists("res://Assets/Audio/SFX/boarding_rally_horn.ogg"),
+		"boarding_rally retains only boarding_rally_drum.ogg and horn asset is removed")
+	_check(float(GameAudio.EVENTS[&"ui_management_festival"].volume_db) <= -10.0
+		and GameAudio.EVENTS.has(&"ui_management_forge")
+		and GameAudio.EVENTS.has(&"ui_forge_ding"),
+		"Festival, forge, and forge ding SFX are registered with soft management mix levels")
 
 	var all_loaded := true
 	var missing_files: Array[String] = []
@@ -289,23 +298,24 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.count_of(&"ui_battle_win") == 1, "Battle win plays ui_battle_win")
 	b_win.free()
 
-	# The first fortress breach now opens an ending even with a retry available.
+	# The breach itself waits for the player's choice before playing a result cue.
 	audio.reset_stats()
 	var b_loss := _make_battle(0)
 	b_loss.defeats_left = 2
 	b_loss._finish(false)
-	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 1,
-		"An early fortress breach plays the ending cue")
+	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 0,
+		"An undecided breach does not play the ending or result cue")
 	b_loss.free()
 
-	# Final defeat -> ending SFX takes priority over battle_loss
+	# Confirming abandonment opens the loss ending.
 	audio.stop_all()
 	audio.reset_stats()
 	var b_end := _make_battle(0)
 	b_end.defeats_left = 1
 	b_end._finish(false)
+	b_end._abandon_after_breach()
 	_check(audio.count_of(&"ui_ending") == 1 and audio.count_of(&"ui_battle_loss") == 0,
-		"Final defeat plays ui_ending and suppresses ui_battle_loss")
+		"Abandoning the campaign plays ui_ending")
 	b_end.free()
 
 	# Management view: bgm, open, page, choice, gong, generic button click
@@ -323,6 +333,7 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	await process_frame
 	_check(audio.current_bgm == &"bgm_management", "Management scene switches to management BGM")
 	_check(audio.count_of(&"ui_management_open") == 1, "Entering management plays ui_management_open")
+	_check(audio.count_of(&"ui_management_festival") == 1, "Entering seasonal story stage plays ui_management_festival")
 
 	mgmt._move_event(-1)
 	_check(audio.count_of(&"ui_management_page") == 0, "The first stage has no previous page cue")
@@ -338,9 +349,27 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	mgmt._move_event(1)
 	_check(audio.count_of(&"ui_management_page") == 2, "Changing the displayed event plays ui_management_page")
 
-	for step in 3:
+	# Advance into Forge stage and verify ui_management_forge + ui_forge_ding
+	mgmt._advance()
+	mgmt._toggle_ammo(true, "round")
+	mgmt._begin_forge()
+	_check(audio.count_of(&"ui_management_forge") == 1, "Starting forge QTE plays ui_management_forge")
+	mgmt._finish_forge(0.5)
+	_check(audio.count_of(&"ui_forge_ding") == 1, "Stopping forge QTE plays ui_forge_ding")
+
+	for step in 2:
 		mgmt._advance()
 	_check(audio.count_of(&"ui_management_gong") == 1, "Confirming battle departure plays ui_management_gong")
+
+	# Main menu loops ambient_sea with no dedicated BGM
+	var main_menu_scene := load("res://Scenes/main_menu.tscn") as PackedScene
+	var menu_node := main_menu_scene.instantiate()
+	root.add_child(menu_node)
+	await process_frame
+	_check(audio.current_bgm == &"" and audio.is_ambient_active(&"ambient_sea"),
+		"Main menu loops ambient_sea without dedicated menu BGM")
+	menu_node.free()
+	_check(not audio.is_ambient_active(&"ambient_sea"), "Leaving main menu fades out ambient_sea")
 
 	# Generic button helper
 	var btn := Button.new()

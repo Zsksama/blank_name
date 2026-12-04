@@ -5,6 +5,7 @@ signal back_requested
 const MAIN_MENU_SCENE := "res://Scenes/main_menu.tscn"
 const CodexData := preload("res://Scripts/ui/codex_data.gd")
 const CodexStage := preload("res://Scripts/ui/codex_stage.gd")
+const TutorialOverlay := preload("res://Scripts/ui/tutorial_overlay.gd")
 
 const TAG_STYLE := {
 	"游戏设定": {
@@ -30,9 +31,13 @@ var _current_entries: Array[Dictionary] = []
 var _module_buttons: Array[Button] = []
 var _entry_buttons: Array[Button] = []
 var _stage: CodexStage
+var _tutorial_view: TutorialOverlay
 
 @onready var _module_tabs: HBoxContainer = %ModuleTabs
 @onready var _back_btn: Button = %BackButton
+@onready var _body: HBoxContainer = %Body
+@onready var _left_rail: PanelContainer = %LeftRail
+@onready var _right_pane: PanelContainer = %RightPane
 @onready var _entry_scroll: ScrollContainer = %EntryScroll
 @onready var _entry_list: VBoxContainer = %EntryList
 @onready var _stage_frame: PanelContainer = %StageFrame
@@ -52,9 +57,20 @@ func _ready() -> void:
 		_back_btn.grab_focus()
 	else:
 		GameAudio.stop_music(0.35)
+		modulate.a = 0.0
+		var fade := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		fade.tween_property(self, "modulate:a", 1.0, 0.24)
 	_stage = CodexStage.new()
 	_stage.name = "CodexStage"
 	_stage_frame.add_child(_stage)
+
+	_tutorial_view = TutorialOverlay.new()
+	_tutorial_view.name = "CodexTutorial"
+	_tutorial_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tutorial_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tutorial_view.visible = false
+	_body.add_child(_tutorial_view)
+	_tutorial_view.configure_embedded(true)
 
 	_back_btn.pressed.connect(_return_to_menu)
 	GameAudio.bind_button(_back_btn)
@@ -64,15 +80,15 @@ func _ready() -> void:
 		var count := CodexData.entries_for_module(mod.id).size()
 		var btn := Button.new()
 		btn.name = "Tab_" + mod.id
-		btn.text = "%s（%d）" % [mod.title, count]
+		btn.text = mod.title if mod.id == "tutorial" else "%s（%d）" % [mod.title, count]
 		btn.toggle_mode = true
-		btn.custom_minimum_size = Vector2(146, 36)
+		btn.custom_minimum_size = Vector2(118, 36)
 		btn.pressed.connect(_select_module.bind(i, true))
 		GameAudio.bind_button(btn)
 		_module_tabs.add_child(btn)
 		_module_buttons.append(btn)
 
-	_footer_count.text = "共 %d 条 · 全部条目直接可见 · 原文 / 史实 / 游戏设定分档标明" % CodexData.ENTRIES.size()
+	_footer_count.text = "共 %d 条 + 动态新手教程 · 全部条目直接可见 · 原文 / 史实 / 游戏设定分档标明" % CodexData.ENTRIES.size()
 	_select_module(0, false)
 
 
@@ -132,12 +148,24 @@ func stage_node() -> CodexStage:
 	return _stage
 
 
+func tutorial_node() -> TutorialOverlay:
+	return _tutorial_view
+
+
 func _select_module(index: int, focus_entry: bool) -> void:
 	_module_index = clampi(index, 0, CodexData.MODULES.size() - 1)
 	for i in range(_module_buttons.size()):
 		_module_buttons[i].set_pressed_no_signal(i == _module_index)
 
 	var mod: Dictionary = CodexData.MODULES[_module_index]
+	var is_tutorial: bool = mod.id == "tutorial"
+	_left_rail.visible = not is_tutorial
+	_right_pane.visible = not is_tutorial
+	_tutorial_view.visible = is_tutorial
+	if is_tutorial:
+		_current_entries = []
+		_tutorial_view.set_page(0)
+		return
 	_current_entries = CodexData.entries_for_module(mod.id)
 	_rebuild_entry_list()
 	_select_entry(0, focus_entry)

@@ -46,7 +46,8 @@ var _state_bar: HBoxContainer
 var _state_buttons: Array[Button] = []
 var _caption_label: Label
 var _fort_atlases: Array[AtlasTexture] = []
-var _player_frames: Array[AtlasTexture] = []
+var _player_frames: Array = []
+var _player_wind_row := 0
 
 
 func _ready() -> void:
@@ -122,7 +123,12 @@ func show_visual(visual_key: String) -> void:
 		_caption_label.text = "沿海石堡四档损伤示意 · 可点击右上切换档位"
 	elif visual_key == "watchtower":
 		_primary_ship = _spawn_live_enemy(EnemyShipConfig.Type.FAST)
-		_caption_label.text = "望楼红黄准星实时标定最靠前敌船要害"
+		_caption_label.text = "望楼红黄准星实时锁定快船舰体（其余船型锁甲板火器）"
+	elif visual_key == "difficulty":
+		_caption_label.text = "晏年 / 常年 / 警年 / 炼狱四档年景 · 炼狱支持 1.1–1.3 双倍率"
+	elif visual_key == "qa":
+		_primary_ship = _spawn_live_enemy(EnemyShipConfig.Type.NORMAL)
+		_caption_label.text = "实弹瞄准舰体与高抛越过船头火器示意"
 	elif visual_key == "morale":
 		_primary_ship = _spawn_live_enemy(EnemyShipConfig.Type.NORMAL)
 		_caption_label.text = "气焰跌破临界线后，敌船调头全速溃退"
@@ -145,7 +151,7 @@ func show_visual(visual_key: String) -> void:
 	elif visual_key == "lamp":
 		_caption_label.text = "城中灯火三档 · 渺茫 / 温和 / 明亮"
 	elif visual_key == "ammo":
-		_caption_label.text = "三仓弹药实机素材 · 实心弹 / 破帆弹 / 爆炸弹"
+		_caption_label.text = "三仓弹药实机素材 · 实心弹 / 绳链弹 / 爆炸弹"
 	elif visual_key == "management":
 		_caption_label.text = "港口五段休整 · 剧情 → 经营 → 修理 → 铸造 → 升级"
 	elif visual_key == "upgrades":
@@ -198,12 +204,16 @@ func _build_cached_atlases() -> void:
 		atlas.region = spec[1]
 		atlas.filter_clip = true
 		_fort_atlases.append(atlas)
+	var player_rows := maxi(1, int(PLAYER_SAILS.get_height() / 64.0))
 	for i in range(3):
-		var frame := AtlasTexture.new()
-		frame.atlas = PLAYER_SAILS
-		frame.region = Rect2(i * 64, 0, 64, 64)
-		frame.filter_clip = true
-		_player_frames.append(frame)
+		var state_rows: Array[AtlasTexture] = []
+		for row in range(player_rows):
+			var frame := AtlasTexture.new()
+			frame.atlas = PLAYER_SAILS
+			frame.region = Rect2(i * 64, row * 64, 64, 64)
+			frame.filter_clip = true
+			state_rows.append(frame)
+		_player_frames.append(state_rows)
 
 
 func _build_state_buttons(labels: Array) -> void:
@@ -240,7 +250,8 @@ func _apply_state(index: int) -> void:
 		if parts.has_part(ShipParts.Part.SECOND_SAIL):
 			parts.set_hp(ShipParts.Part.SECOND_SAIL, parts.max_hp(ShipParts.Part.SECOND_SAIL) * ratio)
 	elif _visual_key == "parts" and is_instance_valid(_player_sprite):
-		_player_sprite.texture = _player_frames[_state_index]
+		var rows: Array = _player_frames[_state_index]
+		_player_sprite.texture = rows[_player_wind_row % rows.size()]
 	queue_redraw()
 
 
@@ -258,7 +269,7 @@ func _spawn_player_demo() -> void:
 	_player_demo.name = "PlayerDemo"
 	_player_demo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_player_sprite = Sprite2D.new()
-	_player_sprite.texture = _player_frames[0]
+	_player_sprite.texture = _player_frames[0][0]
 	_player_demo.add_child(_player_sprite)
 	_player_oars = PlayerOars.new()
 	_player_sprite.add_child(_player_oars)
@@ -297,6 +308,12 @@ func _process(delta: float) -> void:
 		var x_ratio := lerpf(0.56, 0.78, (cycle - 0.45) / 0.55) if fleeing else lerpf(0.66, 0.54, cycle / 0.45)
 		_primary_ship.position = Vector2(view.x * x_ratio, view.y * 0.73 + sin(_clock * 2.2) * 3.5)
 		_primary_ship.scale = Vector2.ONE * 1.9
+	elif _visual_key == "qa" and is_instance_valid(_primary_ship):
+		var qa_bob := sin(_clock * 2.1) * 3.5
+		_primary_ship.position = Vector2(view.x * 0.64, view.y * 0.68 + qa_bob)
+		_primary_ship.scale = Vector2.ONE * 2.0
+		_primary_ship.horizontal_speed = -14.0
+		_primary_ship.combat.set_wave_pose(0.0, sin(_clock * 1.3) * 0.03)
 	elif _visual_key == "parts" and is_instance_valid(_player_demo):
 		_player_demo.position = Vector2(view.x * 0.30, view.y * 0.58 + sin(_clock * 2.0) * 4.0)
 		_player_demo.scale = Vector2.ONE * 2.25
@@ -328,6 +345,14 @@ func _process(delta: float) -> void:
 		large.scale = Vector2.ONE * 1.95
 		large.horizontal_speed = -10.0
 
+	if is_instance_valid(_player_sprite) and not _player_frames.is_empty():
+		var p_state := _state_index if _visual_key == "parts" else 0
+		var p_rows: Array = _player_frames[clampi(p_state, 0, _player_frames.size() - 1)]
+		var p_fps := 5.2 if _visual_key == "lanes" else 3.4
+		var next_row := int(floor(_clock * p_fps)) % p_rows.size()
+		if next_row != _player_wind_row:
+			_player_wind_row = next_row
+			_player_sprite.texture = p_rows[_player_wind_row]
 	queue_redraw()
 
 
@@ -336,7 +361,7 @@ func _draw() -> void:
 	if view.x <= 1.0 or view.y <= 1.0:
 		return
 
-	if _visual_key in ["management", "upgrades", "hist_era", "hist_sources", "hist_glossary"]:
+	if _visual_key in ["management", "upgrades", "difficulty", "hist_era", "hist_sources", "hist_glossary"]:
 		_draw_parchment_diorama(view)
 	else:
 		_draw_coastal_backdrop(view)
@@ -362,6 +387,10 @@ func _draw() -> void:
 			_draw_management_overlay(view)
 		"upgrades":
 			_draw_upgrades_overlay(view)
+		"difficulty":
+			_draw_difficulty_overlay(view)
+		"qa":
+			_draw_qa_overlay(view)
 		"hist_era":
 			_draw_era_overlay(view)
 		"hist_wako":
@@ -448,20 +477,20 @@ func _draw_lamp_showcase(view: Vector2) -> void:
 		var glow: Color = tiers[i][3]
 		draw_circle(Vector2(cx, cy), (26.0 + float(i) * 12.0) * pulse, Color(glow.r, glow.g, glow.b, 0.14 + float(i) * 0.08))
 		var tex := LanternArt.frame(tiers[i][0])
-		draw_texture_rect(tex, Rect2(cx - 24.0, cy - 36.0, 48.0, 72.0), false)
+		draw_texture_rect(tex, Rect2(cx - 48.0, cy - 18.0, 96.0, 36.0), false)
 		draw_string(font, Vector2(cx - 80.0, cy + 44.0), tiers[i][1], HORIZONTAL_ALIGNMENT_CENTER, 160.0, 17, glow)
 		draw_string(font, Vector2(cx - 95.0, cy + 66.0), tiers[i][2], HORIZONTAL_ALIGNMENT_CENTER, 190.0, 13, Color(0.88, 0.90, 0.86, 0.9))
 
 
 func _draw_watchtower_overlay(view: Vector2) -> void:
-	# Distant fort tower on left + dashed sighting beam + pulsing reticle on the live enemy ship.
+	# Distant fort tower on left + dashed sighting beam + pulsing reticle on fast ship HULL.
 	var fh := view.y * 0.86
 	var fw := fh * (112.0 / 360.0)
-	draw_texture_rect(_fort_atlases[0], Rect2(-fw * 0.25, view.y - fh, fw, fh), false, Color(0.85, 0.88, 0.92, 0.88))
+	draw_texture_rect(_fort_atlases[0], Rect2(0.0, view.y - fh, fw, fh), false, Color(0.85, 0.88, 0.92, 0.88))
 	if not is_instance_valid(_primary_ship):
 		return
-	var target_pos := _primary_ship.position + Vector2(0.0, -34.0)
-	var tower_eye := Vector2(fw * 0.52, view.y * 0.34)
+	var target_pos := _primary_ship.position + Vector2(0.0, 6.0)
+	var tower_eye := Vector2(fw * 0.18, view.y - fh + fh * 0.08)
 	draw_dashed_line(tower_eye, target_pos, Color(1.0, 0.84, 0.25, 0.42), 1.6, 8.0)
 
 	var phase := fposmod(_clock * 3.5, TAU)
@@ -531,8 +560,8 @@ func _draw_boarding_overlay(view: Vector2) -> void:
 func _draw_ammo_showcase(view: Vector2) -> void:
 	var font := ThemeDB.fallback_font
 	var items := [
-		[AmmoArt.SOLID, "实心弹", "破舰穿甲 · 洞穿后船", Color(0.95, 0.88, 0.72)],
-		[AmmoArt.ANTI_SAIL, "破帆弹", "高速平直 · 专撕风帆", Color(0.75, 0.93, 1.0)],
+		[AmmoArt.SOLID, "实心弹", "主攻舰体 · 基础 20 伤", Color(0.95, 0.88, 0.72)],
+		[AmmoArt.ANTI_SAIL, "绳链弹", "产量多 · 攻火器尤擅破帆", Color(0.75, 0.93, 1.0)],
 		[AmmoArt.EXPLOSIVE, "爆炸弹", "落地炸裂 · 震散成群", Color(1.0, 0.66, 0.44)],
 	]
 	for i in range(items.size()):
@@ -586,15 +615,15 @@ func _draw_management_overlay(view: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_texture_rect(MATERIAL_ART, Rect2(view.x * 0.47 - 24.0, view.y * 0.22, 48.0, 44.0), false)
 	draw_texture_rect(HAMMER_ART, Rect2(view.x * 0.64 - 24.0, view.y * 0.20, 48.0, 48.0), false)
-	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 18.0, view.y * 0.19, 36.0, 54.0), false)
+	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 32.0, view.y * 0.26, 64.0, 24.0), false)
 
 
 func _draw_upgrades_overlay(view: Vector2) -> void:
 	var font := ThemeDB.fallback_font
 	var tracks := [
-		["堡", "堡体 · 炮位 · 火炮 · 望楼", Color(0.62, 0.20, 0.14)],
-		["舟", "船体 · 机动 · 乡兵训练", Color(0.16, 0.36, 0.42)],
-		["营", "市集 · 匠户 · 铸坊 · 修理", Color(0.48, 0.34, 0.14)],
+		["堡", "堡体 · 炮位 · 火炮 · 望楼（36 点）", Color(0.62, 0.20, 0.14)],
+		["舟", "船体 · 机动 · 乡兵 · 船炮 · 军中工匠（30 点）", Color(0.16, 0.36, 0.42)],
+		["营", "市集 · 匠户(42材) · 铸坊 · 修理（15 点）", Color(0.48, 0.34, 0.14)],
 	]
 	for i in range(tracks.size()):
 		var y := view.y * (0.24 + float(i) * 0.24)
@@ -606,6 +635,49 @@ func _draw_upgrades_overlay(view: Vector2) -> void:
 		draw_rect(Rect2(view.x * 0.22, y - 15.0, view.x * 0.62, 30.0), Color(0.98, 0.95, 0.87, 0.92))
 		draw_rect(Rect2(view.x * 0.22, y - 15.0, view.x * 0.62, 30.0), Color(0.28, 0.26, 0.22, 0.75), false, 1.4)
 		draw_string(font, Vector2(view.x * 0.24, y + 6.0), tracks[i][1], HORIZONTAL_ALIGNMENT_LEFT, view.x * 0.58, 15, Color(0.16, 0.19, 0.17))
+
+
+func _draw_difficulty_overlay(view: Vector2) -> void:
+	var font := ThemeDB.fallback_font
+	var rows := [
+		["晏年", "预算×1.0  灯火75  兜底3  修堡+32  火器不挡弹", Color(0.18, 0.48, 0.38)],
+		["常年", "预算×1.5  灯火60  兜底2  修堡+24  火器不挡弹", Color(0.24, 0.40, 0.52)],
+		["警年", "预算×2.0  灯火45  兜底1  修堡+16  火器挡弹", Color(0.66, 0.38, 0.16)],
+		["炼狱", "警年基底 + 费用×1.1–1.3(小数累计) + 敌舰体×1.1–1.3", Color(0.64, 0.18, 0.16)],
+	]
+	for i in range(rows.size()):
+		var y := 24.0 + float(i) * 44.0
+		var card := Rect2(view.x * 0.08, y, view.x * 0.84, 34.0)
+		draw_rect(card, Color(0.08, 0.14, 0.19, 0.92))
+		draw_rect(card, rows[i][2], false, 1.8)
+		var tag := Rect2(card.position.x, card.position.y, 68.0, card.size.y)
+		draw_rect(tag, rows[i][2])
+		draw_string(font, Vector2(tag.position.x, tag.position.y + 23.0), rows[i][0], HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 15, Color(1.0, 0.96, 0.88))
+		draw_string(font, Vector2(tag.end.x + 12.0, card.position.y + 22.0), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 86.0, 14, Color(0.95, 0.94, 0.88))
+
+
+func _draw_qa_overlay(view: Vector2) -> void:
+	if not is_instance_valid(_primary_ship):
+		return
+	var font := ThemeDB.fallback_font
+	var ship_pos := _primary_ship.position
+	var from := Vector2(view.x * 0.12, ship_pos.y + 4.0)
+	var hull_pt := ship_pos + Vector2(14.0, 8.0)
+	var t := fposmod(_clock * 0.65, 1.0)
+	for s in range(18):
+		var u := float(s) / 17.0
+		var p := from.lerp(hull_pt, u)
+		p.y -= 4.0 * 74.0 * u * (1.0 - u)
+		draw_circle(p, 2.0, Color(1.0, 0.88, 0.54, 0.35 + 0.5 * u), true, -1.0, true)
+	var cur := from.lerp(hull_pt, t)
+	cur.y -= 4.0 * 74.0 * t * (1.0 - t)
+	draw_circle(cur, 4.6, Color(1.0, 0.90, 0.58), true, -1.0, true)
+	draw_arc(hull_pt, 16.0, 0.0, TAU, 24, Color(1.0, 0.38, 0.30, 0.9), 2.0, true)
+	var tip := Rect2(view.x * 0.08, 14.0, view.x * 0.52, 28.0)
+	draw_rect(tip, Color(0.08, 0.14, 0.19, 0.86))
+	draw_rect(tip, Color(0.95, 0.78, 0.44, 0.75), false, 1.3)
+	draw_string(font, Vector2(tip.position.x + 10.0, tip.position.y + 19.0),
+		"高抛越过船头火器，实心弹直击舰体！", HORIZONTAL_ALIGNMENT_LEFT, tip.size.x - 16.0, 14, Color(1.0, 0.92, 0.70))
 
 
 func _draw_era_overlay(view: Vector2) -> void:
@@ -661,7 +733,7 @@ func _draw_glossary_overlay(view: Vector2) -> void:
 	var fh := view.y * 0.82
 	var fw := fh * (112.0 / 360.0)
 	draw_texture_rect(_fort_atlases[0], Rect2(view.x * 0.12, view.y - fh - 12.0, fw, fh), false)
-	draw_texture_rect(_player_frames[0], Rect2(view.x * 0.56, view.y * 0.24, 118.0, 118.0), false)
+	draw_texture_rect(_player_frames[0][0], Rect2(view.x * 0.56, view.y * 0.24, 118.0, 118.0), false)
 	var callouts := [
 		[Vector2(view.x * 0.12 + fw * 0.82, view.y * 0.34), Vector2(view.x * 0.30, view.y * 0.26), "敌台 · 雉堞"],
 		[Vector2(view.x * 0.12 + fw * 0.86, view.y * 0.56), Vector2(view.x * 0.30, view.y * 0.54), "铳眼 · 水门"],

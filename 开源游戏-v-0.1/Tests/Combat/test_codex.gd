@@ -7,7 +7,6 @@ const CodexData := preload("res://Scripts/ui/codex_data.gd")
 const FORBIDDEN_WORDS := [
 	"鸣金", "狼烟", "敌袭", "警报", "防线", "支援", "任务", "阵亡",
 	"失守", "残灯", "守望",
-	"晏年", "常年", "警年",
 	"碉堡", "炮窗", "虎船", "渔汛", "鱼汛", "烽堠",
 	"城隍庙", "拦街福", "马头墙", "乌篷", "八幡船",
 ]
@@ -40,20 +39,18 @@ func _run() -> void:
 
 
 func _test_data_integrity_and_constraints() -> void:
-	_check(CodexData.MODULES.size() == 3, "Codex has all 3 modules")
-	_check(CodexData.ENTRIES.size() >= 19, "Codex has at least 19 entries (actual: %d)" % CodexData.ENTRIES.size())
-	_check(CodexData.entries_for_module("settings").size() == 10, "Module 1 (游戏设定) has 10 entries")
+	_check(CodexData.MODULES.size() == 5, "Codex has all 5 modules (settings, enemies, qa, tutorial, history)")
+	_check(CodexData.ENTRIES.size() == 22, "Codex has 22 entries (11 settings + 6 enemies + 1 Q&A + 4 history, actual: %d)" % CodexData.ENTRIES.size())
+	_check(CodexData.entries_for_module("settings").size() == 11, "Module 1 (游戏设定) has 11 entries including G11 年景与炼狱")
 	_check(CodexData.entries_for_module("enemies").size() == 6, "Module 2 (敌人介绍) has 6 entries")
-	_check(CodexData.entries_for_module("history").size() >= 3, "Module 3 (史料) has 3-4 entries")
+	_check(CodexData.entries_for_module("qa").size() == 1, "Module 3 (常见问答) has exactly 1 entry (Q01)")
+	_check(CodexData.entries_for_module("history").size() >= 3, "Module 5 (史料) has 3-4 entries")
 
 	var seen_ids: Dictionary[String, bool] = {}
-	var digit_re := RegEx.new()
-	digit_re.compile("[0-9]")
 
 	var all_tagged := true
 	var quote_format_ok := true
 	var clean_words := true
-	var clean_numbers := true
 	var violations: Array[String] = []
 
 	for entry: Dictionary in CodexData.ENTRIES:
@@ -80,9 +77,6 @@ func _test_data_integrity_and_constraints() -> void:
 				if not body.contains("《") or not body.contains("》") or not body.contains("「"):
 					quote_format_ok = false
 					violations.append("%s: 原文 missing 《书名》 or 「原句」" % id)
-			if digit_re.search(body) != null:
-				clean_numbers = false
-				violations.append("%s: contains numeric digit in body" % id)
 			texts_to_scan.append(sec.get("heading", ""))
 			texts_to_scan.append(body)
 
@@ -94,16 +88,29 @@ func _test_data_integrity_and_constraints() -> void:
 
 	_check(all_tagged, "Every Codex entry section carries 〔原文〕/〔史实〕/〔游戏设定〕 (%s)" % [", ".join(violations)])
 	_check(quote_format_ok, "Every 〔原文〕 section cites book title 《...》 and original quote 「...」")
-	_check(clean_words, "Zero forbidden words, spoilers, difficulty names, or historical pitfall terms (%s)" % [", ".join(violations)])
-	_check(clean_numbers, "Zero specific balance numbers in Codex descriptions (%s)" % [", ".join(violations)])
+	_check(clean_words, "Zero historical pitfall or spoiler forbidden words (%s)" % [", ".join(violations)])
 
-	# Verify 三种弹 is 1 entry with 3 sub-parts (实心弹 / 破帆弹 / 爆炸弹)
+	# Verify 三种弹 is renamed to 绳链弹 with the exact approved intro
 	var ammo := CodexData.find_entry("G07")
 	var ammo_headings := ""
+	var ammo_bodies := ""
 	for sec: Dictionary in ammo.get("sections", []):
 		ammo_headings += sec.get("heading", "") + " "
-	_check(ammo_headings.contains("实心弹") and ammo_headings.contains("破帆弹") and ammo_headings.contains("爆炸弹"),
-		"G07 三种弹 combines 实心弹 / 破帆弹 / 爆炸弹 in a single entry")
+		ammo_bodies += sec.get("text", "") + " "
+	_check(ammo_headings.contains("实心弹") and ammo_headings.contains("绳链弹") and ammo_headings.contains("爆炸弹")
+		and not ammo_headings.contains("破帆弹") and not ammo_bodies.contains("破帆弹")
+		and ammo_bodies.contains("产量多，适合攻击火器与弓手，尤其适合攻击船帆"),
+		"G07 三种弹 uses renamed 绳链弹 and exact approved description")
+
+	# Verify Q01 Q&A and exact enemy part HP in E01-E06
+	var qa := CodexData.find_entry("Q01")
+	_check(not qa.is_empty() and qa.title == "为什么我要好几发炮弹才击沉敌人"
+		and qa.sections[0].text.contains("可能是打到了火炮或帆、没打到舰体，或者用错了弹种"),
+		"Q01 answers why multiple shots may be needed to sink an enemy")
+	var hp_tokens := {"E01": "舰体 30", "E02": "舰体 55", "E03": "舰体 110", "E04": "舰体 25", "E05": "舰体 45", "E06": "舰体 1248"}
+	for eid in hp_tokens:
+		var e := CodexData.find_entry(eid)
+		_check(e.sections[0].text.contains(hp_tokens[eid]), "%s lists exact part HP (%s)" % [eid, hp_tokens[eid]])
 
 
 func _test_codex_ui_and_live_enemies() -> void:
@@ -171,6 +178,16 @@ func _test_codex_ui_and_live_enemies() -> void:
 	_send_key(KEY_RIGHT)
 	await process_frame
 	_check(codex.current_entry().module == "enemies", "Right arrow switches Codex module to enemies")
+
+	# Tutorial tab mounts the embedded interactive animated tutorial
+	codex.select_module_by_id("tutorial")
+	await process_frame
+	var tutorial_view: TutorialOverlay = codex.tutorial_node()
+	_check(tutorial_view != null and tutorial_view.visible and tutorial_view.embedded_mode
+		and tutorial_view.page_count() >= 4,
+		"Codex tutorial tab shows embedded interactive animated tutorial")
+	tutorial_view.set_page(2)
+	_check(tutorial_view.current_page() == 2, "Codex tutorial supports multi-page navigation")
 
 	codex.free()
 	await process_frame

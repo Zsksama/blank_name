@@ -2,8 +2,11 @@ extends CanvasLayer
 
 signal intro_finished
 signal ending_finished
-signal restart_requested
+signal continue_after_breach_requested
 signal retry_requested
+signal abandon_requested
+signal main_menu_requested
+signal codex_requested
 
 const PAPER_THEME := preload("res://Scenes/Management/management_theme.tres")
 const CHARACTERS_PER_SECOND := 34.0
@@ -13,15 +16,19 @@ var _pages := PackedStringArray()
 var _page := 0
 var _revealed := 0.0
 var _is_intro := true
-var _can_retry := false
+var _show_ending_actions := false
 var _veil: ColorRect
 var _panel: PanelContainer
 var _title: Label
 var _body: Label
 var _next: Button
 var _skip: Button
+var _breach_actions: VBoxContainer
+var _continue_breach: Button
+var _continue_hint: Label
 var _retry: Button
-var _restart: Button
+var _ending_actions: HBoxContainer
+var _main_menu: Button
 
 
 func _ready() -> void:
@@ -75,10 +82,21 @@ func _ready() -> void:
 	content.add_child(buttons)
 	_next = _button(buttons, "继续 · 任意键", _advance)
 	_skip = _button(buttons, "跳过 · Esc", _close_intro)
-	_retry = _button(buttons, "重守此战", retry_requested.emit)
-	_retry.name = "RetryBattle"
-	_restart = _button(buttons, "重新开始", restart_requested.emit)
-	_restart.name = "RestartCampaign"
+	_breach_actions = VBoxContainer.new()
+	_breach_actions.add_theme_constant_override(&"separation", 8)
+	content.add_child(_breach_actions)
+	var continue_row := _choice_row("ContinueAfterBreach", "继续下关", continue_after_breach_requested.emit, "")
+	_continue_breach = continue_row.get_child(0) as Button
+	_continue_hint = continue_row.get_child(1) as Label
+	var retry_row := _choice_row("RetryBattle", "重打本关", retry_requested.emit, "回到本关开头，不消耗次数")
+	_retry = retry_row.get_child(0) as Button
+	_choice_row("AbandonCampaign", "放弃", abandon_requested.emit, "进入失守结局")
+	_ending_actions = HBoxContainer.new()
+	_ending_actions.alignment = BoxContainer.ALIGNMENT_END
+	_ending_actions.add_theme_constant_override(&"separation", 10)
+	content.add_child(_ending_actions)
+	_main_menu = _action_button(_ending_actions, "EndingMainMenu", "主界面", main_menu_requested.emit)
+	_action_button(_ending_actions, "EndingCodex", "图鉴", codex_requested.emit)
 	hide()
 
 
@@ -86,10 +104,29 @@ func open_intro(pages: PackedStringArray) -> void:
 	_present("望楼 · 叶阿六", pages, true)
 
 
-func open_ending(title: String, pages: PackedStringArray, can_retry: bool, won: bool) -> void:
-	_can_retry = can_retry
-	_restart.text = "再玩一次" if won else "重新开始"
+func open_ending(title: String, pages: PackedStringArray, show_exit_choices: bool) -> void:
+	_show_ending_actions = show_exit_choices
 	_present(title, pages, false)
+
+
+func open_breach(defeats_left: int, is_final_battle: bool) -> void:
+	var message := "乡兵击退了来敌，这一阵算守住了。\n剩余失败次数：%d" % defeats_left
+	_present("城破了", PackedStringArray([message]), false)
+	_panel.anchor_left = 0.25
+	_panel.anchor_right = 0.75
+	_panel.offset_top = -150.0
+	_panel.offset_bottom = 150.0
+	_body.visible_characters = -1
+	_next.hide()
+	_breach_actions.show()
+	_continue_breach.text = "完成战役" if is_final_battle else "继续下关"
+	_continue_breach.disabled = defeats_left <= 0
+	if _continue_breach.disabled:
+		_continue_hint.text = "失败次数已用尽"
+	else:
+		_continue_hint.text = "消耗 1 次，进入守成结局" if is_final_battle else "消耗 1 次，进港经营后打下一关"
+	_continue_breach.tooltip_text = _continue_hint.text
+	_retry.grab_focus()
 
 
 func _present(title: String, pages: PackedStringArray, is_intro: bool) -> void:
@@ -98,6 +135,8 @@ func _present(title: String, pages: PackedStringArray, is_intro: bool) -> void:
 	_page = 0
 	_is_intro = is_intro
 	_veil.visible = not is_intro
+	_panel.anchor_left = 0.17
+	_panel.anchor_right = 0.83
 	var vertical_anchor := 1.0 if is_intro else 0.5
 	_panel.anchor_top = vertical_anchor
 	_panel.anchor_bottom = vertical_anchor
@@ -105,8 +144,8 @@ func _present(title: String, pages: PackedStringArray, is_intro: bool) -> void:
 	_panel.offset_bottom = -24.0 if is_intro else 113.0
 	_skip.visible = is_intro
 	_next.show()
-	_restart.hide()
-	_retry.hide()
+	_breach_actions.hide()
+	_ending_actions.hide()
 	_set_page()
 	show()
 
@@ -160,8 +199,11 @@ func _advance() -> void:
 		_close_intro()
 	else:
 		_next.hide()
-		_restart.show()
-		_retry.visible = _can_retry
+		if _show_ending_actions:
+			_ending_actions.show()
+			_main_menu.grab_focus()
+		else:
+			hide()
 		ending_finished.emit()
 
 
@@ -178,3 +220,23 @@ func _button(parent: Control, caption: String, callback: Callable) -> Button:
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
+
+
+func _action_button(parent: Control, id: String, caption: String, callback: Callable) -> Button:
+	var button := _button(parent, caption, callback)
+	button.name = id
+	button.focus_mode = Control.FOCUS_ALL
+	GameAudio.bind_button(button)
+	return button
+
+
+func _choice_row(id: String, caption: String, callback: Callable, detail: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 14)
+	_breach_actions.add_child(row)
+	_action_button(row, id, caption, callback)
+	var hint := Label.new()
+	hint.theme_type_variation = &"Muted"
+	hint.text = detail
+	row.add_child(hint)
+	return row

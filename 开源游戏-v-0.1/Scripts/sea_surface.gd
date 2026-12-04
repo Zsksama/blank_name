@@ -156,7 +156,7 @@ func register_ship(ship: ShipCombat) -> void:
 	ship.tree_exiting.connect(func(): _ships.erase(ship), CONNECT_ONE_SHOT)
 	var art := ship.visual_sprite()
 	_register_reflection(art, ship.lane_index, ship)
-	for layer_name in [&"SailOverlay", &"SecondSail"]:
+	for layer_name in [&"SailOverlay", &"SecondSail", &"FlagOverlay"]:
 		var layer := art.get_node_or_null(NodePath(layer_name)) as Sprite2D
 		if layer != null:
 			_register_reflection(layer, ship.lane_index, ship)

@@ -256,3 +256,19 @@ func friendly_neighbors(ship: ShipCombat) -> Array[ShipCombat]:
 		elif behind == null or other_x < behind.global_position.x:
 			behind = other
 	return [ahead, behind]
+
+
+func friendly_ahead(ship: ShipCombat) -> Array[ShipCombat]:
+	var ahead: Array[ShipCombat] = []
+	var x := ship.global_position.x
+	for other in _ships:
+		if other == ship or other.team != ship.team or not other.occupies_lane(ship.lane_index):
+			continue
+		var other_x := other.global_position.x
+		if other_x < x or (other_x == x and other.get_instance_id() < ship.get_instance_id()):
+			ahead.append(other)
+	ahead.sort_custom(func(a: ShipCombat, b: ShipCombat) -> bool:
+		if a.global_position.x != b.global_position.x:
+			return a.global_position.x > b.global_position.x
+		return a.get_instance_id() > b.get_instance_id())
+	return ahead

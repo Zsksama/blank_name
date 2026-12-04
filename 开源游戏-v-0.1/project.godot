@@ -13,7 +13,7 @@ config_version=5
 config/name="开源游戏-v0.0"
 run/main_scene="res://Scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [autoload]
 
@@ -64,7 +64,5 @@ fire={
 3d/physics_engine="Jolt Physics"
 
 [rendering]
-
-textures/vram_compression/import_etc2_astc=true
 
 rendering_device/driver.windows="d3d12"

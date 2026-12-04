@@ -1,9 +1,9 @@
-[gd_resource type="Resource" script_class="EnemyShipConfig" format=3]
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3 uid="uid://co6ud81r8xajn"]
 
-[ext_resource type="Script" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
-[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/huolichuan_2.png" id="3_art"]
-[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/huolichuan_2_sails.png" id="4_sail"]
-[ext_resource type="Script" path="res://Scripts/Combat/ship_damage_profile.gd" id="2_parts"]
+[ext_resource type="Script" uid="uid://bngqvkawgrneb" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
+[ext_resource type="Script" uid="uid://cmqsf5dmcflaw" path="res://Scripts/Combat/ship_damage_profile.gd" id="2_parts"]
+[ext_resource type="Texture2D" uid="uid://bgccwlammolnw" path="res://Assets/Art/Characters/Enemy/huolichuan_2.png" id="3_art"]
+[ext_resource type="Texture2D" uid="uid://bay3bdu1fmuq5" path="res://Assets/Art/Characters/Enemy/huolichuan_2_sails.png" id="4_sail"]
 
 [sub_resource type="Resource" id="Parts"]
 script = ExtResource("2_parts")
@@ -21,20 +21,15 @@ cost = 6
 sprite = ExtResource("3_art")
 sail_sheet = ExtResource("4_sail")
 size = Vector2(82, 82)
-tint = Color(1, 1, 1, 1)
-sprite_faces_left = true
-art_keel_ratio = 0.398
-wake_x = Vector2(10, 57)
 oarlocks = PackedVector2Array(15, 48, 22, 48, 29, 48, 36, 48, 43, 48)
-muzzle_offset = Vector2(0.375, 0.109375)
-speed = 16.0
+boarding_deck_points = null
 stop_distance = 130.0
 player_stop_distance = 130.0
 attack_range = 180.0
-attack_damage = 4.0
 attack_interval = 4.0
 volley_size = 3
+muzzle_offset = Vector2(0.375, 0.109375)
 boarding_tonnage = 1.1
 boarding_power = 90.0
-part_hp = PackedFloat64Array(30, 45, 25, 10, 20)
 damage_profile = SubResource("Parts")
+part_hp = PackedFloat64Array(30, 45, 25, 10, 20)

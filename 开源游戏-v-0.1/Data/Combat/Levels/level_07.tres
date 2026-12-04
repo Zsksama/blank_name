@@ -11,5 +11,5 @@ weather = "storm"
 budget = 110
 allowed_types = Array[int]([0, 4, 3, 1, 2])
 must_spawn = Dictionary[int, int]({2: 1})
-boss_counts_by_difficulty = Dictionary[String, int]({"easy": 1, "normal": 2, "hard": 3})
+boss_counts_by_difficulty = Dictionary[String, int]({"easy": 1, "normal": 2, "hard": 3, "inferno": 3})
 formation_pool = Array[int]([1, 2])

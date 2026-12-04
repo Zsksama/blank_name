@@ -25,6 +25,9 @@ func _run() -> void:
 	await _test_live_campaign()
 	await _test_story_disabled()
 	await _test_retry_button()
+	_test_last_breach()
+	await _test_credits_and_icon()
+	await _test_breach_ending_actions()
 	await _test_demo_retry()
 	print("Campaign checks: %d/%d passed" % [_checks - _failures, _checks])
 	quit(0 if _failures == 0 else 1)
@@ -59,15 +62,16 @@ func _test_defeat_checkpoint() -> void:
 		var start := session.retry_battle()
 		var result := _result(start, false, 12)
 		result.ammo = {"round": 0, "chain": 0, "grape": 0}
-		_check(session.enter_rest(result) and session.is_finished() and not session.is_resting(),
-			"A breach on battle %d reaches its ending before any port income" % battle_id)
-		var ending = session.call("get_ending") if session.has_method("get_ending") else null
-		_check(ending == "breach" and session.retry_battle().is_empty(), "Defeat selects the breach ending")
-		var retry: Dictionary = session.call("retry_defeat") if session.has_method("retry_defeat") else {}
+		_check(session.enter_rest(result) and session.can_retry_defeat() and not session.is_finished()
+			and not session.is_resting() and session.get_ledger().is_empty(),
+			"A breach on battle %d waits for a choice before settlement" % battle_id)
+		_check(session.get_ending().is_empty() and session.get_state().defeats_left == start.defeats_left,
+			"A pending breach neither selects an ending nor charges a reserve")
+		var retry := session.retry_defeat()
 		_check(retry.get("battle_id") == battle_id and retry.get("ammo") == start.ammo
-			and retry.get("light") == start.light and retry.get("defeats_left") == 1
+			and retry.get("light") == start.light and retry.get("defeats_left") == start.defeats_left
 			and session.get_ledger().is_empty() and not session.is_finished(),
-			"Retry rolls back battle inventory and date while consuming one reserve")
+			"Retry restores the opening inventory and date without charging a reserve")
 
 
 func _test_previous_fort_breach() -> void:
@@ -95,24 +99,24 @@ func _test_previous_fort_breach() -> void:
 
 
 func _test_water_gate_briefing() -> void:
-	var session := Session.new("normal", 4)
-	session.enter_rest(_result(session.retry_battle(), true, 60))
-	session.advance_stage()
-	session.select("regular", "rest")
-	for step in range(3):
+	for rank: int in [1, 2]:
+		var session := Session.new("normal", 4)
+		session.enter_rest(_result(session.retry_battle(), true, 60))
 		session.advance_stage()
-	session.purchase_upgrade("A2", 1)
-	session.purchase_upgrade("A2", 2)
-	session.advance_stage()
-	session.start_battle()
-	for armed in [false, true]:
+		session.select("regular", "rest")
+		for step in range(3):
+			session.advance_stage()
+		session.purchase_upgrade("A2", 1)
+		if rank == 2:
+			session.purchase_upgrade("A2", 2)
+		session.advance_stage()
+		session.start_battle()
+		var armed := rank == 2
 		var battle := BATTLE.instantiate()
 		battle.management_session = session
-		if armed:
-			battle.turret_lanes.append(battle.water_gate_lane)
 		root.add_child(battle)
 		_check((battle._turrets_by_lane.get(battle.water_gate_lane, []) as Array).size() == int(armed),
-			"Rank two does not generate a water-gate mount unless the lane is explicitly armed")
+			"A2 rank %d mounts %d water-gate cannon" % [rank, int(armed)])
 		var lanes := battle.get_node("Lanes") as Lanes
 		var shots := battle.get_node("Projectiles")
 		var range_end: float = lanes.sea_left + battle.turret_fire_range
@@ -124,13 +128,13 @@ func _test_water_gate_briefing() -> void:
 		battle._update_turrets(0.1)
 		var shot := shots.get_child(0) as Projectile if shots.get_child_count() > 0 else null
 		_check((shot != null and shot.lane_index == battle.water_gate_lane) if armed else shot == null,
-			"Only a mounted water-gate cannon fires at a heavy ship in the middle lane")
+			"A2 rank %d matches expected middle-lane fire (armed: %s)" % [rank, armed])
 		for step in range(4):
 			_send_key(KEY_ENTER)
 		var body := battle.find_child("DialogueText", true, false) as Label
 		var sentence := "水门顶上新添那门炮刚架稳" if armed else "中道水门仍空着"
 		_check(body != null and body.text.contains(sentence),
-			"Rank two's briefing reads the actual water-gate mount (armed: %s)" % armed)
+			"A2 rank %d briefing reflects the actual water-gate mount (armed: %s)" % [rank, armed])
 		battle.free()
 
 
@@ -146,6 +150,7 @@ func _test_ending_history() -> void:
 
 func _test_fort_reduction() -> void:
 	var expected := [Vector2(0, 0), Vector2(1, 3), Vector2(2, 5), Vector2(3, 7)]
+	var expected_caps := [0.0, 0.05, 0.10, 0.20]
 	for rank in range(4):
 		var session := Session.new()
 		if rank > 0:
@@ -169,17 +174,21 @@ func _test_fort_reduction() -> void:
 		var minimum_chip_damage := INF
 		for i in range(80):
 			battle.fortress_hp = battle.fortress_hp_cap
-			battle._on_fortress_hit(20.0)
-			var reduced: float = 20.0 - (battle.fortress_hp_cap - battle.fortress_hp)
+			battle._on_fortress_hit(100.0)
+			var reduced: float = 100.0 - (battle.fortress_hp_cap - battle.fortress_hp)
 			low = minf(low, reduced)
 			high = maxf(high, reduced)
 			battle.fortress_hp = battle.fortress_hp_cap
 			battle._on_fortress_hit(4.0)
 			var inflicted: float = battle.fortress_hp_cap - battle.fortress_hp
 			minimum_chip_damage = minf(minimum_chip_damage, inflicted)
+		_check(is_equal_approx(battle._fort_reduction_cap, expected_caps[rank]),
+			"Fortress rank %d uses a %.0f%% reduction cap" % [rank, expected_caps[rank] * 100.0])
 		_check(Vector2(low, high) == expected[rank], "Fortress rank %d reduction measured %.0f–%.0f" % [rank, low, high])
-		_check(is_equal_approx(minimum_chip_damage, 2.6 if rank > 0 else 4.0),
-			"Fortress rank %d takes at least 65 percent of a four-point hit, measured %.1f" % [rank, minimum_chip_damage])
+		var expected_chip: float = 4.0 * (1.0 - expected_caps[rank])
+		_check(is_equal_approx(minimum_chip_damage, expected_chip),
+			"Fortress rank %d takes at least %.0f percent of a four-point hit, measured %.2f" % [
+				rank, (1.0 - expected_caps[rank]) * 100.0, minimum_chip_damage])
 		battle.free()
 
 
@@ -227,8 +236,16 @@ func _test_intro_and_debug_win() -> void:
 		_send_key(KEY_KP_MULTIPLY)
 		await process_frame
 		await process_frame
+		var rest: Control = battle.active_management_view()
 		_check(session.is_resting() and session.get_state().battle_id == 1
-			and current_scene != battle, "The enabled key takes the real victory settlement into the port")
+			and current_scene == battle and rest != null and rest.is_transitioning()
+			and not (rest.get_node("Backdrop") as Control).visible,
+			"The enabled key keeps the battle alive behind a transparent sliding management overlay")
+		if rest != null and rest.is_transitioning():
+			await rest.enter_transition_finished
+			await process_frame
+		_check(rest != null and not rest.is_transitioning(),
+			"The management enter transition finishes and unlocks input")
 	else:
 		_check(false, "The enabled key takes the real victory settlement into the port")
 	if is_instance_valid(current_scene):
@@ -261,15 +278,34 @@ func _test_live_campaign() -> void:
 			var found_report := false
 			for step in range(24):
 				_send_key(KEY_ENTER)
-				found_report = found_report or body.text.contains("沉敌数 2　破坏部位数 4　接舷胜场 0")
-			var restart := battle.find_child("RestartCampaign", true, false) as Button
-			_check(found_report and restart != null and restart.is_visible_in_tree()
-				and restart.text == "再玩一次", "The ending shows the report before the Play Again button")
+				if is_instance_valid(body):
+					found_report = found_report or body.text.contains("沉敌数 2　破坏部位数 4　接舷胜场 0")
+				if battle.get_node_or_null("CreditsRoll") != null:
+					break
+			var credits := battle.get_node_or_null("CreditsRoll")
+			_check(found_report and credits != null and credits.visible and not credits.is_completed(),
+				"Finishing the seventh ending shows the report and automatically launches the scrolling credits")
+			if credits != null:
+				credits.advance_roll(1.5)
+				_check(credits.scroll_progress() > 0.0, "The credits widget scrolls upward continuously")
+				_send_key(KEY_ESCAPE)
+				await process_frame
+				var menu_btn := battle.find_child("CreditsMainMenu", true, false) as Button
+				var codex_btn := battle.find_child("CreditsCodex", true, false) as Button
+				_check(credits.is_completed() and menu_btn != null and menu_btn.is_visible_in_tree()
+					and menu_btn.text == "主界面" and codex_btn != null and codex_btn.is_visible_in_tree()
+					and codex_btn.text == "图鉴",
+					"Completing credits presents the Main Menu and Codex choices")
 			break
-		await scene_changed
-		var rest := current_scene
-		_check(rest.scene_file_path.ends_with("/management.tscn") and session.is_resting(),
-			"Victory %d loads the real five-stage management scene" % expected_id)
+		var wait_deadline := Time.get_ticks_msec() + 5000
+		while battle.active_management_view() == null and Time.get_ticks_msec() < wait_deadline:
+			await process_frame
+		var rest: Control = battle.active_management_view()
+		_check(current_scene == battle and rest != null and rest.scene_file_path.ends_with("/management.tscn")
+			and session.is_resting(),
+			"Victory %d mounts the real five-stage management overlay over the living battle scene" % expected_id)
+		if rest != null and rest.is_transitioning():
+			await rest.enter_transition_finished
 		var next := rest.get_node("%StartBattle") as Button
 		next.pressed.emit()
 		session.select("regular", "rest")
@@ -308,18 +344,25 @@ func _test_retry_button() -> void:
 	current_scene = battle
 	var session: Session = battle.management_session
 	battle._on_fortress_hit(1000.0)
-	for i in range(24):
-		_send_key(KEY_SPACE)
 	var retry := battle.find_child("RetryBattle", true, false) as Button
 	_check(retry != null and retry.is_visible_in_tree(), "Defeat with a reserve offers to retry the battle")
 	if retry != null and retry.is_visible_in_tree():
 		retry.pressed.emit()
 		await scene_changed
 		_check(current_scene.management_session == session and current_scene.spawn_level.level_id == 4
-			and current_scene.defeats_left == 1 and current_scene.fortress_hp == 200.0,
-			"Clicking the retry button launches the same battle with its opening fortress and spent reserve")
-	current_scene.free()
+			and current_scene.defeats_left == 2 and current_scene.fortress_hp == 200.0,
+			"Clicking retry launches the same battle with its opening fortress and full reserve")
+	if is_instance_valid(current_scene):
+		current_scene.free()
 	await process_frame
+
+
+func _test_last_breach() -> void:
+	var session := Session.new("inferno", 7)
+	var start := session.retry_battle()
+	_check(session.enter_rest(_result(start, false, 72)) and session.continue_after_defeat()
+		and session.get_state().defeats_left == 0 and session.is_finished() and session.get_ending() == "vigil"
+		and not session.continue_after_defeat(), "Militia on the seventh battle spends one reserve and reaches a victory ending once")
 
 
 func _complete_rest(session: Session) -> void:
@@ -328,6 +371,78 @@ func _complete_rest(session: Session) -> void:
 	for i in range(4):
 		session.advance_stage()
 	session.start_battle()
+
+
+func _test_credits_and_icon() -> void:
+	var icon_path := String(ProjectSettings.get_setting("application/config/icon", ""))
+	var icon_img := Image.new()
+	var icon_ok := icon_path == "res://icon.png" and icon_img.load(ProjectSettings.globalize_path(icon_path)) == OK
+	_check(icon_ok and icon_img.get_size() == Vector2i(256, 256),
+		"Project window icon is set to the 256x256 PNG player ship icon")
+
+	for target_pair in [["CreditsCodex", "/codex.tscn"], ["CreditsMainMenu", "/main_menu.tscn"]]:
+		var battle := BATTLE.instantiate()
+		battle.show_opening_dialogue = false
+		battle.gate_launch_time = 0.0
+		battle.management_session = Session.new("normal", 7)
+		root.add_child(battle)
+		current_scene = battle
+		battle._finish(true)
+		for i in range(24):
+			_send_key(KEY_ENTER)
+			if battle.get_node_or_null("CreditsRoll") != null:
+				break
+		var credits := battle.get_node_or_null("CreditsRoll")
+		if credits != null:
+			credits.finish_roll()
+			await process_frame
+			var btn := battle.find_child(target_pair[0], true, false) as Button
+			if btn != null:
+				btn.pressed.emit()
+				await scene_changed
+		_check(current_scene != null and current_scene.scene_file_path.ends_with(target_pair[1]),
+			"Post-credits %s opens %s" % [target_pair[0], target_pair[1]])
+		if is_instance_valid(current_scene):
+			current_scene.free()
+		await process_frame
+
+
+func _test_breach_ending_actions() -> void:
+	for target in [["EndingMainMenu", "/main_menu.tscn"], ["EndingCodex", "/codex.tscn"]]:
+		var session := Session.new()
+		var checkpoint := session.battle_checkpoint()
+		checkpoint.state.defeats_left = 0
+		session.restore_battle_checkpoint(checkpoint)
+		var battle := BATTLE.instantiate()
+		battle.show_opening_dialogue = false
+		battle.management_session = session
+		root.add_child(battle)
+		current_scene = battle
+		battle._on_fortress_hit(1000.0)
+		var next := battle.find_child("ContinueAfterBreach", true, false) as Button
+		var retry := battle.find_child("RetryBattle", true, false) as Button
+		var text := battle.find_child("DialogueText", true, false) as Label
+		_check(next.disabled and next.tooltip_text == "失败次数已用尽" and not retry.disabled
+			and text.text.contains("剩余失败次数：0") and not session.continue_after_defeat(),
+			"At zero reserves the breach panel disables only continuing")
+		var abandon := battle.find_child("AbandonCampaign", true, false) as Button
+		abandon.pressed.emit()
+		var action := battle.find_child(target[0], true, false) as Button
+		for step in range(24):
+			if action.is_visible_in_tree():
+				break
+			_send_key(KEY_ENTER)
+		_check(session.get_ending() == "breach" and action.is_visible_in_tree()
+			and not retry.is_visible_in_tree() and not abandon.is_visible_in_tree()
+			and battle.get_node_or_null("CreditsRoll") == null,
+			"Finishing the breach story shows only its exits without starting the credits")
+		if action.is_visible_in_tree():
+			action.pressed.emit()
+			await scene_changed
+			_check(current_scene.scene_file_path.ends_with(target[1]), "Breach exit opens " + target[1])
+		if is_instance_valid(current_scene):
+			current_scene.free()
+		await process_frame
 
 
 func _test_demo_retry() -> void:
@@ -344,20 +459,20 @@ func _test_demo_retry() -> void:
 	await create_timer(0.93).timeout
 	var opening := session.retry_battle()
 	loss.pressed.emit()
-	_check(session.is_finished() and session.get_state().fort_hp == 0 and not retry.disabled,
-		"The management demo simulates a real breach and offers to retry with a reserve")
+	_check(session.can_retry_defeat() and not session.is_finished() and not retry.disabled,
+		"The management demo simulates a pending breach and offers to retry")
 	if not retry.disabled:
 		retry.pressed.emit()
 		_check(not loss.disabled and session.retry_battle().get("battle_id") == opening.battle_id
-			and session.retry_battle().get("defeats_left") == opening.defeats_left - 1,
-			"Retry in the management demo restores the battle controls and consumes a reserve")
+			and session.retry_battle().get("defeats_left") == opening.defeats_left,
+			"Retry in the management demo restores the opening and preserves the reserve")
 	demo.free()
 
 
 func _result(start: Dictionary, won: bool, light: int) -> Dictionary:
 	return {
 		"battle_id": start.battle_id, "won": won, "light": light,
-		"defeats_left": start.defeats_left if won else start.defeats_left - 1,
+		"defeats_left": start.defeats_left,
 		"fort_hp": start.fort_hp if won else 0, "ship_hp": start.ship_hp, "ammo": start.ammo,
 	}
 

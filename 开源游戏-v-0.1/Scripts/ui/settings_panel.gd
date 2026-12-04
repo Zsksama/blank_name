@@ -115,6 +115,10 @@ static func _should_apply_startup_window_mode() -> bool:
 
 
 func _style_volume_sliders() -> void:
+	style_sliders(_sliders.values())
+
+
+static func style_sliders(sliders: Array) -> void:
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color(0.82, 0.77, 0.66, 1.0)
 	track.border_width_left = 1
@@ -144,12 +148,13 @@ func _style_volume_sliders() -> void:
 	var knob := _make_knob_texture(Color(0.20, 0.17, 0.15, 1.0), Color(0.95, 0.85, 0.60, 1.0))
 	var knob_hi := _make_knob_texture(Color(0.58, 0.16, 0.11, 1.0), Color(1.0, 0.92, 0.68, 1.0))
 
-	for slider: HSlider in _sliders.values():
-		slider.add_theme_stylebox_override(&"slider", track)
-		slider.add_theme_stylebox_override(&"grabber_area", fill)
-		slider.add_theme_stylebox_override(&"grabber_area_highlight", fill_hi)
-		slider.add_theme_icon_override(&"grabber", knob)
-		slider.add_theme_icon_override(&"grabber_highlight", knob_hi)
+	for slider in sliders:
+		if slider is HSlider:
+			slider.add_theme_stylebox_override(&"slider", track)
+			slider.add_theme_stylebox_override(&"grabber_area", fill)
+			slider.add_theme_stylebox_override(&"grabber_area_highlight", fill_hi)
+			slider.add_theme_icon_override(&"grabber", knob)
+			slider.add_theme_icon_override(&"grabber_highlight", knob_hi)
 
 
 static func _make_knob_texture(outer: Color, inner: Color) -> ImageTexture:

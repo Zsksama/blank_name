@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED }
+enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED, DEFEAT }
 
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
@@ -8,7 +8,7 @@ const CAMPAIGN_BATTLES := 7
 
 const STAGE_IDS := ["story", "regular", "repair", "forge", "upgrade"]
 const STAGE_TITLES := ["剧情展示", "经营", "修理", "铸造", "升级"]
-const AMMO_NAMES := {"round": "实心弹", "chain": "破帆弹", "grape": "爆炸弹"}
+const AMMO_NAMES := {"round": "实心弹", "chain": "绳链弹", "grape": "爆炸弹"}
 const PART_NAMES := {"hull": "舰体", "rigging": "帆索", "guns": "火炮", "rudder": "舵", "ram": "撞角"}
 const PART_SHORT_NAMES := {"hull": "舰", "rigging": "帆", "guns": "炮", "rudder": "舵", "ram": "撞"}
 
@@ -21,6 +21,7 @@ const FORGE_COST := 1
 const FORGE_BATCH_LIMIT := 1
 const FORGE_BASE_AMMO := {"round": 8, "chain": 12, "grape": 4}
 const CHAIN_FORGE_YIELD_PERCENT := 70
+const GRAPE_FORGE_YIELD_PERCENT := 50
 const FORGE_ONE_WAY_SECONDS := 0.6
 const FORGE_GREEN_WIDTH := 0.12
 const FORGE_YELLOW_WIDTH := 0.12 # 单侧
@@ -40,35 +41,44 @@ const OPTIONS := {
 	"regular": [
 		{
 			"id": "mobilize", "title": "积极备战", "description": "调集人手往炮台运弹，清点火药与备件。",
-			"yield": {"materials": 4, "research": 2, "ammo": {"round": 6, "chain": 9, "grape": 3}},
-			"bonus": {"ammo": {"round": 2}},
+			"yield": {"materials": 3, "research": 2, "light": 3, "ammo": {"round": 6, "chain": 9, "grape": 3}},
+			"bonus": {"light": 5},
 		},
 		{
 			"id": "rest", "title": "平安度日", "description": "暂停加派差役，让船户修网归家，点亮街巷。",
-			"yield": {"materials": 5, "research": 5, "light": 10, "ammo": {"round": 3, "chain": 5, "grape": 1}},
-			"bonus": {"research": 1},
+			"yield": {"materials": 5, "research": 5, "light": 5, "ammo": {"round": 3, "chain": 5, "grape": 1}},
+			"bonus": {"light": 5},
 		},
 		{
 			"id": "trade", "title": "大力经营", "description": "重开货仓与集市，召回歇业的商贩和手工匠。",
-			"yield": {"materials": 13, "research": 3, "ammo": {"round": 3, "chain": 5, "grape": 1}},
-			"bonus": {"materials": 2},
+			"yield": {"materials": 7, "research": 3, "light": 3, "ammo": {"round": 3, "chain": 5, "grape": 1}},
+			"bonus": {"light": 5},
 		},
 	],
 }
 
 const LIGHT_TIERS := [
 	{"id": "faint", "title": "渺茫", "minimum": 0, "recommendation": "mobilize",
-		"income": {"materials": 4, "research": 2, "ammo": {"round": 1, "chain": 1}}},
+		"income": {"materials": 4, "research": 2, "ammo": {"round": 2, "chain": 4, "grape": 1}}},
 	{"id": "warm", "title": "温和", "minimum": 35, "recommendation": "rest",
-		"income": {"materials": 7, "research": 3, "ammo": {"round": 2, "chain": 1, "grape": 1}}},
+		"income": {"materials": 6, "research": 3, "ammo": {"round": 3, "chain": 6, "grape": 1}}},
 	{"id": "bright", "title": "明亮", "minimum": 70, "recommendation": "trade",
-		"income": {"materials": 10, "research": 4, "ammo": {"round": 3, "chain": 2, "grape": 1}}},
+		"income": {"materials": 8, "research": 5, "ammo": {"round": 4, "chain": 8, "grape": 2}}},
 ]
 const DIFFICULTIES := {
 	"easy": {"light": 75, "defeats_left": 3, "fort_auto_repair": 32},
 	"normal": {"light": 60, "defeats_left": 2, "fort_auto_repair": 24},
 	"hard": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
+	"inferno": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
 }
+const ENEMY_BOARDING_MULTIPLIERS := {"easy": 0.9, "normal": 1.0, "hard": 1.1, "inferno": 1.1}
+const INFERNO_DIFFICULTY := "inferno"
+const INFERNO_MIN_MULTIPLIER := 1.1
+const INFERNO_MAX_MULTIPLIER := 1.3
+const INFERNO_STEP := 0.1
+const INFERNO_DEFAULT_MULTIPLIER := 1.1
+const COST_EPS := 0.0001
+const SETTINGS_PATH := "user://settings.cfg"
 const SHIP_BASE_HP := {"hull": 100, "rigging": 60, "guns": 60, "rudder": 40, "ram": 40}
 const FORT_BASE_HP := 200
 const FORT_AUTO_REPAIR_BY_BATTLE: Dictionary[int, int] = {}
@@ -76,6 +86,90 @@ const BALANCES := ["materials", "research"]
 const CHANGING_SCALARS := [
 	"materials", "research", "light", "ship_level", "fort_level", "fort_hp", "defeats_left",
 ]
+
+
+static func resolve_inferno_multiplier(difficulty: String, value: float) -> float:
+	if difficulty != INFERNO_DIFFICULTY:
+		return 1.0
+	var clamped := clampf(value, INFERNO_MIN_MULTIPLIER, INFERNO_MAX_MULTIPLIER)
+	return roundf(clamped * 10.0) / 10.0
+
+
+static func cost_multiplier(state: Dictionary) -> float:
+	return resolve_inferno_multiplier(str(state.get("difficulty", "")), float(state.get("cost_multiplier", 1.0)))
+
+
+static func enemy_hull_multiplier(state: Dictionary) -> float:
+	return resolve_inferno_multiplier(str(state.get("difficulty", "")), float(state.get("enemy_hull_multiplier", 1.0)))
+
+
+static func empty_cost_debt() -> Dictionary:
+	return {"materials": 0.0, "research": 0.0}
+
+
+static func empty_repair_frac() -> Dictionary:
+	return {"fort": 0.0, "ship": {"hull": 0.0, "rigging": 0.0, "guns": 0.0, "rudder": 0.0, "ram": 0.0}}
+
+
+static func exact_scaled_cost(state: Dictionary, base_cost: int) -> float:
+	return Upgrades.exact_scale_cost(base_cost, cost_multiplier(state))
+
+
+static func scaled_cost(state: Dictionary, base_cost: int) -> int:
+	return floori(exact_scaled_cost(state, base_cost) + COST_EPS)
+
+
+static func exact_repair_cost(state: Dictionary) -> float:
+	return exact_scaled_cost(state, REPAIR_COST)
+
+
+static func repair_cost(state: Dictionary) -> int:
+	return scaled_cost(state, REPAIR_COST)
+
+
+static func exact_forge_batch_cost(state: Dictionary, count: int) -> float:
+	return exact_scaled_cost(state, maxi(0, count) * FORGE_COST)
+
+
+static func forge_batch_cost(state: Dictionary, count: int) -> int:
+	return scaled_cost(state, maxi(0, count) * FORGE_COST)
+
+
+static func cost_debt(state: Dictionary, currency: String) -> float:
+	var debt_map: Variant = state.get("cost_debt", {})
+	if debt_map is not Dictionary:
+		return 0.0
+	return clampf(float(debt_map.get(currency, 0.0)), 0.0, 1.0 - COST_EPS)
+
+
+static func exact_balance(state: Dictionary, currency: String) -> float:
+	var raw := float(state.get(currency, 0)) - cost_debt(state, currency)
+	return maxf(0.0, roundf(raw * 1000.0) / 1000.0)
+
+
+static func can_afford(state: Dictionary, currency: String, exact_cost: float) -> bool:
+	return exact_balance(state, currency) + COST_EPS >= maxf(0.0, exact_cost)
+
+
+static func charge_cost(state: Dictionary, currency: String, exact_cost: float) -> int:
+	if exact_cost <= 0.0:
+		return 0
+	if not state.has("cost_debt") or state.cost_debt is not Dictionary:
+		state["cost_debt"] = empty_cost_debt()
+	var total := cost_debt(state, currency) + exact_cost
+	var whole := floori(total + COST_EPS)
+	var remainder := total - float(whole)
+	remainder = 0.0 if remainder < COST_EPS else roundf(remainder * 1000.0) / 1000.0
+	state[currency] = maxi(0, int(state[currency]) - whole)
+	state.cost_debt[currency] = remainder
+	return whole
+
+
+static func format_decimal(value: float) -> String:
+	var rounded := roundf(value * 10.0) / 10.0
+	if absf(rounded - roundf(rounded)) < 0.005:
+		return str(roundi(rounded))
+	return "%.1f" % rounded
 
 
 static func light_tier(light: int) -> Dictionary:
@@ -134,29 +228,96 @@ static func apply_regular(state: Dictionary, selected: Dictionary) -> Dictionary
 	return changes_between(before_bonus, state)
 
 
+static func can_repair(state: Dictionary, target: String) -> bool:
+	match target:
+		"ship":
+			var caps := ship_caps(state.ship_level)
+			for part in caps:
+				if int(state.ship_hp[part]) < int(caps[part]):
+					return true
+			return false
+		"fort":
+			return int(state.fort_hp) < fort_cap(state.fort_level)
+	return false
+
+
 static func repair_delta(state: Dictionary, target: String) -> Dictionary:
+	var rate := repair_percent(state) / 100.0
+	var frac: Dictionary = state.get("repair_frac", empty_repair_frac())
+	match target:
+		"ship":
+			var caps := ship_caps(state.ship_level)
+			var ship_frac: Dictionary = frac.get("ship", {})
+			var gains := {}
+			for part in caps:
+				var res := accumulate_repair(int(state.ship_hp[part]), int(caps[part]),
+					float(caps[part]) * rate, float(ship_frac.get(part, 0.0)))
+				if int(res.gain) > 0:
+					gains[part] = int(res.gain)
+			return {} if gains.is_empty() else {"ship_hp": gains}
+		"fort":
+			var cap := fort_cap(state.fort_level)
+			var res := accumulate_repair(int(state.fort_hp), cap,
+				float(cap) * rate, float(frac.get("fort", 0.0)))
+			return {"fort_hp": int(res.gain)} if int(res.gain) > 0 else {}
+	return {}
+
+
+static func apply_repair(state: Dictionary, target: String) -> bool:
+	if not can_repair(state, target):
+		return false
+	if not state.has("repair_frac") or state.repair_frac is not Dictionary:
+		state["repair_frac"] = empty_repair_frac()
 	var rate := repair_percent(state) / 100.0
 	match target:
 		"ship":
 			var caps := ship_caps(state.ship_level)
-			var gains := {}
+			if not state.repair_frac.has("ship") or state.repair_frac.ship is not Dictionary:
+				state.repair_frac["ship"] = empty_repair_frac().ship
 			for part in caps:
-				var healed := _repair_amount(state.ship_hp[part], caps[part], rate)
-				if healed > 0:
-					gains[part] = healed
-			return {} if gains.is_empty() else {"ship_hp": gains}
+				var res := accumulate_repair(int(state.ship_hp[part]), int(caps[part]),
+					float(caps[part]) * rate, float(state.repair_frac.ship.get(part, 0.0)))
+				state.ship_hp[part] = int(state.ship_hp[part]) + int(res.gain)
+				state.repair_frac.ship[part] = float(res.carry)
+			return true
 		"fort":
-			var healed := _repair_amount(state.fort_hp, fort_cap(state.fort_level), rate)
-			return {"fort_hp": healed} if healed > 0 else {}
-	return {}
+			var cap := fort_cap(state.fort_level)
+			var res := accumulate_repair(int(state.fort_hp), cap,
+				float(cap) * rate, float(state.repair_frac.get("fort", 0.0)))
+			state.fort_hp = int(state.fort_hp) + int(res.gain)
+			state.repair_frac["fort"] = float(res.carry)
+			return true
+	return false
 
 
 static func repair_percent(state: Dictionary) -> int:
 	return REPAIR_PERCENT + Upgrades.rank_effects("C4", state.upgrade_ranks.get("C4", 0)).get("repair_pct", 0)
 
 
-static func _repair_amount(current: int, cap: int, rate: float) -> int:
-	return mini(cap - current, roundi(cap * rate))
+static func accumulate_repair(current: int, cap: int, exact_gain: float, carry: float = 0.0) -> Dictionary:
+	var missing := maxi(0, cap - current)
+	if missing == 0 or exact_gain <= 0.0:
+		return {"gain": 0, "carry": 0.0}
+	var total := maxf(0.0, carry) + exact_gain
+	if total + COST_EPS >= float(missing):
+		return {"gain": missing, "carry": 0.0}
+	var whole := floori(total + COST_EPS)
+	var next_carry := total - float(whole)
+	next_carry = 0.0 if next_carry < COST_EPS else roundf(next_carry * 10000.0) / 10000.0
+	return {"gain": whole, "carry": next_carry}
+
+
+static func accumulate_field_repair(current: float, cap: float, exact_gain: float, carry: float = 0.0) -> Dictionary:
+	var missing := maxf(0.0, cap - current)
+	if missing <= COST_EPS or exact_gain <= 0.0:
+		return {"gain": 0.0, "carry": 0.0}
+	var total := maxf(0.0, carry) + exact_gain
+	if total + COST_EPS >= missing:
+		return {"gain": missing, "carry": 0.0}
+	var whole := floorf(total + COST_EPS)
+	var next_carry := total - whole
+	next_carry = 0.0 if next_carry < COST_EPS else roundf(next_carry * 10000.0) / 10000.0
+	return {"gain": whole, "carry": next_carry}
 
 
 static func forge_limit(state: Dictionary) -> int:
@@ -165,7 +326,11 @@ static func forge_limit(state: Dictionary) -> int:
 
 static func forge_yield(state: Dictionary, kind: String, bonus_percent: int = 0) -> int:
 	var output: int = Upgrades.rank_effects("C3", state.upgrade_ranks.get("C3", 0)).get("forge_yield_pct", 0)
-	var ammo_percent := CHAIN_FORGE_YIELD_PERCENT if kind == "chain" else 100
+	var ammo_percent := 100
+	if kind == "chain":
+		ammo_percent = CHAIN_FORGE_YIELD_PERCENT
+	elif kind == "grape":
+		ammo_percent = GRAPE_FORGE_YIELD_PERCENT
 	@warning_ignore("integer_division")
 	return int(FORGE_BASE_AMMO[kind]) * (100 + output) * (100 + bonus_percent) * ammo_percent / 1_000_000
 
@@ -181,7 +346,7 @@ static func forge_bonus_percent(position: float) -> int:
 
 
 static func apply_upgrade(state: Dictionary, branch: String, rank: int, upgrade: Dictionary) -> void:
-	state[Upgrades.currency(branch)] -= upgrade.cost
+	charge_cost(state, Upgrades.currency(branch), Upgrades.exact_cost(state, branch, rank))
 	state.research += upgrade.get("research", 0)
 	state.upgrade_ranks[branch] = rank
 	var effects: Dictionary = upgrade.get("effects", {})

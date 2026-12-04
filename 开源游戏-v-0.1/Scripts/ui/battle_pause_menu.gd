@@ -5,9 +5,11 @@ const CODEX_SCENE := "res://Scenes/codex.tscn"
 const SETTINGS_SCENE := preload("res://Scenes/settings_panel.tscn")
 const SettingsPanel := preload("res://Scripts/ui/settings_panel.gd")
 
+var title_text := "战斗暂停"
 var toggle_pause: Callable
 var save_before_exit: Callable
 var _actions_panel: PanelContainer
+var _title: Label
 var _resume: Button
 var _settings_button: Button
 var _codex_button: Button
@@ -31,11 +33,11 @@ func _ready() -> void:
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override(&"separation", 9)
 	margins.add_child(actions)
-	var title := Label.new()
-	title.text = "战斗暂停"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override(&"font_size", 24)
-	actions.add_child(title)
+	_title = Label.new()
+	_title.text = title_text
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_font_size_override(&"font_size", 24)
+	actions.add_child(_title)
 	_progress = Label.new()
 	_progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	actions.add_child(_progress)
@@ -43,7 +45,7 @@ func _ready() -> void:
 	_settings_button = _add_button(actions, &"Settings", "设置", _open_settings)
 	_codex_button = _add_button(actions, &"Codex", "图鉴", _open_codex)
 	_add_button(actions, &"MainMenu", "返回主菜单", _return_to_main_menu)
-	_add_button(actions, &"Quit", "退出游戏", func(): get_tree().quit())
+	_add_button(actions, &"Quit", "退出游戏", _quit_game)
 	_error = Label.new()
 	_error.text = "自动存档失败，请重试。"
 	_error.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -122,10 +124,21 @@ func _close_codex() -> void:
 	_codex_button.grab_focus()
 
 
-func _return_to_main_menu() -> void:
+func _save_progress() -> bool:
 	if save_before_exit.is_valid() and save_before_exit.call() != OK:
 		_error.show()
+		return false
+	return true
+
+
+func _return_to_main_menu() -> void:
+	if not _save_progress():
 		return
 	var tree := get_tree()
 	if tree.change_scene_to_file(MAIN_MENU) == OK:
 		tree.paused = false
+
+
+func _quit_game() -> void:
+	if _save_progress():
+		get_tree().quit()

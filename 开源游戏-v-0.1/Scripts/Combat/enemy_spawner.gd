@@ -11,7 +11,7 @@ const OPENING_FRACTION := 0.2
 const CONCH_LEAD := 0.65
 const BOSS_ENTRY_INTERVAL := 6.0
 const BOSS_ENTRY_OFFSET := -20.0
-const DIFFICULTY_MULTIPLIERS := {"easy": 1.0, "normal": 1.5, "hard": 2.0}
+const DIFFICULTY_MULTIPLIERS := {"easy": 1.0, "normal": 1.5, "hard": 2.0, "inferno": 2.0}
 const TYPES: Dictionary[EnemyShipConfig.Type, EnemyShipConfig] = {
 	EnemyShipConfig.Type.FAST: preload("res://Data/Combat/enemy_fast.tres"),
 	EnemyShipConfig.Type.NORMAL: preload("res://Data/Combat/enemy_e01.tres"),
@@ -92,8 +92,9 @@ func begin(level: EnemySpawnLevel, difficulty: String, fixed_seed: int, interval
 	var free_ships: Array[EnemyShipConfig] = []
 	var guaranteed := level.must_spawn.duplicate()
 	if not level.boss_counts_by_difficulty.is_empty():
+		var fallback_key := "hard" if difficulty == "inferno" else "normal"
 		guaranteed[EnemyShipConfig.Type.BOSS] = level.boss_counts_by_difficulty.get(
-			difficulty, level.boss_counts_by_difficulty.get("normal", 0))
+			difficulty, level.boss_counts_by_difficulty.get(fallback_key, 0))
 	for type in guaranteed:
 		var config: EnemyShipConfig = TYPES.get(type)
 		if config == null:

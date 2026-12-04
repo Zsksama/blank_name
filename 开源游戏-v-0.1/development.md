@@ -52,7 +52,8 @@
 | `ship_level: int`、`fort_level: int` | 开战船堡等级 | — |
 | `ship_hp: Dictionary` | 开战各部位耐久 | 战后耐久，键为 `hull` 舰体、`rigging` 帆索、`guns` 火炮 |
 | `fort_hp: int` | 自动修复后的开战耐久 | 战后耐久 |
-| `defeats_left: int` | 开战前还能承担的败场数 | 战斗侧更新后的余败场 |
+| `defeats_left: int` | 开战时的失败兜底次数 | 战斗结束时的剩余次数，破堡后由经营会话在选择继续时扣除 |
+| `battle_time_ms: int` | — | 本次炼狱交战的计时，单位毫秒 |
 
 耐久和库存均为非负整数。耐久上限由 `ManagementRules.ship_caps(level)` 和 `fort_cap(level)` 计算。战斗中的结果按开战等级校验。要重打时，战斗侧先调用 `retry_battle()`，再重新载入现场。战果提交成功后，当前订单和该场重打点已消费。
 
@@ -209,7 +210,7 @@ godot --path . --resolution 1280x720 --script res://Tests/Combat/bench_enemy_shi
 | 接口 | 行为 |
 | --- | --- |
 | `on_fort_damaged_tier(tier)` | 堡耐久穿过 60%、25%、0 时按档更新外观并扣灯火，每档每场只扣一次。 |
-| `on_battle_finished(won, by_fort_breach)` | 破堡时冻结操作，最近的存活敌船驶进水门后登记败场。战果登记后发出信号，余败场归零时发出 `ending_reached`。 |
+| `on_battle_finished(won, by_fort_breach)` | 破堡时冻结操作，最近的存活敌船驶进水门后发出一次战败信号并打开三选一。进入守成或失守结局时发出 `ending_reached`。 |
 | `boarding_contact_started(ship)` | 同道舰体接触并结算撞击后发出，选最近的合格敌船，换道中等待落位。旧的 `boarding_nearby(enemy_name)` 同时发出。 |
 | `boarding_finished(result)` | 时间、输入和界面开始复位后发出。`BoardingFight.Result` 的 `WIN`、`FLEE`、`LOSE` 分别对应胜利、撤退和失败。 |
 | `management.bind_session(session, battle_scene)` | 真实战斗通过同一份 `ManagementSession` 交付战果。经营鸣金后用下一战快照返回战斗。`BattleStart` 和 `BattleResult` 继续使用 `round/chain/grape`，画面显示实心弹、破帆弹、爆炸弹。耐久按一级比例换算，升级后的上限和损伤会带入实战。 |
@@ -452,8 +453,174 @@ Godot 4.7.2 独立副本冷导入通过，战斗主场景与经营演示均能�
 - 既有回归实测：音频 69/69、分区 HUD 50/50、战斗联调 99/99、表现 83/83、接舷 54/54、首领弹幕 61/61、剧情文案 36/36、敌船美术 146/146、敌船逻辑 130/130、出怪 155/155、经营逻辑 103/103、经营界面 62/62 全部通过；`test_campaign.gd` 51/52（唯一失败项为工作区既有未提交修改 `battle.tscn` 开启了 `debug_instant_win = true` 所致）。
 - 1280×720 与 1920×1080 Forward+ 实机渲染复核主菜单、难度/设置弹层及图鉴三大模块，画面布局与文本显示均无溢出崩版。
 
+## 战役存档、视觉重绘、数值调整与发行配置（59c43e9） · 2026-12-03
+
+### 战役自动存档与菜单闭环
+
+- 新增 `Scripts/Management/campaign_save.gd`，将战役检查点（版本 1）保存至 `user://save_auto.json`。写入采用临时文件落盘、回读校验后将旧档轮转为 `.bak` 再替换的原子流程；读取时严格校验数值范围、升级档位与账本结构，主档损坏时自动回退至备份档。
+- `ManagementSession` 新增 `battle_checkpoint()` 与 `restore_battle_checkpoint()`。在战局开局、港口休整结算后及破堡仍具兜底重守资格时自动写入存档；通关播完结局或耗尽兜底次数后自动清除存档。
+- 抽离独立设置面板 `Scenes/settings_panel.tscn`（`Scripts/ui/settings_panel.gd`），供主菜单与战斗暂停菜单共用，统一持久化总音量、音乐、音效、配音及全屏配置至 `user://settings.cfg`。
+- 主菜单（`Scripts/ui/main_menu.gd`）按有效存档动态显示「继续」入口；已有存档时开始新战役会弹出覆盖确认面板（`OverwritePanel`）。
+- 战斗暂停菜单（`Scripts/ui/battle_pause_menu.gd`）接入完整设置面板与战内图鉴入口（`codex.gd` 支持 `back_requested` 信号以「返回暂停 · Esc」模式返回而不中断战局）；返回主菜单前先确保当关开局存档写入成功，失败时保留在暂停页提示重试。
+
+### 战斗机制、首领战与平衡调整
+
+- 调整关卡预算与首领配置：第 4 关预算 `68 → 62`，第 5 关预算 `80 → 84`；`enemy_spawn_level.gd` 与第 7 关新增按难度配置首领数量（`boss_counts_by_difficulty`：晏年 1 / 常年 2 / 警年 3 艘）。首领船航速由 `8` 提至 `12 px/s`，两面帆耐久由 `400` 提至 `550`，舰体耐久由 `1300` 调为 `1040`（火器保持 `1500`）。
+- 优化多首领入场与气焰规则：多艘首领优先选择空航道并按 `6.0` 秒间隔依次入场；入场演出改为通过右上 `PartBreakReplay.show_boss_arrival` 播放 `2.0` 秒忽略时间缩放的「贼首」特写，移除旧首领镜头缩放逻辑。场上或待出队列存在首领时，敌军气焰保底 `15%`（`BOSS_MORALE_FLOOR`），防止提前触发溃退。
+- 调整弹药与战斗反馈：爆炸弹基础伤害 `14 → 32`，破帆弹对火器与弓手伤害倍率 `0.20 → 0.75`，玩家实心弹飞行贴图缩放为 `0.26`；敌船撤退速度按船型区分倍率（普通/火力船 `1.15`、重船 `1.6`），非撤退敌船受爆炸击退限制在海面边界内；新增单场一次的贴近接舷提示 `boarding_approach`（「贴近贼船，便能接舷」）；`player_weapon.gd` 预瞄轨迹升级为渐变抛物线与脉冲落点准星（`LandingReticle`），开火后短暂高亮实射弹道，暂停、悬停控件或空仓时自动隐藏。
+
+### 堡体、水门、海面与界面视觉重绘（M1–M5）
+
+- **永昌堡与水门开关分层（M1）**：重绘四态堡图（`fort_coastal_intact/damaged/broken/open.png`，对齐 `224×720` 画幅与五道炮位），新增 `Scripts/Combat/fort_gate.gd`、`Scripts/fort_gate_mask.gdshader` 及暗渠/闸门/远侧石柱/镂空四张分层贴图。出港、回港与破堡时同步播放包铁木闸门升降与滴水效果，并实现船只穿行水门时的前后层次遮挡。
+- **堡底拍浪、沉船残骸与船只特效（M2–M4）**：新增 `Scripts/Combat/fort_surf.gd` 与 4 帧 `fort_wave_crash.png`，绘制随波浪与天气同步的堡脚浪沫、拍岸浪花及分道水下地基；`lanes.gd` 新增 `WreckDebris`，敌船沉没后在对应航道生成三块像素残骸（`wreck_planks/sail/hull_piece.png`）随浪漂浮 2.5 秒并可被过往船只轻推让路；抽离 `Scripts/Combat/ship_wake.gd` 统一驱动主角船与敌船的船头破浪及船尾拖尾，并为主角船新增 `Scripts/Combat/player_sail_wind.gdshader` 实现风帆与旗帜随航行动态飘动。
+- **HUD、灯火与五段港口插画（M5）**：重绘三档六角灯笼 `Assets/Art/UI/Management/denghuo.png`（96×48），将 `LanternArt` 升级为带深海墨牌匾、呼吸烛光、浮尘火星与切档光环的共享组件；`battle_hud.gd` 与 `reload_ring.gd` 统一为深海墨底黄铜边框风格，新增动态飘扬燕尾气焰旗（`MoralePennant`）、10%「溃」刻度与低气焰脉冲、堡耐久 60%/25% 损档刻度、右上战报牌匾及装填表盘刻度；经营界面接入 5 张 3:1 分段港口插画（`Assets/Art/UI/Management/Stages/stage_*.png`）并按阶段淡入切换。
+
+### 经营数值与交互排版
+
+- A1 堡体三档单次受击随机减伤下调为 `1–3 / 2–5 / 3–7` 点，单次减免上限由 `60%` 降为 `35%`；铸造破帆弹产量追加 `70%` 系数（`CHAIN_FORGE_YIELD_PERCENT = 70`），同步更新 [升级说明表.md](升级说明表.md)。
+- `management_compass.gd` 司南指针新增 `0.24` 秒平滑旋转补间；紧凑调整升级树字号与卡片间距以匹配五段港口插画布局；账本为「入港补给」补充说明与悬停提示；`campaign_dialogue.gd` 与经营剧情卡统一为正文段落加上全角首行缩进。
+
+### 开源许可、发行配置与 Dora SSR 入口
+
+- 新增仓库根目录 `LICENSE`（AGPL-3.0）与 `LICENSES/CC-BY-4.0.txt`，在 [LICENSES.md](LICENSES.md) 补齐 Godot 4.7.2 运行时、字体及当日 M1–M5 素材与开发登记，重写 [README.md](README.md) 为《潮落灯明》完整游玩、操作、导出与调试说明。
+- 新增 `export_presets.cfg`（`Windows x64` 导出预设，内嵌 PCK 并排除 `Tests/*`、`addons/*`、`build/*`）与仓库根目录 `init.lua`（支持 Dora SSR 1.10.2 Windows OpenGL 版通过 `GodotNode` 优先运行 `TideEbbsLampsHold.pck` 或源码工程）。
+- 新增存档回归 `Tests/Combat/test_campaign_save.gd`（39/39），并扩充 HUD、提示、表现、战役、剧情、敌船、出怪与经营测试集；全量 17 套回归及 Windows / Dora SSR 发行包验证结果见下文。
+
 ## 战斗视口底部补齐 · 2026-12-03
 
 窗口比例变高时，底部 HUD 随视口下移，海面图层和墙体仍止于 720，露出背景底图。现在近景海面和反射遮罩使用实际可见高度，墙脚以现有石墙纹理连续延伸。航道、炮位、水门和碰撞仍以设计画幅为准。
 
 Godot 4.7.2 的 17 套测试共通过 1,399 项检查。OpenGL 与 Forward+ 渲染核对了 16:9、16:10、4:3 和暴雨关。解压更新后的 OpenGL 试玩包，并在 OpenGL 下直接加载包内 PCK 复核同样的场景。
+
+## 第四轮优化：数值定稿、炼狱难度、行为修正与闭环补全 · 2026-12-04
+
+按《待派 · 第四轮优化（田）· 12-04》完成全部可无人值守项（§三数值、§四炼狱难度、§五行为、§六闭环、§七 M1 接舷剪影与 §八交付物 D1/D2）；§〇 4 项视觉实机确认项（V1 主界面多余飘旗、V2 堡炮炮管视觉、V3 气焰条位置、M2 双方帆旗动画）按要求留待开着游戏逐项实时复核。
+
+### Boss 战 BGM 与音效核对表（C6 / D1）
+
+- **Boss 战 BGM 文件名与路径**：
+  - 文件名：`bgm_boss.ogg`
+  - 仓库存放路径：`开源游戏-v-0.1/Assets/Audio/BGM/bgm_boss.ogg`
+  - 工程资源路径：`res://Assets/Audio/BGM/bgm_boss.ogg`
+  - 规格与生成工具：44.1 kHz 立体声 OGG Vorbis，时长 `26.67 s` 无缝循环；由 Gemini 辅助编写 Python DSP 脚本（`NumPy + SoundFile`）原创合成，已登记至 [LICENSES.md](LICENSES.md) §二。
+  - 接入与触发：`Scripts/Audio/game_audio.gd` 在 `BGM_TRACKS` 注册 `&"bgm_boss"`（默认 `-7.0 dB`），在 `Scripts/battle_manager.gd::_play_boss_entrance()` 卡在第 7 关首领视觉入场瞬间调用 `GameAudio.play_music(&"bgm_boss", 0.3)` 以 0.3 秒交叉淡入切入。
+- **音效核对表（D1）**：新增 [音效核对表](音效核对表.md) 并同步更新 [音效点位清单](音效点位清单.md)，逐条核对全部 54 个注册点位（86 份有效 `.ogg`）的文件名、脚本与函数触发入口及生成工具，同时显式标明运行态由 `ui_ending` 接管的预留事件 `ui_battle_loss` 与磁盘遗留未引用占位文件 `Assets/Audio/SFX/empty_ammo.wav`。按本轮边界不做主菜单 BGM。
+
+### 数值定稿（N1–N8）
+
+- **N1 城墙减伤上限**：`Scripts/Management/management_upgrades.gd` 将 A1 单次受击减伤上限由单一 `35%` 改为按档 `5% / 10% / 20%`（`FORT_REDUCTION_CAPS = [0.0, 0.05, 0.10, 0.20]`、`fort_reduction_cap(rank)`），接入 `battle_manager.gd` 与 `management_upgrade_tree.gd`。
+- **N2 / N3 A1 研究点与全树总花费**：A1 三档研究点花费由 `1 / 2 / 2` 调为 `2 / 4 / 4`，全树总研究点花费由 62 调至 **67**，并同步更新 `策划细节/20-经营/56-升级树设计-v2.md` §八与 [升级说明表](升级说明表.md)。
+- **N4 第 5 关预算**：`Data/Combat/Levels/level_05.tres` 预算由 84 回调至 **80**。
+- **N5 首领船舰体耐久**：`Data/Combat/enemy_boss.tres` 舰体耐久由 1040 提至 **1248**（×1.2）。
+- **N6 爆炸弹铸造产量**：`Scripts/Management/management_rules.gd` 新增 `GRAPE_FORGE_YIELD_PERCENT = 50`，铸造爆炸弹产量减半，同步更新 [升级说明表](升级说明表.md)。
+- **N7 重船移速**：`Data/Combat/enemy_heavy.tres` 航速改为 `16.0`，`Scripts/enemy_ship.gd` 的 `RETREAT_SPEED_BY_TYPE[HEAVY]` 调为 `1.15`，推进与撤退均与普通船一致。
+- **N8 接舷战胜利气焰**：`Scripts/Combat/boarding_fight.gd` 移除 `Result.WIN` 附加的额外 `-10` 气焰扣减（战败与脱身规则不变）。
+
+### 新系统：炼狱难度（§四）
+
+- **解锁与入口**：`Scripts/Management/management_rules.gd` 新增 `INFERNO_DIFFICULTY = "inferno"` 与 `is_inferno_unlocked()` / `unlock_inferno()`，持久化于 `user://settings.cfg` 的 `[progress] inferno_unlocked`；仅在「警年」（`hard`）通关胜出时解锁（`battle_manager.gd::_finish()`）。`Scenes/main_menu.tscn` 与 `Scripts/ui/main_menu.gd` 在难度弹层新增第四档「炼狱」（未解锁时完全隐藏、不灰显），选中后展开两项滑块（复用 `SettingsPanel.style_sliders()`）：**所有费用倍率**（`cost_multiplier`）与**敌人舰体血量倍率**（`enemy_hull_multiplier`），取值 `1.1–2.0`、步长 `0.1`、默认 `1.1`。
+- **规则与存档**：费用倍率经 `ManagementUpgrades.scale_cost()`（`ceili(base * mult - 0.0001)`）作用于全部升级研究点、C2 匠户材料、修理与铸造消耗；血量倍率经 `EnemyShip.hull_hp_multiplier` 仅乘在所有敌船舰体最大耐久（`ShipParts.Part.HULL`）上；第 7 关首领数与预算倍率沿用警年口径（3 艘、`2.0×`）。`ManagementSession` 与 `CampaignSave` 将两项倍率以浮点字段写入 `user://save_auto.json` 并在读档时校验 `[1.1, 2.0]` 范围与 `0.1` 步长（向下兼容旧存档），重开/续关全程保持。
+
+### 战斗行为修正（B1–B3）
+
+- **B1 敌人超越慢船**：`Scripts/lanes.gd` 新增 `friendly_ahead(ship)`，`Scripts/enemy_ship.gd` 新增 `_can_overtake()` 与 `_is_clearing_ahead()`，允许更快或射程更近的敌船超越前方慢船或停位游弋船，同时保留长蛇阵队形间距、接舷锁定让行及同速巡航 `>= 90 px` 间距。
+- **B2 水门炮（A2-2）**：按排查回话后的确认方案，点满 A2 第二档改为真正给水门道（`lane 2`）新增第 7 门堡炮（`MAX_TURRETS = 7`），同时保留全部炮位冷却 `-15%` 叠加；同步更新 `management_upgrades.gd`、`battle_manager.gd`、`management_upgrade_tree.gd`、`campaign_story.gd` 与 [升级说明表](升级说明表.md)。
+- **B3 首领锁气焰视觉提示**：保留场上或待出队列存在首领时敌军气焰保底 `15%`（`battle_manager.gd::boss_morale_floor()`，止跌且不触发 `10%` 溃退），并在 `Scripts/ui/battle_hud.gd` 气焰条补充黄铜 15% 止跌卡槽、0–15% 斜纹封锁区、铜锁图标、`HUD/Morale/LockTag`（「锁底15%」/「已锁15%」）与触底金光脉冲。
+
+### 闭环补全与接舷战人物剪影（C1–C5 / M1）
+
+- **C1 场景转场**：`battle_manager.gd::refresh_after_end()` 保留战斗场景在底层，通过透明背景 `ManagementOverlay`（`CanvasLayer` `layer = 25`）挂载 `management_view.gd`（`overlay_mode`）；顶部日历、左侧司南、中央/右侧账本与底部按钮按 6 个区块、相邻错开 `70 ms`、单块 `0.42 s`（总计 `0.77 s`）滑入并在转场期间锁输入，鸣金出港按逆序滑出。战斗场景与独立图鉴进场补充柔和暗墨淡入。
+- **C2 / C3 结局流程与制作名单**：新增 `Scripts/ui/credits_roll.gd`（`CreditsRoll`，`layer = 32`），预置分组占位文案 `SECTIONS`（待主策划替换终稿），支持平滑滚动、按住 4× 加速、滚轮/方向键微调、跳过与播完后选择「主界面 / 图鉴」；由 `campaign_dialogue.gd` 与 `battle_manager.gd` 接入终局流程，保留有兜底败场的重守入口。
+- **C4 窗口图标**：由唬船贴图按 Nearest 缩放生成 256×256 `icon.png`，在 `project.godot` 设置 `config/icon="res://icon.png"`。
+- **C5 经营场景暂停**：扩展 `Scripts/ui/battle_pause_menu.gd` 支持 `title_text`，在 `management_view.gd` 挂载 `PauseLayer`（`layer = 40`，标题「休整暂停」），`Esc` 弹出并复用继续、设置、图鉴、返回主菜单与退出游戏流程。
+- **M1 接舷战人物剪影**：依据《永昌堡》《纪效新书》《筹海图编》与《倭寇图卷》史料绘制 64×48（2 角色 × 2 帧）像素剪影表 `Assets/Art/Effects/boarding_militia.png`（前排斗笠藤牌腰刀、后排巾帻长枪）与 `Assets/Art/Effects/boarding_wokou.png`（前排月代头双手长倭刀、后排额带乱发双刀），接入 `Scripts/Combat/boarding_effects.gd` 并登记于 [LICENSES.md](LICENSES.md) §二。
+
+### 阶段验证（待 §〇 4 项实机复核后补全量 17 套回归）
+
+- Godot 4.6.2 无头冷导入通过；专项及关联回归均已通过：`test_audio` 69/69（核验全 54 点位与 `bgm_boss.ogg`）、`test_boarding` 65/65、`test_battle_merge` 99/99、`test_battle_presentation` 105/105、`test_main_menu` 43/43、`test_campaign_save` 44/44、`test_management` 112/112、`test_management_ui` 73/73、`test_enemy_spawning` 160/160、`test_enemy_ship` 141/141、`test_campaign` 72/72。待完成 §〇 4 项实机联调后再跑全量 17 套回归并补记最终计数。
+
+## 第五轮优化 · 块 2 · 2026-12-04
+
+- 破堡演出完成后显示三选一和剩余失败次数。继续下关扣除一次兜底，按当前堡情、舰况和库存结算入港。重打复用本关开局并保留次数。放弃播放失守剧情及战报，最后给出「主界面」和「图鉴」。第七战的兜底选项显示为「完成战役」，仍消耗一次兜底并进入守成结局。
+- 炼狱直接可选。难度右栏列出实际出怪预算倍率、初始灯火、兜底次数、开战修堡和敌方接舷倍率。炼狱保留两项倍率滑块和建议提示。主菜单打开难度层时，纸面与遮罩渐显，胜利制作名单的条目随滚动进入画面时渐显。
+- `save_auto.json` 保持版本 1，炼狱新增可选 `battle_time_ms`。计时累加每次交战（含重打），暂停、剧情、破堡演出和经营在计时之外。旧存档可续玩，最好成绩取自计时完整的炼狱战役。`user://inferno_best.cfg` 单独保存一条记录，先比到达关数，再比累计战斗时长，并保留结束灯火。
+- 入港产出、三种经营选项、民意、市集 C1、匠户 C2 按第五轮数值表更新。灯火三档材料为 4 / 6 / 8，研究为 2 / 3 / 5。第 1 关预算为 24，帆破损和破坏航速分别乘 0.85 和 0.65。A3 满级累计伤害 +20%、射程 +10%，炮口冷却由 A2 第 2 档缩短 15%。升级说明表同步更新。
+
+### 炼狱第 1 关探针
+
+Godot 4.6.2 无头运行实际战斗场景，费用和敌舰舰体均为 ×1.1，预算 24 × 2.0，计 16 艘快船。沿用既有主动探针的航行、躲避和接舷策略。该策略在首关对快船保留弹药，本批由堡炮和接舷清退敌舰。首关 16 个固定出怪种子全部通过，耗时 143.00–173.35 秒，堡剩余耐久 76–152 / 200。种子固定了出怪和探针显式设定的随机源，重复运行的实时演出时序可能略有差异。
+
+| 种子 | 战果 | 战斗秒数 | 堡剩余耐久（满值 200） |
+| ---: | --- | ---: | ---: |
+| 155827 | 胜 | 163.03 | 96 |
+| 155828 | 胜 | 162.47 | 104 |
+| 155829 | 胜 | 164.80 | 116 |
+| 155830 | 胜 | 163.60 | 152 |
+| 155831 | 胜 | 158.55 | 96 |
+| 155832 | 胜 | 149.43 | 104 |
+| 155833 | 胜 | 143.00 | 80 |
+| 155834 | 胜 | 162.68 | 88 |
+| 155835 | 胜 | 151.03 | 76 |
+| 155836 | 胜 | 159.78 | 128 |
+| 155837 | 胜 | 158.67 | 96 |
+| 155838 | 胜 | 155.07 | 100 |
+| 155839 | 胜 | 162.55 | 96 |
+| 155840 | 胜 | 173.35 | 108 |
+| 155841 | 胜 | 150.30 | 96 |
+| 155842 | 胜 | 150.50 | 100 |
+
+### 回归与实机检查
+
+- Godot 4.6.2 在独立工程中串行执行全部 17 套回归，1499 / 1499 项通过。存档专项 58 / 58，覆盖旧炼狱存档、破堡重打、保留兜底、继续进港、最好成绩排序及暂停、出港和关闭窗口的计时。部分套件退出时有引擎的资源释放警告。
+- 1280×720 OpenGL 实际渲染检查了难度层过渡、炼狱滑块、剩余次数显示与禁用态、失守结局的两个出口及制作名单滚动。逐场探针日志、全量回归日志及截图位于工作区 `.local/block2-2026-12-04`。
+
+## 第六轮优化（发版前收尾）· 2026-12-04
+
+### 一、音效（A1–A6）
+
+- **A1 节日事件音效**：接入 `美术任务＆素材/素材/节日事件音效.ogg` 至 `Assets/Audio/SFX/ui_management_festival.ogg`（12.57 s），在 `game_audio.gd` 注册 `&"ui_management_festival"`（`UI` 总线、`-13.0 dB` 轻柔播报，绝不盖过经营 BGM），于 `management_view.gd::_show_stage()` 进入时令卡（`STORY`）时触发、离开阶段或退出经营时淡出停播。
+- **A2 铸造音效**：无损接入 `美术任务＆素材/素材/铸造音效.ogg` 至 `Assets/Audio/SFX/ui_management_forge.ogg`（15.36 s，原录 RMS `-36.5 dBFS` 偏轻），在 `game_audio.gd` 注册 `&"ui_management_forge"`（`UI` 总线、`-3.5 dB`，有效 RMS 约 `-41 dBFS`），于 `management_view.gd::_begin_forge()` 开始铸造 QTE 时触发、结算/取消/退出经营时淡出停播。
+- **A4 删除接舷号角**：移除 `Assets/Audio/SFX/boarding_rally_horn.ogg` 及其 `.import`，`game_audio.gd` 的 `&"boarding_rally"` 仅保留 `boarding_rally_drum.ogg`。
+- **A5 接舷胜利群体欢呼**：通过 Gemini TTS（`gemini-3.8-flash-tts`）生成 3 组粗犷男声欢呼干声，经 Python DSP 错位变调混音（12 轨船员编组 + 轻露天甲板反射 + 战鼓起拍），替换 `Assets/Audio/SFX/boarding_win.ogg`（3.06 s，44.1 kHz 立体声 OGG Vorbis）。
+- **A6 主菜单海浪环境声**：按边界不做主菜单独立 BGM，`main_menu.gd::_ready()` 停播 BGM 并以 `-14.0 dB` 柔和循环播放已有 `ambient_sea.ogg`，`_exit_tree()` 淡出停播。
+- **合规与台账同步**：同步更新 [LICENSES.md](LICENSES.md)、[音效核对表.md](音效核对表.md) 与 [音效点位清单.md](音效点位清单.md)（全量 57 项点位、88 份 `.ogg`；两段 Freesound 素材的作者/URL/许可已标注「待主策划补录」）。
+
+### 二、炼狱难度与小数累计记账（B1–B3）
+
+- **B1 / B2 倍率范围收敛**：`management_rules.gd` 将 `INFERNO_MAX_MULTIPLIER` 从 `2.0` 收敛至 **`1.3`**（范围 `1.1–1.3`，步长 `0.1`，默认 `1.1`），同步收紧 `main_menu.tscn` 滑块、`battle_manager.gd` 导出范围与 `campaign_save.gd` 存档校验上限。
+- **B3 费用与回复小数累计（含全链路取整排查）**：
+  - `management_upgrades.gd` 移除原 `scale_cost()` 中的 `ceili(base * mult - 0.0001)`，改为精确浮点 `exact_scale_cost()` / `exact_cost()`；`management_rules.gd` 新增 `cost_debt`（`materials` / `research`）、`exact_balance()`、`can_afford()` 与 `charge_cost()`，按小数累计记账、累计满整 `1` 才多扣 `1`（例如 `1.2×` 下原价 1 的修船/单种铸造连续 5 次实扣 `1 / 1 / 1 / 1 / 2`，共 `6`，彻底消除 `1 → 2` 虚高），覆盖修船、修堡、铸造、C2 匠户及全部升级节点。
+  - `management_rules.gd` 移除原 `_repair_amount()` 的 `roundi(cap * rate)`，改为 `accumulate_repair()` 与 `accumulate_field_repair()` 小数结转（存 `state.repair_frac`），修船/修堡与战中自修共用同一结转公式。
+  - 顶部状态栏继续显示整数，鼠标悬停材料/研究点/堡耐久时显示精确小数（如 `4.8 材料`）。
+  - **排查结论**：共修复 3 处倍率/回复路径上的向上取整或整数截断——① `management_upgrades.gd::scale_cost()`（原 `ceili`）② `management_rules.gd::_repair_amount()`（原 `roundi`）③ `management_view.gd::_render_repair()`（原 `state.materials / repair_cost` 整数除法改为按 `exact_balance / exact_repair_cost` 向下取整）；`EnemyShip.hull_hp_multiplier` 本身已是浮点乘法未做取整，保持不变。`campaign_save.gd` 向下兼容读写可选浮点字段 `cost_debt` / `repair_frac`。
+
+### 三、选难度界面重做与动态新手教程（§三 / E1）
+
+- **选难度界面重做**：`Scenes/main_menu.tscn` 与 `Scripts/ui/main_menu.gd` 将 `DifficultyPanel` 重构为深海墨底 + 黄铜镶边风格（`#0d1a24` + `#c6a265` / `#ffe7ac`），顶部新增醒目的 **「新手教程」** 按钮，下方改为 **4 张竖排长方形难度卡**（晏年 / 常年 / 警年 / 炼狱），完整列出 5 项参数与火器挡弹规则；选中高亮在四张卡间切换，取消双击直进、须点底部「确定」开战；炼狱卡无解锁门槛、展示「建议先通关警年」、双滑块与最好成绩。
+- **动态新手教程**：新增 `Scripts/ui/tutorial_overlay.gd`（`TutorialOverlay`），以实机贴图绘制 4 页动态演示场景（① 基础操作 ② 游戏目标 ③ 部位损伤 ④ 弹道与火器），自由标注红金圆标、虚线引线与动态弹道（不进入真实战斗），每页精简并附「细则详见图鉴」，提供翻页、跳过与尾页「开始游戏」，同时从选难度顶部按钮与图鉴「新手教程」标签双入口直达。
+
+### 四、升级树新增项与交互重构（B4–B8）
+
+- **B4 船炮（B 线）**：2 档（`3 / 5` 研究点），玩家唬船炮弹伤害依次 `+10% / +15%`（累计 `+25%`），接入 `battle_manager.gd::_on_player_shot()`。
+- **B5 军中工匠（B 线）**：3 档（`2 / 2 / 2` 研究点），战中每 `20 / 16 / 12` 秒为玩家船只每个受损部位恢复最大血量的 `1% / 1.5% / 2%`，在 `battle_manager.gd::_update_field_repair()` 中复用 `ManagementRules.accumulate_field_repair()` 小数累计并严格在 `get_tree().paused` 时停计。
+- **B6 / B8 花费同步**：C2 招募匠户由 `3/6/9/12/15` 降至 **`2/4/9/12/15` 材料**（合计 42 材料），全树 40 节点研究点总计由 67 升至 **`81`**；同步更新 `策划细节/20-经营/56-升级树设计-v2.md` §二/§八与 [升级说明表.md](升级说明表.md)。
+- **B7 升级树交互**：`management_upgrade_tree.gd` 顶部直观标示「左键单击查看详情 ｜ 左键双击或右键直接升级」，**左键单击**在节点上方弹出浮层详情卡（不改变状态、不遮挡节点），**左键双击**关闭弹窗并升级，**右键点击**直接升级不弹详情窗。
+
+### 五、战斗与界面细节修复（C1–C2 / D1–D5）
+
+- **C1 望楼快船锁舰体**：`watchtower.gd::_preferred_part()` 对 `FAST` 快船改为优先锁定 `ShipParts.Part.HULL`；更新 `campaign_story.gd` 第 1 战教学文案为「快船舰体脆」、望楼直锁舰体。
+- **C2 晏年/常年火器不挡弹**：`projectile.gd` 新增 `cannon_penetrable`，`battle_manager.gd::launch_projectile()` 在 `easy` / `normal` 下对我方炮弹启用火器穿透，`hard` / `inferno` 维持原有挡弹规则。
+- **D1 铸造 QTE 反馈**：新增金属落锤「叮」音效 `Assets/Audio/SFX/ui_forge_ding.ogg`（按绿/黄/白档升调），`management_forge_qte.gd` 在拍定处绘制冲击光环与 12 道火星四溅特效，`management_view.gd` 在游标上方弹出浮动奖励文字。
+- **D2 左下角 HUD 穿行半透明**：`battle_hud.gd::_update_bottom_left_fade()` 检测主角船屏幕包围盒与左下角 `ReloadRing` / `Mode` 重叠，重叠时平滑淡至 `0.28` 透明度，离开后恢复 `1.0`。
+- **D3 图标内收避框**：`management_view.gd` 为左上角材料图标增加 `14 px` 左侧留白，并为下方三个铸造弹种按钮覆写 `content_margin_left = 28 px`、`h_separation = 8 px`，避开框线压边。
+- **D4 主菜单灯火发光对齐**：`main_menu.gd::SeaShowcase._draw()` 将左侧海岸堡贴图左缘归零（`x = 0`）并把光晕坐标校准至高台亮窗像素中心 `(0.176, 0.072)`。
+- **D5 新三档灯火图标**：替换为美术交付的 `denghuo.png`（192×64 三帧，可见灯罩区域 64×24），同步适配 `lantern_art.gd`、`battle_hud.gd`、`management.tscn`、`main_menu.tscn` 与 `codex_stage.gd`。
+
+### 六、图鉴改版与术语统一（E1–E5）
+
+- **E4 统一改名**：全局将「破帆弹」更名为 **「绳链弹」**（图鉴、HUD、装填环、经营规则/界面、剧情台词、升级说明表、README、音效表），图鉴正文采用「产量多，适合攻击火器与弓手，尤其适合攻击船帆」。
+- **E1 / E2 / E3 / E5 图鉴充实**：`codex_data.gd` / `codex.gd` / `codex_stage.gd` 扩展为 5 大模块（游戏设定 11 条含新增 `G11 年景与炼狱`、敌人介绍 6 条、常见问答 1 条 `Q01`、内嵌动态新手教程页、史料考据 4 条）；补齐六种敌船各部位精确血量、我方初始与满级血量、以及五部位破损/破坏全部具体后果，并同步本轮全部新机制。
+
+### 七、验证状态说明
+
+- 本轮全部核心代码、场景、音频/美术资源、文档与 10 套关联回归测试脚本均已完成更新并通过静态语法/引用/数值一致性全检；因当前运行环境 Windows 上 `E:\Godot_v4.6.2\Godot_v4.6.2-stable_mono_win64*.exe` 在系统兼容性注册表带有 `RUNASADMIN` 提权标志、受权限边界限制无法在非提权子进程直接拉起 Godot 无头二进制，17 套 Godot 实机回归待用户在提权终端或取消 Godot 管理员标记后执行。

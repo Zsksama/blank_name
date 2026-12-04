@@ -16,7 +16,7 @@ const RETREAT_SPEED_MULTIPLIER := 3.0
 const RETREAT_SPEED_BY_TYPE := {
 	EnemyShipConfig.Type.FAST: 1.0,
 	EnemyShipConfig.Type.NORMAL: 1.15,
-	EnemyShipConfig.Type.HEAVY: 1.6,
+	EnemyShipConfig.Type.HEAVY: 1.15,
 	EnemyShipConfig.Type.FIREPOWER_1: 1.15,
 	EnemyShipConfig.Type.FIREPOWER_2: 1.15,
 }
@@ -30,12 +30,34 @@ const VOLLEY_SPREAD := 0.032
 
 
 class CentipedeFlag extends Node2D:
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta * 5.2, TAU * 4.0)
+		queue_redraw()
+
 	func _draw() -> void:
 		draw_line(Vector2(0, 9), Vector2(0, -14), Color(0.25, 0.16, 0.11), 2.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(32, -11),
-			Vector2(27, -6), Vector2(0, -6)]), Color(0.74, 0.20, 0.12))
+		var top_pts := PackedVector2Array()
+		var bot_pts := PackedVector2Array()
+		for i in range(7):
+			var u := float(i) / 6.0
+			var x := lerpf(0.0, 32.0, u)
+			var wave := sin(_clock - u * 4.0) * 2.0 * u
+			top_pts.append(Vector2(x, lerpf(-14.0, -11.0, u) + wave))
+			bot_pts.append(Vector2(lerpf(0.0, 27.0, u), -6.0 + wave))
+		var poly := PackedVector2Array()
+		poly.append_array(top_pts)
+		bot_pts.reverse()
+		poly.append_array(bot_pts)
+		draw_colored_polygon(poly, Color(0.74, 0.20, 0.12))
 		for x in range(4, 29, 5):
-			draw_line(Vector2(x, -7), Vector2(x + 3, -1), Color(0.84, 0.32, 0.16), 2.0)
+			var u := float(x) / 32.0
+			var wave := sin(_clock - u * 4.0) * 2.0 * u
+			var leg_sway := sin(_clock * 1.1 - u * 4.5) * 1.3
+			draw_line(Vector2(x, -7.0 + wave), Vector2(x + 3.0 + leg_sway, -1.0 + wave), Color(0.84, 0.32, 0.16), 2.0)
 
 
 @export var config: EnemyShipConfig
@@ -56,6 +78,7 @@ var morale := INF
 var retreat_threshold := -INF
 var lane_change_fail_reason := ""
 var boarding_power := 0.0
+var hull_hp_multiplier := 1.0
 var boarding_locked := false
 var horizontal_speed := 0.0
 var weave_strength := 0.0
@@ -87,7 +110,13 @@ func _ready() -> void:
 	_patrol_direction = -1.0 if randf() < 0.5 else 1.0
 	combat.sprite_faces_left = config.sprite_faces_left
 	combat.muzzle_offset = config.muzzle_offset
-	combat.configure(config.build_damage_profile(), config.size, -1.0, config.sprite, config.tint)
+	var profile := config.build_damage_profile()
+	if not is_equal_approx(hull_hp_multiplier, 1.0):
+		profile = profile.duplicate() as ShipDamageProfile
+		var scaled_hp := profile.max_hp.duplicate()
+		scaled_hp[ShipParts.Part.HULL] *= maxf(0.1, hull_hp_multiplier)
+		profile.max_hp = scaled_hp
+	combat.configure(profile, config.size, -1.0, config.sprite, config.tint)
 	combat.team = ShipCombat.Team.ENEMY
 	combat.position.y = 1.0 - config.size.y * config.art_keel_ratio
 	combat.lane_index = lane_index
@@ -222,13 +251,20 @@ func _navigate(delta: float, stop_x: float, allow_sway: bool, patrol_bounds := V
 	var distance := speed * delta
 	var x := global_position.x
 	var neighbors := lanes.friendly_neighbors(combat)
+	var blocker: ShipCombat
+	for candidate in lanes.friendly_ahead(combat):
+		var leader := candidate.get_parent() as EnemyShip
+		if _can_overtake(leader, speed, stop_x) or _is_clearing_ahead(leader, speed, x):
+			continue
+		blocker = candidate
+		break
 	var limits := Vector2(
-		neighbors[0].global_position.x + MIN_FRIENDLY_GAP if neighbors[0] != null else -INF,
+		blocker.global_position.x + MIN_FRIENDLY_GAP if blocker != null else -INF,
 		neighbors[1].global_position.x - MIN_FRIENDLY_GAP if neighbors[1] != null else INF)
-	if neighbors[0] != null:
-		var leader := neighbors[0].get_parent() as EnemyShip
-		var preferred_gap := maxf(config.min_gap, neighbors[0].min_gap)
-		var front_x := neighbors[0].global_position.x
+	if blocker != null:
+		var leader := blocker.get_parent() as EnemyShip
+		var preferred_gap := maxf(config.min_gap, blocker.min_gap)
+		var front_x := blocker.global_position.x
 		# 长蛇在接敌前维持入场间距，前船交火后让后船压近。
 		var in_formation := leader != null and leader == formation_predecessor \
 			and _target == Target.NONE and leader._target == Target.NONE
@@ -255,6 +291,33 @@ func _navigate(delta: float, stop_x: float, allow_sway: bool, patrol_bounds := V
 	if use_patrol and config.sway_advance > 0.0:
 		weave_strength = absf(horizontal_speed) / maxf(_cruise_speed, 0.001)
 	return remaining > 0.0 and not is_zero_approx(motion)
+
+
+func _can_overtake(leader: EnemyShip, speed: float, stop_x: float) -> bool:
+	if leader == null or _patrolling or leader.boarding_locked:
+		return false
+	var in_formation := leader == formation_predecessor \
+		and _target == Target.NONE and leader._target == Target.NONE
+	if in_formation:
+		return false
+	var front_x := leader.global_position.x
+	if speed > leader._speed() + 0.01 and stop_x < front_x:
+		return true
+	if leader._patrolling and config.attack_range < leader.config.attack_range \
+		and stop_x <= front_x - MIN_FRIENDLY_GAP:
+		return true
+	return false
+
+
+func _is_clearing_ahead(leader: EnemyShip, speed: float, x: float) -> bool:
+	if leader == null or leader.boarding_locked or leader._patrolling:
+		return false
+	if leader == formation_predecessor and _target == Target.NONE and leader._target == Target.NONE:
+		return false
+	var front_x := leader.global_position.x
+	if x - front_x >= MIN_FRIENDLY_GAP:
+		return false
+	return leader._speed() > speed + 0.01 and leader.horizontal_speed < -speed * 0.5
 
 
 func _patrol_motion(delta: float, stop_x: float, bounds: Vector2) -> float:

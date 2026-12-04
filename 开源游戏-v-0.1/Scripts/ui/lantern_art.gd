@@ -1,7 +1,10 @@
 extends TextureRect
 
 const ART := preload("res://Assets/Art/UI/Management/denghuo.png")
-const FRAME_X := {"faint": 0, "warm": 32, "bright": 64}
+const FRAME_X := {"faint": 0, "warm": 64, "bright": 128}
+const FRAME_WIDTH := 64.0
+const CONTENT_HEIGHT := 24.0
+const MARGIN_Y := 16.0
 const TINTS := {
 	"faint": Color("#d4cec8"), "warm": Color("#ffd594"), "bright": Color("#fff3c9"),
 }
@@ -24,6 +27,7 @@ class LanternPlaque extends Control:
 	var compact := false
 	var icon_center_x := 30.0
 	var flare := 0.0
+	var body_enabled := true
 
 	func _draw() -> void:
 		if size.x <= 2.0 or size.y <= 2.0:
@@ -38,24 +42,25 @@ class LanternPlaque extends Control:
 		# Lacquered sea-ink plaque body with double brass hairline trim
 		var bg := Color("#0f1c26ee")
 		var border := rim_col.darkened(0.24 - 0.14 * breath)
-		draw_rect(box, bg, true)
-		draw_rect(box, Color(aura_col, 0.06 + 0.05 * breath), true)
-		draw_rect(box, border, false, 1.5, true)
-		var inner := box.grow(-3.0)
-		if inner.size.x > 4.0 and inner.size.y > 4.0:
-			draw_rect(inner, Color(rim_col, 0.28 + 0.12 * breath), false, 1.0, true)
-		# Ming corner L-brackets
-		var corner_col := rim_col.lightened(0.22)
-		var c := 6.0
-		for corner in [
-			[box.position, Vector2(1, 0), Vector2(0, 1)],
-			[Vector2(box.end.x, box.position.y), Vector2(-1, 0), Vector2(0, 1)],
-			[Vector2(box.position.x, box.end.y), Vector2(1, 0), Vector2(0, -1)],
-			[box.end, Vector2(-1, 0), Vector2(0, -1)],
-		]:
-			var p: Vector2 = corner[0]
-			draw_line(p, p + corner[1] * c, corner_col, 2.0, true)
-			draw_line(p, p + corner[2] * c, corner_col, 2.0, true)
+		if body_enabled:
+			draw_rect(box, bg, true)
+			draw_rect(box, Color(aura_col, 0.06 + 0.05 * breath), true)
+			draw_rect(box, border, false, 1.5, true)
+			var inner := box.grow(-3.0)
+			if inner.size.x > 4.0 and inner.size.y > 4.0:
+				draw_rect(inner, Color(rim_col, 0.28 + 0.12 * breath), false, 1.0, true)
+			# Ming corner L-brackets
+			var corner_col := rim_col.lightened(0.22)
+			var c := 6.0
+			for corner in [
+				[box.position, Vector2(1, 0), Vector2(0, 1)],
+				[Vector2(box.end.x, box.position.y), Vector2(-1, 0), Vector2(0, 1)],
+				[Vector2(box.position.x, box.end.y), Vector2(1, 0), Vector2(0, -1)],
+				[box.end, Vector2(-1, 0), Vector2(0, -1)],
+			]:
+				var p: Vector2 = corner[0]
+				draw_line(p, p + corner[1] * c, corner_col, 2.0, true)
+				draw_line(p, p + corner[2] * c, corner_col, 2.0, true)
 
 		# Radial candlelight aura behind the lantern icon
 		var center := Vector2(icon_center_x, size.y * 0.5)
@@ -82,6 +87,9 @@ class LanternPlaque extends Control:
 
 
 @export var icon_left_pad := 10.0
+@export var plaque_body := true
+# 允许非等比拉伸（横向拉宽场景用）；开时去掉 Atlas 边距，贴图铺满整个矩形
+@export var stretch_art := false
 
 var _plaque := LanternPlaque.new()
 var _outgoing := TextureRect.new()
@@ -95,7 +103,7 @@ var _flare := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	stretch_mode = TextureRect.STRETCH_SCALE if stretch_art else TextureRect.STRETCH_KEEP_ASPECT
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	_plaque.name = "Plaque"
@@ -122,7 +130,8 @@ func show_tier(tier: String) -> void:
 	_outgoing_alpha = _outgoing.self_modulate.a if _outgoing.texture != null else 0.0
 	_outgoing.visible = _outgoing_alpha > 0.0
 	var inset_frame := frame(tier)
-	inset_frame.margin = Rect2(icon_left_pad, 7.0, icon_left_pad + 8.0, 14.0)
+	if not stretch_art:
+		inset_frame.margin = Rect2(icon_left_pad, MARGIN_Y, icon_left_pad + 8.0, MARGIN_Y * 2.0)
 	texture = inset_frame
 	_tier = tier
 	_blend = 0.0
@@ -137,26 +146,55 @@ func _process(delta: float) -> void:
 	_blend = minf(1.0, _blend + delta / LIGHT_UP_SECONDS)
 	_flare = maxf(0.0, _flare - delta / 0.48)
 	var transition := ease(_blend, 0.45)
-	var breath := lerpf(0.87, 1.0, (1.0 + sin(_clock * TAU / 2.6)) * 0.5)
+	var breath := lerpf(0.0, 1.0, (1.0 + sin(_clock * TAU / 2.6)) * 0.5)
 	var flicker := 1.0 + (0.025 if _tier == "faint" else 0.015) * sin(_clock * 9.5)
 	var tint: Color = SPRITE_TINTS.get(_tier, TINTS[_tier])
-	self_modulate = Color(tint * flicker, clampf(lerpf(0.18, 1.0, transition) * breath, 0.0, 1.0))
+	self_modulate = Color(tint * flicker * lerpf(0.93, 1.0, breath), 1.0)
 	_outgoing.self_modulate.a = _outgoing_alpha * (1.0 - transition)
 	_outgoing.visible = _outgoing.self_modulate.a > 0.0
 
-	var icon_h := maxf(16.0, size.y - 8.0)
-	var icon_w := icon_h * (32.0 / maxf(float(ART.get_height()), 1.0))
+	var virtual_h := CONTENT_HEIGHT + MARGIN_Y * 2.0
+	var scale_ratio := size.y / maxf(virtual_h, 1.0)
 	_plaque.tier = _tier
 	_plaque.clock = _clock
 	_plaque.blend = transition
 	_plaque.flare = ease(_flare, 0.5)
-	_plaque.icon_center_x = icon_left_pad + icon_w * 0.5
+	_plaque.body_enabled = plaque_body
+	if stretch_art:
+		# 非等比拉伸时贴图铺满整块矩形，光晕/余烬/光环要跟着居中
+		_plaque.icon_center_x = size.x * 0.5
+	else:
+		_plaque.icon_center_x = (icon_left_pad + FRAME_WIDTH * 0.5) * scale_ratio
 	_plaque.queue_redraw()
+
+
+static var _opaque_atlas: Texture2D = null
+
+
+static func _opaque_art() -> Texture2D:
+	if _opaque_atlas != null:
+		return _opaque_atlas
+	var img: Image = ART.get_image()
+	if img == null:
+		_opaque_atlas = ART
+		return _opaque_atlas
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	# 原图里灯罩部分带半透明像素，这里统一压成实心，避免灯看起来是透明的
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var col := img.get_pixel(x, y)
+			if col.a > 0.04 and col.a < 1.0:
+				col.a = 1.0
+				img.set_pixel(x, y, col)
+	_opaque_atlas = ImageTexture.create_from_image(img)
+	return _opaque_atlas
 
 
 static func frame(tier: String) -> AtlasTexture:
 	var atlas_tex := AtlasTexture.new()
-	atlas_tex.atlas = ART
-	atlas_tex.region = Rect2(FRAME_X[tier], 0, 32, ART.get_height())
+	atlas_tex.atlas = _opaque_art()
+	atlas_tex.region = Rect2(FRAME_X[tier], 0, FRAME_WIDTH, CONTENT_HEIGHT)
 	atlas_tex.filter_clip = true
 	return atlas_tex

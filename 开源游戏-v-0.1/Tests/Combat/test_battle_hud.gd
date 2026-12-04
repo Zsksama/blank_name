@@ -103,7 +103,7 @@ func _test_lamp_art(battle: Node2D) -> void:
 	_check(lamp != null, "Battle has the shared lantern artwork")
 	if lamp == null:
 		return
-	for sample in [[34, 0], [35, 32], [69, 32], [70, 64]]:
+	for sample in [[34, 0], [35, 64], [69, 64], [70, 128]]:
 		battle.lamp_value = sample[0]
 		battle._refresh_status()
 		var frame := lamp.texture as AtlasTexture
@@ -118,8 +118,8 @@ func _test_lamp_art(battle: Node2D) -> void:
 	_check(lit.a > lighting_up and lamp.self_modulate != lit,
 		"The new tier lights up and breathes after the transition")
 	var current_frame := lamp.texture as AtlasTexture
-	_check(current_frame != null and current_frame.region.size == Vector2(32, 48) and lamp.get_node_or_null("Plaque") != null,
-		"The upgraded lantern uses the 32x48 palace lantern art with its animated plaque")
+	_check(current_frame != null and current_frame.region.size == Vector2(64, 24) and lamp.get_node_or_null("Plaque") != null,
+		"The upgraded lantern uses the 192x64 art (64x24 canopy slice) with its animated plaque")
 
 
 func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:
@@ -161,6 +161,20 @@ func _test_hud(battle: Node2D, player: PlayerShip, ammunition: Node) -> void:
 	_check(third.get_global_rect().end.x <= lamp.get_global_rect().position.x,
 		"The loaded ammo capsules, including the rightmost count, fit before the lantern")
 	_check(first.text.contains(str(weapon.ammo[0])) and first.button_pressed, "Selected ammo has a count and highlight")
+	_check(second.text.begins_with("绳链"), "Second ammo slot displays renamed 绳链弹")
+
+	# D2: Bottom-left HUD fades translucent when player ship overlaps ReloadRing / Mode
+	var saved_player_pos := player.global_position
+	var ring_center: Vector2 = ring.get_global_rect().get_center()
+	player.global_position = ring_center
+	hud._process(0.5)
+	_check(hud.is_bottom_left_faded() and ring.modulate.a < 0.6 and hud.get_node("Mode").modulate.a < 0.6,
+		"Bottom-left ReloadRing and Mode turn translucent when player ship overlaps them")
+	player.global_position = Vector2(900.0, 260.0)
+	hud._process(0.5)
+	_check(not hud.is_bottom_left_faded() and ring.modulate.a > 0.9,
+		"Bottom-left HUD restores full opacity once player ship leaves the area")
+	player.global_position = saved_player_pos
 	var original_ammo := weapon.ammo.duplicate()
 	await _click(second.get_global_rect().get_center())
 	_check(weapon.ammo_selected == 1 and ring.weapon.ammo_selected == 1 and second.button_pressed,
@@ -318,6 +332,24 @@ func _test_morale() -> void:
 	_check(survivor.action == EnemyShip.Action.FLEE and is_equal_approx(bar.value, 0.098) and percent.text == "9%",
 		"The continuous drop crosses the retreat threshold in the AI and in the displayed percent together")
 	_check(flag != null and flag.position.y > flag_y, "The pennant follows the declining morale")
+	var lock_tag := battle.get_node_or_null("HUD/Morale/LockTag") as Label
+	var morale_backing := battle.get_node_or_null("HUD/Morale/Backing") as Control
+	var morale_overlay := battle.get_node_or_null("HUD/Morale/GaugeOverlay") as Control
+	var expected_bar_rect := Rect2(morale_backing.position + morale_backing.bar_rect.position, morale_backing.bar_rect.size)
+	_check(morale_overlay != null and bar.position.is_equal_approx(expected_bar_rect.position)
+		and bar.size.is_equal_approx(expected_bar_rect.size),
+		"The morale bar sits strictly inside its recessed backing frame with zero offset")
+	_check(lock_tag != null and not lock_tag.visible and morale_backing != null
+		and is_equal_approx(morale_backing.morale_floor, 0.0),
+		"Non-boss battles keep the morale floor lock indicator hidden")
+	battle.get_node("HUD").set_enemy_morale(0.15, 0.15)
+	_check(lock_tag != null and lock_tag.visible and lock_tag.text == "已锁15%" and percent.text == "15%"
+		and morale_backing != null and is_equal_approx(morale_backing.morale_floor, 0.15),
+		"Holding morale at the boss floor shows the locked floor badge and keeps percent at 15%")
+	battle.get_node("HUD").set_enemy_morale(0.15, 0.0)
+	_check(lock_tag != null and not lock_tag.visible
+		and morale_backing != null and is_equal_approx(morale_backing.morale_floor, 0.0),
+		"Clearing the morale floor hides the lock badge even when the morale value is unchanged")
 	_check(BattleHUD._morale_tier_color(0.95) != BattleHUD._morale_tier_color(0.55)
 		and BattleHUD._morale_tier_color(0.55) != BattleHUD._morale_tier_color(0.20)
 		and BattleHUD._morale_tier_color(0.20) != BattleHUD._morale_tier_color(0.05),

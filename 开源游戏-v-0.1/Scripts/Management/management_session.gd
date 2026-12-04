@@ -18,24 +18,32 @@ var _stage_had_activity := false
 var _forge_batch: Array[String] = []
 var _forge_batches_used := 0
 var _battle_start: Dictionary
-var _defeat_checkpoint: Dictionary
+var _pending_defeat: Dictionary
+var _battle_time_ms := 0
 var _auto_fort_repair := 0
 var _ledger: Array[Dictionary] = []
 var _fort_breached_this_battle := false
 var _fort_notices: Dictionary[StringName, bool] = {}
 
 
-func _init(difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {}) -> void:
+func _init(
+	difficulty: String = "normal", first_battle_id: int = 1, opening_ammo: Dictionary = {},
+	cost_multiplier: float = 1.0, enemy_hull_multiplier: float = 1.0
+) -> void:
 	first_battle_id = maxi(1, first_battle_id)
 	if not Rules.DIFFICULTIES.has(difficulty):
 		difficulty = "normal"
 	var settings: Dictionary = Rules.DIFFICULTIES[difficulty]
+	var resolved_cost := Rules.resolve_inferno_multiplier(difficulty, cost_multiplier)
+	var resolved_hull := Rules.resolve_inferno_multiplier(difficulty, enemy_hull_multiplier)
 	_state = Rules.INITIAL_STOCK.duplicate(true)
 	for kind in _state.ammo:
 		if opening_ammo.has(kind):
 			_state.ammo[kind] = maxi(0, int(opening_ammo[kind]))
 	_state.merge({
 		"battle_id": first_battle_id - 1, "day": 0, "difficulty": difficulty,
+		"cost_multiplier": resolved_cost, "enemy_hull_multiplier": resolved_hull,
+		"cost_debt": Rules.empty_cost_debt(), "repair_frac": Rules.empty_repair_frac(),
 		"light": settings.light, "defeats_left": settings.defeats_left,
 		"ship_level": 1, "ship_hp": Rules.ship_caps(1),
 		"fort_level": 1, "fort_hp": Rules.fort_cap(1),
@@ -162,17 +170,15 @@ func purchase_upgrade(branch: String, rank: int) -> bool:
 
 
 func repair(target: String) -> bool:
-	if _stage != Rules.Stage.REPAIR or _state.materials < Rules.REPAIR_COST:
+	var cost := Rules.exact_repair_cost(_state)
+	if _stage != Rules.Stage.REPAIR or not Rules.can_afford(_state, "materials", cost):
 		return false
-	var delta := Rules.repair_delta(_state, target)
-	if delta.is_empty():
+	if not Rules.can_repair(_state, target):
 		return false
 
 	var before := _state.duplicate(true)
-	_state.materials -= Rules.REPAIR_COST
-	_state.fort_hp += delta.get("fort_hp", 0)
-	for part in delta.get("ship_hp", {}):
-		_state.ship_hp[part] += delta.ship_hp[part]
+	Rules.charge_cost(_state, "materials", cost)
+	Rules.apply_repair(_state, target)
 	_stage_had_activity = true
 	_publish(_stage, "修理战船" if target == "ship" else "修理碉堡", before)
 	return true
@@ -189,7 +195,7 @@ func forge_attempts_left() -> int:
 func begin_forge(kinds: Array[String]) -> bool:
 	if _stage != Rules.Stage.FORGE or is_forging() or forge_attempts_left() <= 0 or kinds.is_empty():
 		return false
-	if _state.materials < kinds.size() * Rules.FORGE_COST:
+	if not Rules.can_afford(_state, "materials", Rules.exact_forge_batch_cost(_state, kinds.size())):
 		return false
 	var seen := {}
 	for kind in kinds:
@@ -207,7 +213,7 @@ func finish_forge(position: float) -> bool:
 
 	var before := _state.duplicate(true)
 	var bonus := Rules.forge_bonus_percent(position)
-	_state.materials -= _forge_batch.size() * Rules.FORGE_COST
+	Rules.charge_cost(_state, "materials", Rules.exact_forge_batch_cost(_state, _forge_batch.size()))
 	for kind in _forge_batch:
 		_state.ammo[kind] += Rules.forge_yield(_state, kind, bonus)
 	_forge_batch.clear()
@@ -235,28 +241,47 @@ func start_battle() -> Dictionary:
 
 ## On a new session, returns the opening battle. During rest there is no retry point.
 func retry_battle() -> Dictionary:
-	return _battle_start.duplicate(true)
+	return _battle_start.duplicate(true) if _stage == Rules.Stage.BATTLE else {}
 
 
 func can_retry_defeat() -> bool:
-	return not _defeat_checkpoint.is_empty()
+	return _stage == Rules.Stage.DEFEAT
 
 
-## Replay the lost battle from its opening stock, retaining the spent reserve.
+## The result is still pending, so the opening stock and reserves are intact.
 func retry_defeat() -> Dictionary:
 	if not can_retry_defeat():
 		return {}
-	var remaining: int = _state.defeats_left
-	_state = _defeat_checkpoint.state
-	_state.defeats_left = remaining
-	_battle_start = _defeat_checkpoint.start
-	_battle_start.defeats_left = remaining
-	_auto_fort_repair = _defeat_checkpoint.auto_fort_repair
-	_defeat_checkpoint.clear()
-	_ledger.pop_back()
+	_pending_defeat = {}
 	_stage = Rules.Stage.BATTLE
 	changed.emit()
 	return retry_battle()
+
+
+func can_continue_defeat() -> bool:
+	return _stage == Rules.Stage.DEFEAT and _state.defeats_left > 0
+
+
+func continue_after_defeat() -> bool:
+	if not can_continue_defeat():
+		return false
+	_pending_defeat.defeats_left = _state.defeats_left - 1
+	_settle_battle(_pending_defeat, true)
+	return true
+
+
+func abandon_after_defeat() -> bool:
+	if _stage != Rules.Stage.DEFEAT:
+		return false
+	_pending_defeat.defeats_left = _state.defeats_left
+	_settle_battle(_pending_defeat)
+	return true
+
+
+func inferno_result() -> Dictionary:
+	if not is_finished() or _state.difficulty != Rules.INFERNO_DIFFICULTY or _battle_time_ms < 0:
+		return {}
+	return {"battle_id": _state.battle_id, "battle_time_ms": _battle_time_ms, "light": _state.light}
 
 
 ## Captures the next playable battle opening, including the completed port ledger.
@@ -272,15 +297,7 @@ func battle_checkpoint() -> Dictionary:
 			state.fort_hp += repair
 			previous_breach = breached
 			breached = false
-		Rules.Stage.FINISHED:
-			if not can_retry_defeat():
-				return {}
-			state = _defeat_checkpoint.state.duplicate(true)
-			state.defeats_left = _state.defeats_left
-			repair = _defeat_checkpoint.auto_fort_repair
-			previous_breach = _defeat_checkpoint.start.previous_fort_breach
-			ledger.pop_back()
-		Rules.Stage.BATTLE:
+		Rules.Stage.BATTLE, Rules.Stage.DEFEAT:
 			pass
 		_:
 			return {}
@@ -288,16 +305,27 @@ func battle_checkpoint() -> Dictionary:
 	var notices: Array[String] = []
 	for topic in _fort_notices:
 		notices.append(String(topic))
-	return {
+	var checkpoint := {
 		"state": state, "ledger": ledger, "auto_fort_repair": repair,
 		"story_enabled": story_enabled, "previous_fort_breach": previous_breach,
 		"fort_breached_this_battle": breached, "fort_notices": notices,
 	}
+	if _state.difficulty == Rules.INFERNO_DIFFICULTY and _battle_time_ms >= 0:
+		checkpoint.battle_time_ms = _battle_time_ms
+	return checkpoint
 
 
 ## Rebuilds the opening without applying repairs or paying port income again.
 func restore_battle_checkpoint(checkpoint: Dictionary) -> void:
 	_state = checkpoint.state
+	_state["cost_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("cost_multiplier", 1.0)))
+	_state["enemy_hull_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("enemy_hull_multiplier", 1.0)))
+	if not _state.has("cost_debt") or _state.cost_debt is not Dictionary:
+		_state["cost_debt"] = Rules.empty_cost_debt()
+	if not _state.has("repair_frac") or _state.repair_frac is not Dictionary:
+		_state["repair_frac"] = Rules.empty_repair_frac()
+	# Legacy saves past the first battle lack a complete run time.
+	_battle_time_ms = checkpoint.get("battle_time_ms", 0 if _state.day == 0 else -1)
 	_ledger.assign(checkpoint.ledger)
 	story_enabled = checkpoint.story_enabled
 	_auto_fort_repair = checkpoint.auto_fort_repair
@@ -308,36 +336,47 @@ func restore_battle_checkpoint(checkpoint: Dictionary) -> void:
 	_battle_start.previous_fort_breach = checkpoint.previous_fort_breach
 
 
-## Accepts the confirmed result once and pays port income when there is another battle.
+## Accepts each attempt once. A breach waits for the player's choice before settlement.
 func enter_rest(result: Dictionary) -> bool:
 	if not _is_valid_result(result):
 		return false
+	if _state.difficulty == Rules.INFERNO_DIFFICULTY and _battle_time_ms >= 0:
+		_battle_time_ms += result.get("battle_time_ms", 0)
+	if not result.won:
+		_fort_breached_this_battle = true
+		_pending_defeat = result.duplicate(true)
+		_stage = Rules.Stage.DEFEAT
+		changed.emit()
+		return true
+	_settle_battle(result)
+	return true
 
+
+func _settle_battle(result: Dictionary, held_by_militia: bool = false) -> void:
+	_pending_defeat = {}
 	var before := _state.duplicate(true)
 	_fort_breached_this_battle = _fort_breached_this_battle or result.defeats_left < _battle_start.defeats_left
-	if not result.won and result.defeats_left > 0:
-		_defeat_checkpoint = {"state": before, "start": _battle_start, "auto_fort_repair": _auto_fort_repair}
+	var won: bool = result.won or held_by_militia
 	_apply_battle_result(result)
 	_state.battle_id = result.battle_id
 	_state.day += 1
 	_ledger.append({
-		"battle_id": result.battle_id, "day": _state.day, "won": result.won,
+		"battle_id": result.battle_id, "day": _state.day, "won": won,
 		"battle_delta": Rules.changes_between(before, _state), "auto_fort_repair": _auto_fort_repair,
 		"battle_report": result.get("battle_report", {}).duplicate(), "items": [],
 	})
 	_auto_fort_repair = 0
 	_battle_start = {}
-	if not result.won or result.battle_id >= Rules.CAMPAIGN_BATTLES:
+	if not won or result.battle_id >= Rules.CAMPAIGN_BATTLES:
 		_stage = Rules.Stage.FINISHED
 		changed.emit()
-		return true
+		return
 	_stage = Rules.Stage.STORY
 	_selection = ""
 	_forge_batches_used = 0
 	var before_income := _state.duplicate(true)
 	Rules.add_resources(_state, Rules.port_income(_state))
 	_publish(_stage, "入港补给", before_income)
-	return true
 
 
 func _apply_battle_result(result: Dictionary) -> void:
@@ -352,6 +391,7 @@ func _apply_battle_result(result: Dictionary) -> void:
 	if legacy:
 		var cap: int = Rules.ship_caps(_battle_start.ship_level).rigging
 		_state.ship_hp.rigging = roundi(float(result.ship_hp.rigging) * cap / (cap + LEGACY_RIGGING_CAP_EXTRA))
+	_state["repair_frac"] = Rules.empty_repair_frac()
 
 
 func _publish(stage: Rules.Stage, title: String, before: Dictionary, details: Dictionary = {}) -> void:
@@ -367,7 +407,10 @@ func _publish(stage: Rules.Stage, title: String, before: Dictionary, details: Di
 
 func _make_battle_start(battle_id: int) -> Dictionary:
 	return {
-		"battle_id": battle_id, "difficulty": _state.difficulty, "light": _state.light,
+		"battle_id": battle_id, "difficulty": _state.difficulty,
+		"cost_multiplier": Rules.cost_multiplier(_state),
+		"enemy_hull_multiplier": Rules.enemy_hull_multiplier(_state),
+		"light": _state.light,
 		"ammo": _state.ammo.duplicate(), "ship_level": _state.ship_level, "ship_hp": _state.ship_hp.duplicate(),
 		"fort_level": _state.fort_level, "fort_hp": _state.fort_hp, "defeats_left": _state.defeats_left,
 		"upgrade_ranks": _state.upgrade_ranks.duplicate(), "previous_fort_breach": _fort_breached_this_battle,
@@ -380,6 +423,8 @@ func _is_valid_result(result: Dictionary) -> bool:
 	if result.battle_id != _battle_start.battle_id or typeof(result.get("won")) != TYPE_BOOL:
 		return false
 	if not _valid_amount(result.get("light"), 100) or not _valid_amount(result.get("defeats_left")):
+		return false
+	if not _valid_amount(result.get("battle_time_ms", 0)):
 		return false
 	if typeof(result.get("ammo")) != TYPE_DICTIONARY or typeof(result.get("ship_hp")) != TYPE_DICTIONARY:
 		return false

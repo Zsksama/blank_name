@@ -17,6 +17,7 @@ const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const ManagementUpgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
 const CampaignDialogue := preload("res://Scripts/ui/campaign_dialogue.gd")
+const CreditsRoll := preload("res://Scripts/ui/credits_roll.gd")
 const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
 const AMMO_KEYS := ["round", "chain", "grape"]
 const PART_KEYS := {
@@ -24,10 +25,9 @@ const PART_KEYS := {
 	ShipParts.Part.RUDDER: "rudder", ShipParts.Part.RAM: "ram",
 }
 const FORT_LIGHT_LOSS := [8, 12, 25]
-const MAX_TURRETS := 6
+const MAX_TURRETS := 7
 const MORALE_DROP_TIME := 2.0
 const BOSS_MORALE_FLOOR := 0.15
-const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1}
 const BOARDING_NOTICE_DISTANCE := 24.0
 const BARRAGE_SHIP_REACH := 16.0
 const BARRAGE_WALL_REACH := 64.0
@@ -80,10 +80,18 @@ const BOSS_ENTRY_BEAT := 0.24
 			_refresh_weather()
 
 @export_group("结算")
-@export_enum("easy", "normal", "hard") var difficulty := "normal":
+@export_enum("easy", "normal", "hard", "inferno") var difficulty := "normal":
 	set(value):
 		difficulty = value
 		_difficulty_overridden = true
+@export_range(1.0, 1.3, 0.1) var cost_multiplier := 1.0:
+	set(value):
+		cost_multiplier = value
+		_cost_multiplier_overridden = true
+@export_range(1.0, 1.3, 0.1) var enemy_hull_multiplier := 1.0:
+	set(value):
+		enemy_hull_multiplier = value
+		_hull_multiplier_overridden = true
 @export var end_delay: float = 3.0
 @export var management_scene: String = "res://Scenes/Management/management.tscn"
 
@@ -120,9 +128,9 @@ var enemy_morale: float:
 		for drop in _morale_drops:
 			remaining += drop.x * (drop.y / MORALE_DROP_TIME)
 		var morale := remaining + morale_bias
-		if morale < BOSS_MORALE_FLOOR and _spawner != null \
-			and (_spawner.has_pending_boss() or not _live_bosses().is_empty()):
-			return BOSS_MORALE_FLOOR
+		var floor_value := boss_morale_floor()
+		if floor_value > 0.0 and morale < floor_value:
+			return floor_value
 		return clampf(morale, 0.01, 1.0)
 var morale_bias := 0.0
 var enemies_defeated := 0
@@ -138,11 +146,21 @@ var replace_autosave_on_open := false
 var _opening_checkpoint: Dictionary
 var show_opening_dialogue := true
 var _dialogue: CampaignDialogue
+var _credits: CreditsRoll
+var _ending_title := ""
+var _management_overlay: CanvasLayer
+var _management_view: Control
 var _intro_paused := false
 var _victory_pending := false
 var _settled := false
 var _breach_started := false
 var _fort_reduction := Vector2i.ZERO
+var _fort_reduction_cap := 0.0
+var _player_damage_multiplier := 1.0
+var _field_repair_interval := 0.0
+var _field_repair_rate := 0.0
+var _field_repair_timer := 0.0
+var _field_repair_carry: Dictionary = {}
 var _battle_start: Dictionary
 var _worst_fort_tier := 0
 var _enemy_arrival_announced := false
@@ -157,7 +175,10 @@ var _slow_until_usec := 0
 var _normal_time_scale := 1.0
 var _parts_destroyed := 0
 var _boarding_wins := 0
+var _battle_seconds := 0.0
 var _difficulty_overridden := false
+var _cost_multiplier_overridden := false
+var _hull_multiplier_overridden := false
 
 var _turrets: Array[FortCannon] = []
 var _turrets_by_lane: Dictionary[int, Array] = {}
@@ -201,6 +222,7 @@ func _ready() -> void:
 	_worst_fort_tier = fort_tier()
 	_turret_root.show_damage(_worst_fort_tier)
 	build_turrets()
+	_play_scene_fade_in()
 	if fortress_hp <= 0.0:
 		_start_gate_breach.call_deferred()
 	elif story_enabled and show_opening_dialogue:
@@ -220,12 +242,20 @@ func _ready() -> void:
 func _save_opening_checkpoint() -> Error:
 	if not campaign_autosave:
 		return OK
-	var error := CampaignSave.write(_opening_checkpoint, replace_autosave_on_open)
+	var checkpoint := _opening_checkpoint.duplicate()
+	if checkpoint.has("battle_time_ms") and not _settled:
+		checkpoint.battle_time_ms += roundi(_battle_seconds * 1000.0)
+	var error := CampaignSave.write(checkpoint, replace_autosave_on_open)
 	if error == OK:
 		replace_autosave_on_open = false
 	else:
 		push_warning("战役自动存档失败（%d）" % error)
 	return error
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _settled and _opening_checkpoint.has("battle_time_ms"):
+		_save_opening_checkpoint()
 
 
 func _exit_tree() -> void:
@@ -306,11 +336,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if is_over:
 		return
+	if difficulty == ManagementRules.INFERNO_DIFFICULTY and not _boss_entrance_in_progress:
+		_battle_seconds += 1.0 / Engine.physics_ticks_per_second
 
 	_advance_morale(delta)
 	_begin_retreat_if_needed()
 	var morale := enemy_morale
-	_hud.set_enemy_morale(morale)
+	_hud.set_enemy_morale(morale, boss_morale_floor())
 	var ship_morale := 0.0 if _retreat_started else morale
 	var view_right := get_viewport_rect().end.x
 	for child in _enemies.get_children():
@@ -320,6 +352,7 @@ func _physics_process(delta: float) -> void:
 			_check_enemy_appearance(ship, view_right)
 
 	_update_turrets(delta)
+	_update_field_repair(delta)
 	_check_boarding(delta)
 	_update_spawn(delta)
 	_check_for_victory()
@@ -391,6 +424,12 @@ func _live_bosses() -> Array[EnemyShip]:
 	return _live_enemies().filter(func(ship: EnemyShip) -> bool: return ship.config.enemy_type == EnemyShipConfig.Type.BOSS)
 
 
+func boss_morale_floor() -> float:
+	if _spawner != null and (_spawner.has_pending_boss() or not _live_bosses().is_empty()):
+		return BOSS_MORALE_FLOOR
+	return 0.0
+
+
 func _enemy_entry_x(lane: int, x: float, gap: float) -> float:
 	for ship in _live_enemies():
 		if ship.lane_index == lane:
@@ -409,7 +448,8 @@ func spawn_enemy(
 	ship.config = config if config != null else enemy_config
 	var power_variance := absf(ship.config.boarding_power_variance)
 	ship.boarding_power = maxf(0.0, ship.config.boarding_power + _rng.randf_range(-power_variance, power_variance)) \
-		* float(BOARDING_DIFFICULTY.get(_battle_start.difficulty, 1.0))
+		* float(ManagementRules.ENEMY_BOARDING_MULTIPLIERS[_battle_start.difficulty])
+	ship.hull_hp_multiplier = float(_battle_start.get("enemy_hull_multiplier", 1.0))
 	ship.lanes = _lanes
 	ship.speed_cap = _player.move_speed
 	ship.formation_leader = leads_snake
@@ -548,9 +588,9 @@ func _on_boss_impact(lane: int, point: Vector2, damage: float) -> void:
 func _on_fortress_hit(damage: float) -> void:
 	if is_over or _victory_pending or damage <= 0.0:
 		return
-	if _fort_reduction.x > 0:
+	if _fort_reduction.x > 0 and _fort_reduction_cap > 0.0:
 		damage -= minf(float(_rng.randi_range(_fort_reduction.x, _fort_reduction.y)),
-			damage * ManagementUpgrades.FORT_REDUCTION_CAP)
+			damage * _fort_reduction_cap)
 	var previous_hp := fortress_hp
 	fortress_hp = maxf(0.0, fortress_hp - damage)
 	if fortress_hp < previous_hp:
@@ -854,7 +894,7 @@ func _on_boarding_morale_changed(points: float) -> void:
 	_begin_retreat_if_needed()
 	if points < 0.0 and not _retreat_started:
 		GameAudio.play(&"enemy_morale_drop")
-	_hud.set_enemy_morale(enemy_morale)
+	_hud.set_enemy_morale(enemy_morale, boss_morale_floor())
 
 
 func _begin_retreat_if_needed() -> void:
@@ -881,6 +921,35 @@ func _advance_morale(delta: float) -> void:
 			_morale_drops.remove_at(i)
 
 
+func _update_field_repair(delta: float) -> void:
+	if _field_repair_interval <= 0.0 or _field_repair_rate <= 0.0 or is_over or get_tree().paused:
+		return
+	if _player == null or _player.combat == null or _player.combat.parts == null:
+		return
+	var parts := _player.combat.parts
+	if parts.is_sunk() or not _player.combat.targetable:
+		return
+	_field_repair_timer += delta
+	while _field_repair_timer >= _field_repair_interval:
+		_field_repair_timer -= _field_repair_interval
+		_apply_field_repair_tick(parts)
+
+
+func _apply_field_repair_tick(parts: ShipParts) -> void:
+	for part: ShipParts.Part in ShipParts.STANDARD_PARTS:
+		var maximum := parts.max_hp(part)
+		var current := parts.hp(part)
+		if current >= maximum - ManagementRules.COST_EPS:
+			_field_repair_carry[part] = 0.0
+			continue
+		var carry := float(_field_repair_carry.get(part, 0.0))
+		var res := ManagementRules.accumulate_field_repair(current, maximum, maximum * _field_repair_rate, carry)
+		_field_repair_carry[part] = float(res.carry)
+		var gain := float(res.gain)
+		if gain > 0.0:
+			parts.repair_toward(part, gain, maximum)
+
+
 func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo) -> void:
 	match ammo_type:
 		ShipParts.Ammo.SOLID:
@@ -889,7 +958,8 @@ func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: S
 			GameAudio.play(&"player_cannon_fire_anti_sail")
 		ShipParts.Ammo.EXPLOSIVE:
 			GameAudio.play(&"player_cannon_fire_explosive")
-	launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY, _config.shell_damage[ammo_type],
+	launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY,
+		_config.shell_damage[ammo_type] * _player_damage_multiplier,
 		ammo_type, NAN, Projectile.Visual.CANNONBALL, true)
 
 
@@ -908,6 +978,7 @@ func launch_projectile(
 	ball.ammo = ammo_type
 	ball.visual = visual
 	ball.from_player = from_player
+	ball.cannon_penetrable = team == ShipCombat.Team.ALLY and difficulty in ["easy", "normal"]
 	ball.lanes = _lanes
 	if from_player:
 		ball.missed_water.connect(_notify_battle.bind(&"D5-1"))
@@ -958,11 +1029,41 @@ func _finish(won: bool) -> void:
 	_hud.stop_battle_notices()
 	if not is_over:
 		_freeze_combat()
-	if not won:
-		defeats_left = maxi(0, defeats_left - 1)
-	if not management_session.enter_rest(_build_result(won)):
+	var result := _build_result(won)
+	if not management_session.enter_rest(result):
 		push_error("经营会话拒绝战果，无法继续结算")
 		return
+	if not won:
+		_banner.text = ""
+		if campaign_autosave:
+			_opening_checkpoint = management_session.battle_checkpoint()
+			_save_opening_checkpoint()
+		_open_dialogue()
+		_dialogue.open_breach(defeats_left, _battle_start.battle_id == ManagementRules.CAMPAIGN_BATTLES)
+		on_battle_finished.emit(false, true)
+		return
+	if campaign_autosave and _opening_checkpoint.has("battle_time_ms"):
+		# Leaving port before settlement resumes this opening and replays the fight.
+		_opening_checkpoint.battle_time_ms += result.battle_time_ms
+		_save_opening_checkpoint()
+	on_battle_finished.emit(true, false)
+	_complete_battle(true)
+
+
+func _continue_after_breach() -> void:
+	if not management_session.continue_after_defeat():
+		return
+	defeats_left = management_session.get_state().defeats_left
+	_dialogue.hide()
+	_complete_battle(true, true)
+
+
+func _abandon_after_breach() -> void:
+	if management_session.abandon_after_defeat():
+		_complete_battle(false)
+
+
+func _complete_battle(won: bool, held_by_militia: bool = false) -> void:
 	var reached_ending := management_session.is_finished()
 	_banner.text = "" if reached_ending else "守住了！"
 	_banner.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45) if won else Color(0.72, 0.3, 0.28))
@@ -970,32 +1071,32 @@ func _finish(won: bool) -> void:
 	GameAudio.duck_music(-11.0, 2.6)
 	if reached_ending:
 		GameAudio.play(&"ui_ending")
-	else:
-		GameAudio.play(&"ui_battle_win")
-	on_battle_finished.emit(won, not won)
-	if reached_ending:
-		var can_retry := management_session.can_retry_defeat()
-		if campaign_autosave and can_retry:
-			if CampaignSave.write(management_session.battle_checkpoint()) != OK:
-				push_warning("无法保存重守此战的进度")
-		if story_enabled:
+		if campaign_autosave:
+			var result := management_session.inferno_result()
+			if not result.is_empty() and CampaignSave.record_inferno_best(result) != OK:
+				push_warning("无法保存炼狱最好成绩")
+		if story_enabled or not won:
 			var ending := CampaignStory.ending(management_session.get_ending())
+			_ending_title = ending.title
 			var report := management_session.get_battle_report()
-			ending.pages.append("战报\n沉敌数 %d　破坏部位数 %d　接舷胜场 %d" % [
-				report.enemies_sunk, report.parts_destroyed, report.boarding_wins])
+			var report_page := "战报\n沉敌数 %d　破坏部位数 %d　接舷胜场 %d" % [
+				report.enemies_sunk, report.parts_destroyed, report.boarding_wins]
+			var pages: PackedStringArray = ending.pages if story_enabled else PackedStringArray()
+			pages.append(report_page)
 			_open_dialogue()
-			_dialogue.open_ending(ending.title, ending.pages, can_retry, won)
+			_dialogue.open_ending(ending.title, pages, not won)
 		else:
 			_on_ending_finished()
 		ending_reached.emit()
 		return
-	if won and not _player.combat.parts.is_sunk():
+	GameAudio.play(&"ui_battle_win")
+	if not held_by_militia and not _player.combat.parts.is_sunk():
 		var width := _player.combat.size.x
 		var return_time := minf(end_delay, gate_launch_time)
 		_player.sail_back_to_gate(water_gate_lane, _gate_approach(width), _gate_passage(),
 			_gate_berth(width), return_time)
 		_animate_gate_for_return(return_time)
-	refresh_after_end(won)
+	refresh_after_end(not held_by_militia)
 
 
 func _open_dialogue() -> void:
@@ -1005,8 +1106,11 @@ func _open_dialogue() -> void:
 	_dialogue.name = "CampaignDialogue"
 	_dialogue.intro_finished.connect(_on_briefing_finished)
 	_dialogue.ending_finished.connect(_on_ending_finished)
-	_dialogue.restart_requested.connect(_restart_campaign.bind(false))
-	_dialogue.retry_requested.connect(_restart_campaign.bind(true))
+	_dialogue.continue_after_breach_requested.connect(_continue_after_breach)
+	_dialogue.retry_requested.connect(_replay_battle)
+	_dialogue.abandon_requested.connect(_abandon_after_breach)
+	_dialogue.main_menu_requested.connect(_leave_after_ending.bind("res://Scenes/main_menu.tscn"))
+	_dialogue.codex_requested.connect(_leave_after_ending.bind("res://Scenes/codex.tscn"))
 	add_child(_dialogue)
 
 
@@ -1024,29 +1128,70 @@ func _on_briefing_finished() -> void:
 
 
 func _on_ending_finished() -> void:
-	if campaign_autosave and not management_session.can_retry_defeat():
+	if campaign_autosave:
 		var error := CampaignSave.clear()
 		if error != OK:
 			push_warning("无法清除已结束的战役存档（%d）" % error)
+	if story_enabled and management_session.get_ending() != "breach":
+		_open_credits()
 
 
-func _restart_campaign(retry: bool) -> void:
+func _open_credits() -> void:
+	if _credits == null:
+		_credits = CreditsRoll.new()
+		_credits.name = "CreditsRoll"
+		_credits.main_menu_requested.connect(_leave_after_ending.bind("res://Scenes/main_menu.tscn"))
+		_credits.codex_requested.connect(_leave_after_ending.bind("res://Scenes/codex.tscn"))
+		add_child(_credits)
+	_credits.start_roll(_ending_title)
+
+
+func _leave_after_ending(scene_path: String) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false
+	GameAudio.stop_music(0.35)
+	tree.change_scene_to_file(scene_path)
+
+
+func _replay_battle() -> void:
+	if not management_session.can_retry_defeat():
+		return
 	var packed := load(scene_file_path) as PackedScene
 	if packed == null:
 		return
+	var session := management_session
 	var next := packed.instantiate()
-	next.difficulty = _battle_start.difficulty
 	next.story_enabled = story_enabled
 	next.campaign_autosave = campaign_autosave
-	next.replace_autosave_on_open = not retry
-	if retry:
-		if management_session.retry_defeat().is_empty():
-			next.free()
-			return
-		next.management_session = management_session
+	next.management_session = session
 	if get_tree().change_scene_to_node(next) != OK:
 		next.free()
 		push_error("无法重新进入战斗场景")
+		return
+	session.retry_defeat()
+
+
+func active_management_view() -> Control:
+	return _management_view
+
+
+func _play_scene_fade_in() -> void:
+	var veil_layer := CanvasLayer.new()
+	veil_layer.name = "SceneFadeIn"
+	veil_layer.layer = 45
+	veil_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(veil_layer)
+	var veil := ColorRect.new()
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.04, 0.07, 0.10, 0.65)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil_layer.add_child(veil)
+	var tween := veil.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tween.tween_property(veil, "color:a", 0.0, 0.28)
+	tween.tween_callback(veil_layer.queue_free)
 
 
 func refresh_after_end(won: bool) -> void:
@@ -1061,23 +1206,41 @@ func refresh_after_end(won: bool) -> void:
 	if packed == null:
 		push_error("无法加载经营场景：%s" % management_scene)
 		return
-	var rest := packed.instantiate()
+	if _management_overlay != null and is_instance_valid(_management_overlay):
+		return
+	_banner.hide()
+	var hud_fade := create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for child in _hud.get_children():
+		if child is CanvasItem and child.visible:
+			hud_fade.tween_property(child, "modulate:a", 0.0, 0.22)
+	hud_fade.chain().tween_callback(_hud.hide)
+	_management_overlay = CanvasLayer.new()
+	_management_overlay.name = "ManagementOverlay"
+	_management_overlay.layer = 25
+	add_child(_management_overlay)
+	var rest := packed.instantiate() as Control
+	if rest.has_method("set_overlay_mode"):
+		rest.set_overlay_mode(true)
+	_management_overlay.add_child(rest)
+	_management_view = rest
 	if rest.has_method("bind_session"):
 		rest.bind_session(management_session, load(scene_file_path) as PackedScene, campaign_autosave)
-	var error := get_tree().change_scene_to_node(rest)
-	if error != OK:
-		rest.free()
-		push_error("无法进入经营场景（%d）" % error)
+	if rest.has_method("play_enter_transition"):
+		rest.play_enter_transition()
 
 
 func _apply_battle_start() -> void:
 	if management_session == null:
 		var resolved := _resolve_difficulty()
-		management_session = ManagementSession.new(resolved, 1, _ammo_snapshot())
+		var resolved_cost := _resolve_inferno_multiplier(resolved, "inferno_cost_multiplier", cost_multiplier, _cost_multiplier_overridden)
+		var resolved_hull := _resolve_inferno_multiplier(resolved, "inferno_enemy_hull_multiplier", enemy_hull_multiplier, _hull_multiplier_overridden)
+		management_session = ManagementSession.new(resolved, 1, _ammo_snapshot(), resolved_cost, resolved_hull)
 	story_enabled = story_enabled and management_session.story_enabled
 	management_session.story_enabled = story_enabled
 	_battle_start = management_session.retry_battle()
 	difficulty = _battle_start.difficulty
+	cost_multiplier = float(_battle_start.get("cost_multiplier", 1.0))
+	enemy_hull_multiplier = float(_battle_start.get("enemy_hull_multiplier", 1.0))
 	lamp_value = _battle_start.light
 	defeats_left = _battle_start.defeats_left
 	var fort_level: int = _battle_start.fort_level
@@ -1086,16 +1249,24 @@ func _apply_battle_start() -> void:
 	fortress_hp = fort_hp_scale * _battle_start.fort_hp
 	var upgrades := ManagementUpgrades.battle_effects(_battle_start.get("upgrade_ranks", {}))
 	_fort_reduction = ManagementUpgrades.fort_reduction_range(fort_level - 1)
+	_fort_reduction_cap = ManagementUpgrades.fort_reduction_cap(fort_level - 1)
 	if upgrades.get("outer_cannons", 0) > 0:
 		for lane in [0, _lanes.lane_count - 1]:
 			if lane != water_gate_lane and turret_lanes.count(lane) < 2:
 				turret_lanes.append(lane)
+	if upgrades.get("water_gate_cannon", 0) > 0 and not turret_lanes.has(water_gate_lane):
+		turret_lanes.append(water_gate_lane)
 	turret_damage *= 1.0 + upgrades.get("fort_damage_pct", 0) / 100.0
 	turret_fire_range *= 1.0 + upgrades.get("fort_range_pct", 0) / 100.0
-	turret_fire_interval *= (1.0 - upgrades.get("fort_cooldown_pct", 0) / 100.0) \
-		* (1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0)
+	turret_fire_interval *= 1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0
 	_player.move_speed += upgrades.get("ship_speed", 0)
 	_player.lane_switch_time -= upgrades.get("lane_switch_ms", 0) / 1000.0
+	_player_damage_multiplier = 1.0 + upgrades.get("player_damage_pct", 0) / 100.0
+	var field_repair_rank: int = upgrades.get("field_repair_rank", 0)
+	_field_repair_interval = ManagementUpgrades.field_repair_interval(field_repair_rank)
+	_field_repair_rate = ManagementUpgrades.field_repair_rate(field_repair_rank)
+	_field_repair_timer = 0.0
+	_field_repair_carry.clear()
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, upgrades.get("boarding_power", 0))
 	var tower := _turret_root.watchtower
 	tower.damage_multiplier += upgrades.get("watchtower_damage_pct", 0) / 100.0
@@ -1123,6 +1294,18 @@ func _resolve_difficulty() -> String:
 	return difficulty
 
 
+func _resolve_inferno_multiplier(resolved_difficulty: String, cfg_key: String, current: float, overridden: bool) -> float:
+	if resolved_difficulty != ManagementRules.INFERNO_DIFFICULTY:
+		return 1.0
+	if overridden:
+		return ManagementRules.resolve_inferno_multiplier(resolved_difficulty, current)
+	var cfg := ConfigFile.new()
+	var value := ManagementRules.INFERNO_DEFAULT_MULTIPLIER
+	if cfg.load("user://settings.cfg") == OK:
+		value = float(cfg.get_value("game", cfg_key, value))
+	return ManagementRules.resolve_inferno_multiplier(resolved_difficulty, value)
+
+
 func _ammo_snapshot() -> Dictionary:
 	var snapshot := {}
 	for index in range(AMMO_KEYS.size()):
@@ -1142,6 +1325,7 @@ func _build_result(won: bool) -> Dictionary:
 		"battle_id": _battle_start.battle_id, "won": won,
 		"light": lamp_value, "defeats_left": defeats_left, "ammo": _ammo_snapshot(),
 		"fort_hp": roundi(fort_cap * fortress_hp / maxf(fortress_hp_cap, 1.0)), "ship_hp": ship_hp,
+		"battle_time_ms": roundi(_battle_seconds * 1000.0),
 		"battle_report": {"enemies_sunk": kills, "parts_destroyed": _parts_destroyed, "boarding_wins": _boarding_wins},
 	}
 
@@ -1149,4 +1333,4 @@ func _build_result(won: bool) -> Dictionary:
 func _refresh_status() -> void:
 	_hud.set_battle_status(spawn_level.display_name, enemies_defeated, enemy_total, kills, lamp_value,
 		_battle_start.fort_level, fortress_hp / maxf(fortress_hp_cap, 1.0))
-	_hud.set_enemy_morale(enemy_morale)
+	_hud.set_enemy_morale(enemy_morale, boss_morale_floor())

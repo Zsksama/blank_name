@@ -40,7 +40,7 @@ func _run() -> void:
 
 func _test_level_rosters() -> void:
 	var spawner := _spawner(EnemySpawner.LEVELS[0], SEED)
-	var budgets := [30, 42, 55, 62, 84, 95, 110]
+	var budgets := [24, 42, 55, 62, 80, 95, 110]
 	var eligible := [[0], [0, 4], [0, 4, 3], [0, 4, 3, 1], [0, 4, 3, 1, 2]]
 	var guaranteed := [[], [], [3], [], [2], [2, 2], [2, 5]]
 	var formations := [[], [], [1], [1, 2], [1, 2], [1, 2], [1, 2]]
@@ -73,9 +73,9 @@ func _test_level_rosters() -> void:
 	spawner.begin(EnemySpawner.LEVELS[1], "easy", SEED, Vector2(6, 6), "")
 	_check(spawner.purchased == first_plan, "The same seed reproduces the ordered roster")
 	spawner.begin(EnemySpawner.LEVELS[0], "normal", SEED, Vector2(6, 6), "")
-	_check(spawner.enemy_total == 15, "The normal multiplier applies to budget before purchasing")
+	_check(spawner.enemy_total == 12, "The normal multiplier applies to budget before purchasing")
 	spawner.begin(EnemySpawner.LEVELS[0], "hard", SEED, Vector2(6, 6), "")
-	_check(spawner.enemy_total == 20, "The hard multiplier applies to budget before purchasing")
+	_check(spawner.enemy_total == 16, "The hard multiplier applies to budget before purchasing")
 	spawner.free()
 
 
@@ -155,7 +155,7 @@ func _test_enemy_types() -> void:
 	var expected := [
 		[30.0, 30.0, 38.0, 10.0, 20.0, 24.0, 3, 430.0, 4.0, Projectile.Visual.ARROW],
 		[30.0, 55.0, 38.0, 10.0, 20.0, 16.0, 5, 420.0, 4.0, Projectile.Visual.ARROW],
-		[50.0, 110.0, 77.0, 10.0, 30.0, 10.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
+		[50.0, 110.0, 77.0, 10.0, 30.0, 16.0, 8, 460.0, 10.0, Projectile.Visual.MATCHLOCK],
 	]
 	var textures: Array[Texture2D] = []
 	var player := battle.get_node("PlayerShip") as PlayerShip
@@ -195,7 +195,7 @@ func _test_new_enemy_stats() -> void:
 	var expected := [
 		[EnemyShipConfig.Type.FIREPOWER_1, [20.0, 25.0, 20.0, 10.0, 15.0], 22.0, 320.0, 420.0, 60.0, 1.0, 4],
 		[EnemyShipConfig.Type.FIREPOWER_2, [30.0, 45.0, 25.0, 10.0, 20.0], 16.0, 130.0, 180.0, 90.0, 1.1, 6],
-		[EnemyShipConfig.Type.BOSS, [550.0, 1040.0, 1500.0, 30.0, 40.0, 550.0], 12.0, 260.0, 450.0, 300.0, 2.5, 25],
+		[EnemyShipConfig.Type.BOSS, [550.0, 1248.0, 1500.0, 30.0, 40.0, 550.0], 12.0, 260.0, 450.0, 300.0, 2.5, 25],
 	]
 	for stats: Array in expected:
 		var config: EnemyShipConfig = types.get(stats[0])
@@ -222,15 +222,17 @@ func _test_new_enemy_stats() -> void:
 func _test_retreat_speed() -> void:
 	var battle = _battle()
 	var player := battle.get_node("PlayerShip") as PlayerShip
-	var expected := [3.0, 3.45, 4.8, 3.45, 3.45]
+	var expected := [3.0, 3.45, 3.45, 3.45, 3.45]
 	for config: EnemyShipConfig in EnemySpawner.TYPES.values():
 		if config.enemy_type == EnemyShipConfig.Type.BOSS:
 			continue
 		for sail_fraction in [1.0, 0.5]:
-			var ship: EnemyShip = battle.spawn_enemy(0, config, 850.0)
+			# Leave room for the full retreat speed before the sinking animation slows the ship at the right edge.
+			var start_x := 700.0
+			var ship: EnemyShip = battle.spawn_enemy(0, config, start_x)
 			ship.combat.parts.set_hp(ShipParts.Part.SAIL, ship.combat.parts.max_hp(ShipParts.Part.SAIL) * sail_fraction)
 			ship.step(0.5, player.combat, 60.0, true)
-			var advance := 850.0 - ship.position.x
+			var advance := start_x - ship.position.x
 			var turn_x := ship.position.x
 			ship.step(0.5, player.combat, 60.0, true, 0.09)
 			var retreat := ship.position.x - turn_x
@@ -374,7 +376,7 @@ func _test_opening_wave() -> void:
 		cue_count[0] += 1
 		_check(conch.playing and enemies.get_child_count() == 0, "The conch begins before any ship enters")
 	)
-	_check(battle.enemy_total == 10, "The easy opening level buys ten fast ships with its budget of 30")
+	_check(battle.enemy_total == 8, "The easy opening level buys eight fast ships with its budget of 24")
 	battle.set_boarding_active(true)
 	battle._update_spawn(12.0)
 	_check(enemies.get_child_count() == 0 and cue_count[0] == 0, "Boarding freezes the batch countdown")
@@ -632,18 +634,19 @@ func _test_victory_after_retreat() -> void:
 	var enemies := battle.get_node("Enemies") as Node2D
 	var player := battle.get_node("PlayerShip") as PlayerShip
 	var steps := 0
-	while battle.enemies_defeated < 9 and steps < 900:
+	var total: int = battle.enemy_total
+	while battle.enemies_defeated < total - 1 and steps < 900:
 		battle._update_spawn(0.1)
 		for ship: EnemyShip in enemies.get_children():
-			if battle.enemies_defeated < 9 and ship.combat.targetable:
+			if battle.enemies_defeated < total - 1 and ship.combat.targetable:
 				ship.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, 999.0)
 		steps += 1
 	battle._advance_morale(2.0)
-	_check(battle.kills == 9 and is_equal_approx(battle.enemy_morale, 0.1) and not battle.is_over,
-		"The purchased total is the morale denominator and nine sinks cannot clear the level")
+	_check(battle.kills == total - 1 and is_equal_approx(battle.enemy_morale, 1.0 / total) and not battle.is_over,
+		"The purchased total is the morale denominator and sinking all but one ship leaves battle active")
 	var finished: Array[bool] = []
 	battle.on_battle_finished.connect(func(won: bool, _breach: bool): finished.append(won))
-	while battle.enemies_defeated < 10 and steps < 1200:
+	while battle.enemies_defeated < total and steps < 1200:
 		battle._update_spawn(0.1)
 		for ship: EnemyShip in enemies.get_children():
 			if ship.combat.targetable:
@@ -652,7 +655,7 @@ func _test_victory_after_retreat() -> void:
 				ship.step(0.1, player.combat, 60.0, true)
 		steps += 1
 	await process_frame
-	_check(finished == [true] and battle.kills == 9 and battle.enemies_defeated == 10,
+	_check(finished == [true] and battle.kills == total - 1 and battle.enemies_defeated == total,
 		"The final retreat resolves the level even with a missing conch asset")
 	battle.free()
 

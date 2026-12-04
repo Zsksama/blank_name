@@ -4,7 +4,11 @@ extends CharacterBody2D
 const Oars := preload("res://Scripts/Combat/player_oars.gd")
 const ShipWake := preload("res://Scripts/Combat/ship_wake.gd")
 const SAIL_ART := preload("res://Assets/Art/Characters/player_ship_sails.png")
-const SAIL_WIND := preload("res://Scripts/Combat/player_sail_wind.gdshader")
+const SAIL_FRAME_SIZE := Vector2(64.0, 64.0)
+const SAIL_IDLE_FPS := 2.8
+const SAIL_MOVE_FPS := 6.2
+
+static var _sail_grid: Array = []
 
 signal sunk(ship: PlayerShip)
 signal lane_change_finished
@@ -57,9 +61,11 @@ var _boarding_release_frame := -2
 var _intact_ship_texture: Texture2D
 var _base_ship_material: Material
 var _wake := ShipWake.new()
-var _sail_motion := ShaderMaterial.new()
-var _wind_time := 0.0
-var _wind_strength := 0.0
+var _sail_condition: int = ShipParts.Condition.NORMAL
+var _uses_sail_grid := false
+var _wind_phase := 0.0
+var _wind_rate := SAIL_IDLE_FPS
+var _wind_frame := 0
 var _part_break_audio_enabled := false
 var _part_conditions: Array[int] = []
 
@@ -91,7 +97,6 @@ func _ready() -> void:
 	var water_y := art_keel_y - waterline_submerge / ship_scale
 	_wake.configure(_lanes, Vector2(-27.0, water_y - 6.0), Vector2(27.0, water_y))
 	sprite.add_child(_wake)
-	_sail_motion.shader = SAIL_WIND
 	_update_sail_art(ShipParts.Part.SAIL, combat.parts.hp(ShipParts.Part.SAIL),
 		combat.parts.condition(ShipParts.Part.SAIL))
 	if _lanes != null:
@@ -126,19 +131,40 @@ func _on_part_changed_audio(part: ShipParts.Part, _hp: float, condition: ShipPar
 func _update_sail_art(part: ShipParts.Part, _hp: float, condition: ShipParts.Condition) -> void:
 	if part != ShipParts.Part.SAIL:
 		return
+	_sail_condition = condition
 	var texture := _intact_ship_texture
 	if condition == ShipParts.Condition.DAMAGED and torn_ship_texture != null:
 		texture = torn_ship_texture
 	elif condition == ShipParts.Condition.DESTROYED and ruined_ship_texture != null:
 		texture = ruined_ship_texture
 	var sprite := combat.visual_sprite()
-	sprite.texture = texture
+	sprite.material = _base_ship_material
 	var frame := texture as AtlasTexture
-	if frame != null and frame.atlas == SAIL_ART and frame.region.size == Vector2(64.0, 64.0):
-		_sail_motion.set_shader_parameter(&"frame_origin", frame.region.position)
-		sprite.material = _sail_motion
+	if frame != null and frame.atlas == SAIL_ART and frame.region.size == SAIL_FRAME_SIZE:
+		_uses_sail_grid = true
+		var grid := _get_sail_grid()
+		var rows: Array = grid[clampi(condition, 0, grid.size() - 1)]
+		sprite.texture = rows[_wind_frame % rows.size()]
 	else:
-		sprite.material = _base_ship_material
+		_uses_sail_grid = false
+		sprite.texture = texture
+
+
+static func _get_sail_grid() -> Array:
+	if not _sail_grid.is_empty():
+		return _sail_grid
+	var cols := maxi(1, int(SAIL_ART.get_width() / SAIL_FRAME_SIZE.x))
+	var rows := maxi(1, int(SAIL_ART.get_height() / SAIL_FRAME_SIZE.y))
+	for col in range(cols):
+		var col_frames: Array[AtlasTexture] = []
+		for row in range(rows):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = SAIL_ART
+			atlas.region = Rect2(Vector2(col * SAIL_FRAME_SIZE.x, row * SAIL_FRAME_SIZE.y), SAIL_FRAME_SIZE)
+			atlas.filter_clip = true
+			col_frames.append(atlas)
+		_sail_grid.append(col_frames)
+	return _sail_grid
 
 
 func _process(delta: float) -> void:
@@ -155,10 +181,17 @@ func _process(delta: float) -> void:
 		_wake.transform = Transform2D(Vector2(-direction, 0.0), Vector2.DOWN, Vector2.ZERO)
 	var speed := maxf(absf(velocity.x), move_speed * 0.5) if underway else 0.0
 	_wake.update_motion(delta, speed, move_speed, 0.4)
-	_wind_time = fmod(_wind_time + delta, TAU * 2.0)
-	_wind_strength = move_toward(_wind_strength, 1.4 if underway else 0.3, delta * 4.0)
-	_sail_motion.set_shader_parameter(&"wind_time", _wind_time)
-	_sail_motion.set_shader_parameter(&"wind_strength", _wind_strength)
+	if _uses_sail_grid:
+		var grid := _get_sail_grid()
+		var rows: Array = grid[clampi(_sail_condition, 0, grid.size() - 1)]
+		if rows.size() > 1:
+			var target_rate := SAIL_MOVE_FPS if underway else SAIL_IDLE_FPS
+			_wind_rate = move_toward(_wind_rate, target_rate, delta * 12.0)
+			_wind_phase = fposmod(_wind_phase + delta * _wind_rate, float(rows.size()))
+			var next_frame := int(floor(_wind_phase)) % rows.size()
+			if next_frame != _wind_frame:
+				_wind_frame = next_frame
+				combat.visual_sprite().texture = rows[_wind_frame]
 
 
 func _physics_process(delta: float) -> void:

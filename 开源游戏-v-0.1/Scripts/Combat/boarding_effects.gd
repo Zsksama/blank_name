@@ -8,6 +8,13 @@ const OUR_CRIES := ["杀！", "杀贼！", "杀！", "毋恐！"]
 const THEIR_CRIES := ["杀！", "呃啊！", "哦哦！"]
 const OUR_COLOR := Color(1.0, 0.90, 0.59)
 const THEIR_COLOR := Color(1.0, 0.65, 0.51)
+const MILITIA_SHEET := preload("res://Assets/Art/Effects/boarding_militia.png")
+const WOKOU_SHEET := preload("res://Assets/Art/Effects/boarding_wokou.png")
+const BOARDER_FRAME_SIZE := Vector2(32.0, 24.0)
+const BOARDER_FOOT_PIVOT := Vector2(11.0, 22.0)
+const BOARDER_WORLD_SCALE := 0.72
+const BOARDER_FRAME_COLUMNS := 2
+const BOARDER_ROLE_ROWS := 2
 
 class Chip:
 	var point: Vector2
@@ -34,6 +41,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	z_index = 56
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	for index in range(DUST_COUNT):
 		_chips.append(Chip.new())
 	hide()
@@ -167,6 +175,13 @@ func _draw() -> void:
 		if chip.life > 0.0:
 			draw_line(chip.point, chip.point - chip.velocity * 0.045,
 				Color(chip.color, chip.life / chip.duration), 1.45, true)
+	if _shake_left > 0.0:
+		var clash := _contact + Vector2(0.0, -6.0)
+		var alpha := clampf(_shake_left / SHAKE_TIME, 0.0, 1.0)
+		var spark := Color(1.0, 0.95, 0.78, alpha * 0.9)
+		var radius := lerpf(2.2, 4.2, alpha)
+		draw_line(clash + Vector2(-radius, -radius), clash + Vector2(radius, radius), spark, 1.2)
+		draw_line(clash + Vector2(-radius, radius), clash + Vector2(radius, -radius), spark, 1.2)
 
 
 func _boarder_foot_position(ship: ShipCombat, direction: float, index: int) -> Vector2:
@@ -184,15 +199,34 @@ func _boarder_foot_position(ship: ShipCombat, direction: float, index: int) -> V
 	return Vector2(bow - direction * index * 8.0, deck.y - ship.size.y * 0.145)
 
 
+func _boarder_sheet(ship: ShipCombat) -> Texture2D:
+	return MILITIA_SHEET if (not _ships.is_empty() and ship == _ships[0]) else WOKOU_SHEET
+
+
+func _boarder_frame_rect(role_index: int, action_frame: int) -> Rect2:
+	var row := posmod(role_index, BOARDER_ROLE_ROWS)
+	var col := posmod(action_frame, BOARDER_FRAME_COLUMNS)
+	return Rect2(Vector2(col, row) * BOARDER_FRAME_SIZE, BOARDER_FRAME_SIZE)
+
+
 func _draw_boarders(ship: ShipCombat, direction: float) -> void:
-	var ink := Color(0.13, 0.12, 0.11)
-	var frame := floori(_clock * 8.0) % 2
-	for index in range(BOARDERS_PER_SHIP):
+	var sheet := _boarder_sheet(ship)
+	if sheet == null:
+		return
+	var is_ally := not _ships.is_empty() and ship == _ships[0]
+	var vigor := _vigor(ship)
+	var cadence := lerpf(5.0, 8.0, vigor)
+	var qte_surge := is_ally and _thrust > 0.08
+	var base_frame := floori(_clock * cadence) % BOARDER_FRAME_COLUMNS
+	var draw_size := BOARDER_FRAME_SIZE * BOARDER_WORLD_SCALE
+	var draw_origin := -BOARDER_FOOT_PIVOT * BOARDER_WORLD_SCALE
+	var facing := 1.0 if direction >= 0.0 else -1.0
+	for order in range(BOARDERS_PER_SHIP):
+		var index := BOARDERS_PER_SHIP - 1 - order
 		var foot := _boarder_foot_position(ship, direction, index)
-		var lean := direction * (1.5 if (frame + index) % 2 == 0 else 0.0)
-		var head := foot + Vector2(lean, -7.5)
-		var arm := head + Vector2(direction * 4.8, -2.5 if lean == 0.0 else 3.8)
-		draw_line(foot - Vector2(2.0, 0.0), head, ink, 1.8, true)
-		draw_line(foot + Vector2(1.3, 0.0), head, ink, 1.8, true)
-		draw_circle(head, 1.55, ink)
-		draw_line(head + Vector2(0.0, 2.5), arm, OUR_COLOR.darkened(0.48), 1.15, true)
+		var action_frame := 1 if qte_surge else (base_frame + index) % BOARDER_FRAME_COLUMNS
+		var lunge := facing * (1.8 if qte_surge else (1.1 if action_frame == 1 else 0.0))
+		var src_rect := _boarder_frame_rect(index, action_frame)
+		draw_set_transform(foot + Vector2(lunge, 0.0), 0.0, Vector2(facing, 1.0))
+		draw_texture_rect_region(sheet, Rect2(draw_origin, draw_size), src_rect)
+	draw_set_transform(Vector2.ZERO)

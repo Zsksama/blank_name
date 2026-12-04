@@ -41,11 +41,12 @@ func _show_battle(snapshot: Dictionary) -> void:
 
 
 func _retry() -> void:
-	_snapshot = _session.retry_defeat() if _session.is_finished() else _session.retry_battle()
+	_snapshot = _session.retry_defeat() if _session.can_retry_defeat() else _session.retry_battle()
 	if _snapshot.is_empty():
 		return
 	%MockWin.disabled = false
 	%MockLoss.disabled = false
+	%Retry.disabled = false
 	_retry_count += 1
 	_render_snapshot()
 
@@ -81,7 +82,7 @@ func _return_from_battle(won: bool) -> void:
 	var result := {
 		"battle_id": _snapshot.battle_id, "won": won,
 		"light": clampi(_snapshot.light + (3 if won else -24), 0, 100),
-		"defeats_left": maxi(0, _snapshot.defeats_left - (0 if won else 1)),
+		"defeats_left": _snapshot.defeats_left,
 		"ammo": {
 			"round": maxi(0, _snapshot.ammo.round - 5),
 			"chain": maxi(0, _snapshot.ammo.chain - 2),
@@ -98,9 +99,9 @@ func _return_from_battle(won: bool) -> void:
 	}
 	if _session.enter_rest(result):
 		_snapshot.clear()
-		if _session.is_finished():
-			_battle_title.text = "模拟战役结束"
-			_retry_status.text = "守住了港口" if won else "堡已破"
+		if _session.is_finished() or _session.can_retry_defeat():
+			_battle_title.text = "模拟战役结束" if won else "模拟战斗 · 城破了"
+			_retry_status.text = "守住了港口" if won else "重打本关不消耗失败次数"
 			%MockWin.disabled = true
 			%MockLoss.disabled = true
 			%Retry.disabled = not _session.can_retry_defeat()

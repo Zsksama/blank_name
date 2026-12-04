@@ -46,7 +46,7 @@ signal ammo_depleted
 @export var reload_time: Array[float] = [1.0, 1.0]
 @export var spread_deg: float = 5.0
 
-@export_group("弹药：0 实心 / 1 破帆 / 2 爆炸")
+@export_group("弹药：0 实心 / 1 绳链 / 2 爆炸")
 @export var ammo: Array[int] = [INITIAL_AMMO.round, INITIAL_AMMO.chain, INITIAL_AMMO.grape]
 @export var ammo_selected: int = 0
 @export var fire_mode: int = 0
