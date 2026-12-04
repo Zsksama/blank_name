@@ -99,15 +99,15 @@ func _test_overtake_slower_ship() -> void:
 		"A faster ship overtakes a slower ship in the same lane while both keep advancing")
 
 	var crippled_fast: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 900.0)
-	var normal: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL], 1010.0)
+	var healthy_fast: EnemyShip = battle.spawn_enemy(1, EnemySpawner.TYPES[EnemyShipConfig.Type.FAST], 1010.0)
 	crippled_fast._stop_offset = 0.0
-	normal._stop_offset = 0.0
+	healthy_fast._stop_offset = 0.0
 	crippled_fast.combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
 	for tick in range(300):
 		crippled_fast.step(0.1, player.combat, front, true)
-		normal.step(0.1, player.combat, front, true)
-	_check(normal.position.x < crippled_fast.position.x,
-		"A healthy ship overtakes a sail-crippled faster ship ahead in the same lane")
+		healthy_fast.step(0.1, player.combat, front, true)
+	_check(healthy_fast.position.x < crippled_fast.position.x,
+		"A healthy fast ship overtakes a sail-crippled fast ship ahead in the same lane")
 
 	var stopped_normal: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.NORMAL], front + 399.0)
 	var close_fp2: EnemyShip = battle.spawn_enemy(3, EnemySpawner.TYPES[EnemyShipConfig.Type.FIREPOWER_2], front + 540.0)
@@ -224,14 +224,14 @@ func _test_damage_and_conduction() -> void:
 	var rng_state := parts.rng.state
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 12.5)
 	_close(parts.hp(ShipParts.Part.SAIL), 22.5, "Solid ammo uses the sail's damage multiplier")
-	_close(parts.speed_multiplier(), 0.7, "A sail at the 75% boundary slows movement")
+	_close(parts.speed_multiplier(), 0.85, "A sail at the 75% boundary slows movement")
 	_check(parts.rng.state == rng_state and parts.hp(ShipParts.Part.RUDDER) == 10.0,
 		"A sail hit does not conduct damage")
 	_close(other.combat.parts.hp(ShipParts.Part.SAIL), 30.0, "Ship instances keep independent HP")
 	other.combat.receive_hit(ShipParts.Part.CANNON, ShipParts.Ammo.ANTI_SAIL, 8.0)
 	_close(other.combat.parts.hp(ShipParts.Part.CANNON), 32.0, "A base chain shot removes six HP from the gun deck")
 	enemy.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.SOLID, 32.5)
-	_close(parts.speed_multiplier(), 0.4, "A sail at the 10% boundary uses the destroyed multiplier")
+	_close(parts.speed_multiplier(), 0.65, "A sail at the 10% boundary uses the destroyed multiplier")
 
 	var max_hull := parts.max_hp(ShipParts.Part.HULL)
 	enemy.combat.receive_hit(ShipParts.Part.HULL, ShipParts.Ammo.SOLID, max_hull * 0.25)
@@ -576,11 +576,11 @@ func _test_fortress_and_end_flow() -> void:
 		shell = battle.launch_projectile(Vector2(x, y), Vector2(-1000, 0), lane, ShipCombat.Team.ENEMY, 8.0)
 		shell._physics_process(0.1)
 	_close(battle.fortress_hp, 0.0, "Confirmed enemy impacts in different lanes share the same fortress HP")
-	_check(battle.is_over and battle.management_session.get_ending() == "breach",
-		"Zero shared fortress HP triggers defeat")
+	_check(battle.is_over and battle.management_session.can_retry_defeat(),
+		"Zero shared fortress HP triggers a pending defeat")
 	await create_timer(0.15).timeout
 	_check(current_scene == battle and battle.get_node("CampaignDialogue").visible,
-		"A breach without a surviving enemy still opens the terminal dialogue")
+		"A breach without a surviving enemy still opens the choice panel")
 	if current_scene != null:
 		var finished := current_scene
 		current_scene = null

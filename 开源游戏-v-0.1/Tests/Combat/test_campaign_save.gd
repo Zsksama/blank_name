@@ -5,6 +5,7 @@ const SAVE := "user://save_auto.json"
 const BACKUP := "user://save_auto.json.bak"
 const SETTINGS := "user://settings.cfg"
 const Session := preload("res://Scripts/Management/management_session.gd")
+const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
 
 var _checks := 0
 var _failures := 0
@@ -16,14 +17,16 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for path in [SAVE, BACKUP, SETTINGS]:
+	var paths := [SAVE, BACKUP, SETTINGS, CampaignSave.INFERNO_BEST_PATH]
+	for path in paths:
 		if FileAccess.file_exists(path):
 			_original_files[path] = FileAccess.get_file_as_string(path)
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 	await _test_campaign()
+	await _test_inferno_run_clock()
 	_free_scene()
-	for path in [SAVE, BACKUP, SETTINGS]:
+	for path in paths:
 		if _original_files.has(path):
 			_write(path, _original_files[path])
 		elif FileAccess.file_exists(path):
@@ -151,7 +154,7 @@ func _test_campaign() -> void:
 	var report: Dictionary = session.get_battle_report()
 	_check(paused and battle.spawn_level.level_id == 2 and battle.difficulty == "easy"
 		and battle.fortress_hp == 161 and state.fort_level == 2 and state.light == 67
-		and state.ammo.round == 28 and state.materials == 16 and state.research == 8
+		and state.ammo.round == 29 and state.materials == 15 and state.research == 7
 		and state.defeats_left == 2 and state.upgrade_ranks == {"A1": 1},
 		"Reload preserves the settled stock, fort repair, upgrades, light and reserves")
 	_check(ledger.size() == 1 and ledger[0].items.size() == 6
@@ -268,36 +271,43 @@ func _test_defeat(battle: Node) -> void:
 	battle.fortress_hp = 0
 	battle._finish(false)
 	var checkpoint: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
-	_check(checkpoint is Dictionary and checkpoint.state.defeats_left == 1,
-		"A recoverable defeat saves its spent reserve before the player clicks retry")
-	_watch_ending()
+	_check(checkpoint is Dictionary and checkpoint.state.defeats_left == 2 and checkpoint.state.fort_hp == 161,
+		"The waiting defeat keeps the unspent reserve and the opening fortress in the checkpoint")
 	var retry := _button(battle, "RetryBattle")
 	_check(retry != null and retry.is_visible_in_tree() and FileAccess.file_exists(SAVE),
-		"Watching a defeat with reserves retains its checkpoint and the retry option")
+		"The breach panel offers retry and retains its checkpoint")
 	if retry == null:
 		return
 	retry.pressed.emit()
 	if not await _wait_for_scene("/battle.tscn", battle):
 		return
 	battle = current_scene
-	_check(battle.spawn_level.level_id == 2 and battle.defeats_left == 1 and battle.fortress_hp == 161
+	_check(battle.spawn_level.level_id == 2 and battle.defeats_left == 2 and battle.fortress_hp == 161
 		and battle.management_session.get_ledger().size() == 1,
-		"Retry spends exactly one reserve and restores the battle opening without the failed ledger entry")
+		"Retry keeps the reserve, restores the battle opening and omits the failed ledger entry")
 	_key(KEY_ESCAPE)
-	_key(KEY_ESCAPE)
-	_button(battle, "MainMenu").pressed.emit()
-	if not await _wait_for_scene("/main_menu.tscn"):
+	battle.fortress_hp = 0
+	battle.end_delay = 0
+	battle._finish(false)
+	_button(battle, "ContinueAfterBreach").pressed.emit()
+	var port: Control = await _wait_for_management_overlay(battle)
+	if port == null:
 		return
-	_button(current_scene, "Continue").pressed.emit()
-	if not await _wait_for_scene("/battle.tscn"):
+	await _settle_port_and_depart(port)
+	if not await _wait_for_scene("/battle.tscn", battle):
 		return
 	battle = current_scene
-	_check(battle.defeats_left == 1 and battle.fortress_hp == 161, "Continue does not refund a spent reserve")
+	var resumed := CampaignSave.load_session()
+	_check(battle.spawn_level.level_id == 3 and battle.defeats_left == 1 and battle.fortress_hp == 32
+		and resumed.retry_battle().defeats_left == 1 and resumed.retry_battle().battle_id == 3
+		and resumed.get_ledger().size() == 2,
+		"Militia continues through port and saves the next battle with exactly one spent reserve")
 	_key(KEY_ESCAPE)
 	battle.fortress_hp = 0
 	battle._finish(false)
+	_button(battle, "AbandonCampaign").pressed.emit()
 	_check(FileAccess.file_exists(SAVE), "The last checkpoint remains until the terminal ending is read")
-	_watch_ending()
+	_watch_breach_ending(battle)
 	_check(not FileAccess.file_exists(SAVE) and not FileAccess.file_exists(BACKUP),
 		"Watching a terminal ending clears both the active checkpoint and recovery copy")
 
@@ -324,8 +334,6 @@ func _test_confirm_overwrite(second_save: String, first_save: String) -> void:
 
 
 func _test_inferno_save_and_reload() -> void:
-	var rules := preload("res://Scripts/Management/management_rules.gd")
-	rules.unlock_inferno(SETTINGS)
 	var menu := _show_menu()
 	_button(menu, "Start").pressed.emit()
 	_button(menu, "DifficultyInferno").pressed.emit()
@@ -379,8 +387,110 @@ func _test_inferno_save_and_reload() -> void:
 			"Invalid non-0.1-step Inferno multiplier in save is rejected cleanly")
 
 
-func _watch_ending() -> void:
+func _test_inferno_run_clock() -> void:
+	CampaignSave.clear()
+	var menu := _show_menu()
+	_button(menu, "Start").pressed.emit()
+	_button(menu, "DifficultyInferno").pressed.emit()
+	_button(menu, "DifficultyConfirm").pressed.emit()
+	if not await _wait_for_scene("/battle.tscn"):
+		return
+	var battle := current_scene
+	await create_timer(0.12).timeout
+	_check(battle._battle_seconds == 0.0 and paused, "The Inferno timer ignores the opening story")
+	_key(KEY_ESCAPE)
+	var step := 1.0 / Engine.physics_ticks_per_second
+	var time_scale := Engine.time_scale
+	Engine.time_scale = 0.18
+	battle._physics_process(step)
+	Engine.time_scale = time_scale
+	_check(is_equal_approx(battle._battle_seconds, step), "A time-scale change within a physics batch records one tick")
+	await create_timer(0.15).timeout
+	_key(KEY_ESCAPE)
+	var active_time: float = battle._battle_seconds
+	await create_timer(0.12).timeout
+	_check(active_time > 0.0 and paused and is_equal_approx(battle._battle_seconds, active_time),
+		"The Inferno timer advances in active battle and stops in pause")
+	battle.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var prior_ms := roundi(active_time * 1000.0)
+	_check(CampaignSave.load_session().battle_checkpoint().battle_time_ms == prior_ms,
+		"Closing the window saves the elapsed time without changing the battle opening")
+	_key(KEY_ESCAPE)
+	battle.end_delay = 0
+	battle._finish(true)
+	var port: Control = await _wait_for_management_overlay(battle)
+	if port == null:
+		return
+	await create_timer(0.12).timeout
+	_check(is_equal_approx(battle._battle_seconds, active_time), "Port time is excluded from the battle clock")
+	var unsettled_port := CampaignSave.load_session()
+	_check(unsettled_port.retry_battle().battle_id == 1 and unsettled_port.battle_checkpoint().battle_time_ms == prior_ms,
+		"Exiting an unsettled port would replay the battle with the already-spent time preserved")
+	await _settle_port_and_depart(port)
+	if not await _wait_for_scene("/battle.tscn", battle):
+		return
+	battle = current_scene
+	var saved_text := FileAccess.get_file_as_string(SAVE)
+	var legacy: Dictionary = JSON.parse_string(saved_text)
+	legacy.erase("battle_time_ms")
+	_write(SAVE, JSON.stringify(legacy))
+	var old_session := CampaignSave.load_session()
+	_check(old_session != null and old_session.retry_battle().battle_id == 2
+		and not old_session.battle_checkpoint().has("battle_time_ms"),
+		"Version 1 Inferno checkpoints remain playable without inventing elapsed time")
+	_write(SAVE, saved_text)
+	_check(CampaignSave.load_session().battle_checkpoint().battle_time_ms == prior_ms,
+		"A new checkpoint stores cumulative battle time across a port transition")
+	_key(KEY_ESCAPE)
+	await create_timer(0.10).timeout
+	battle.fortress_hp = 0
+	battle._finish(false)
+	prior_ms += roundi(battle._battle_seconds * 1000.0)
+	_button(battle, "RetryBattle").pressed.emit()
+	if not await _wait_for_scene("/battle.tscn", battle):
+		return
+	battle = current_scene
+	_key(KEY_ESCAPE)
+	await create_timer(0.10).timeout
+	battle.fortress_hp = 0
+	battle._finish(false)
+	var first_record := {"battle_id": 2, "battle_time_ms": prior_ms + roundi(battle._battle_seconds * 1000.0),
+		"light": battle.lamp_value}
+	_button(battle, "AbandonCampaign").pressed.emit()
+	_check(CampaignSave.load_inferno_best() == first_record,
+		"Ending an Inferno run records reached battle, time for every attempt, and ending lantern value")
+	_watch_breach_ending(battle)
+	_check(CampaignSave.load_inferno_best() == first_record, "Clearing the campaign checkpoint preserves its Inferno record")
+	CampaignSave.record_inferno_best({"battle_id": 1, "battle_time_ms": 1, "light": 100})
+	CampaignSave.record_inferno_best({"battle_id": 2, "battle_time_ms": first_record.battle_time_ms + 1, "light": 100})
+	_check(CampaignSave.load_inferno_best() == first_record, "A nearer or slower result cannot replace the record")
+	CampaignSave.record_inferno_best({"battle_id": 3, "battle_time_ms": 77000, "light": 33})
+	_check(CampaignSave.load_inferno_best().get("battle_id") == 3, "A farther result wins even when it took longer")
+	CampaignSave.record_inferno_best({"battle_id": 3, "battle_time_ms": 65001, "light": 22})
+	menu = _show_menu()
+	_button(menu, "Start").pressed.emit()
+	_check((menu.get_node("%InfernoBest") as Label).text == "最好成绩：第 3 关 · 用时 01:05"
+		and CampaignSave.load_inferno_best().get("light") == 22,
+		"At the same battle only the faster record wins, updates lantern value and displays its time")
+	_button(menu, "DifficultyConfirm").pressed.emit()
+	if await _wait_for_scene("/battle.tscn"):
+		_check(CampaignSave.load_inferno_best().get("battle_time_ms") == 65001, "Starting a new game preserves the record")
+
+
+func _settle_port_and_depart(port: Control) -> void:
+	if port.is_transitioning():
+		await port.enter_transition_finished
+	var advance := _button(port, "StartBattle")
+	advance.pressed.emit()
+	port.get("_session").select("regular", "rest")
+	for stage in range(4):
+		advance.pressed.emit()
+
+
+func _watch_breach_ending(battle: Node) -> void:
 	for i in range(32):
+		if _button(battle, "EndingMainMenu").is_visible_in_tree():
+			return
 		_key(KEY_ENTER)
 
 

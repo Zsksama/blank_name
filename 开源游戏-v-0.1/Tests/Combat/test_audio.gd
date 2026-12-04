@@ -290,23 +290,24 @@ func _test_endings_and_management_audio(audio: GameAudio) -> void:
 	_check(audio.count_of(&"ui_battle_win") == 1, "Battle win plays ui_battle_win")
 	b_win.free()
 
-	# The first fortress breach now opens an ending even with a retry available.
+	# The breach itself waits for the player's choice before playing a result cue.
 	audio.reset_stats()
 	var b_loss := _make_battle(0)
 	b_loss.defeats_left = 2
 	b_loss._finish(false)
-	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 1,
-		"An early fortress breach plays the ending cue")
+	_check(audio.count_of(&"ui_battle_loss") == 0 and audio.count_of(&"ui_ending") == 0,
+		"An undecided breach does not play the ending or result cue")
 	b_loss.free()
 
-	# Final defeat -> ending SFX takes priority over battle_loss
+	# Confirming abandonment opens the loss ending.
 	audio.stop_all()
 	audio.reset_stats()
 	var b_end := _make_battle(0)
 	b_end.defeats_left = 1
 	b_end._finish(false)
+	b_end._abandon_after_breach()
 	_check(audio.count_of(&"ui_ending") == 1 and audio.count_of(&"ui_battle_loss") == 0,
-		"Final defeat plays ui_ending and suppresses ui_battle_loss")
+		"Abandoning the campaign plays ui_ending")
 	b_end.free()
 
 	# Management view: bgm, open, page, choice, gong, generic button click

@@ -1,6 +1,6 @@
 extends RefCounted
 
-enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED }
+enum Stage { STORY, REGULAR, REPAIR, FORGE, UPGRADE, COMPLETE, BATTLE, FINISHED, DEFEAT }
 
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const CampaignStory := preload("res://Scripts/Combat/campaign_story.gd")
@@ -41,29 +41,29 @@ const OPTIONS := {
 	"regular": [
 		{
 			"id": "mobilize", "title": "积极备战", "description": "调集人手往炮台运弹，清点火药与备件。",
-			"yield": {"materials": 4, "research": 2, "ammo": {"round": 6, "chain": 9, "grape": 3}},
-			"bonus": {"ammo": {"round": 2}},
+			"yield": {"materials": 3, "research": 2, "light": 3, "ammo": {"round": 6, "chain": 9, "grape": 3}},
+			"bonus": {"light": 5},
 		},
 		{
 			"id": "rest", "title": "平安度日", "description": "暂停加派差役，让船户修网归家，点亮街巷。",
-			"yield": {"materials": 5, "research": 5, "light": 10, "ammo": {"round": 3, "chain": 5, "grape": 1}},
-			"bonus": {"research": 1},
+			"yield": {"materials": 5, "research": 5, "light": 5, "ammo": {"round": 3, "chain": 5, "grape": 1}},
+			"bonus": {"light": 5},
 		},
 		{
 			"id": "trade", "title": "大力经营", "description": "重开货仓与集市，召回歇业的商贩和手工匠。",
-			"yield": {"materials": 13, "research": 3, "ammo": {"round": 3, "chain": 5, "grape": 1}},
-			"bonus": {"materials": 2},
+			"yield": {"materials": 7, "research": 3, "light": 3, "ammo": {"round": 3, "chain": 5, "grape": 1}},
+			"bonus": {"light": 5},
 		},
 	],
 }
 
 const LIGHT_TIERS := [
 	{"id": "faint", "title": "渺茫", "minimum": 0, "recommendation": "mobilize",
-		"income": {"materials": 4, "research": 2, "ammo": {"round": 1, "chain": 1}}},
+		"income": {"materials": 4, "research": 2, "ammo": {"round": 2, "chain": 4, "grape": 1}}},
 	{"id": "warm", "title": "温和", "minimum": 35, "recommendation": "rest",
-		"income": {"materials": 7, "research": 3, "ammo": {"round": 2, "chain": 1, "grape": 1}}},
+		"income": {"materials": 6, "research": 3, "ammo": {"round": 3, "chain": 6, "grape": 1}}},
 	{"id": "bright", "title": "明亮", "minimum": 70, "recommendation": "trade",
-		"income": {"materials": 10, "research": 4, "ammo": {"round": 3, "chain": 2, "grape": 1}}},
+		"income": {"materials": 8, "research": 5, "ammo": {"round": 4, "chain": 8, "grape": 2}}},
 ]
 const DIFFICULTIES := {
 	"easy": {"light": 75, "defeats_left": 3, "fort_auto_repair": 32},
@@ -71,14 +71,13 @@ const DIFFICULTIES := {
 	"hard": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
 	"inferno": {"light": 45, "defeats_left": 1, "fort_auto_repair": 16},
 }
+const ENEMY_BOARDING_MULTIPLIERS := {"easy": 0.9, "normal": 1.0, "hard": 1.1, "inferno": 1.1}
 const INFERNO_DIFFICULTY := "inferno"
 const INFERNO_MIN_MULTIPLIER := 1.1
 const INFERNO_MAX_MULTIPLIER := 2.0
 const INFERNO_STEP := 0.1
 const INFERNO_DEFAULT_MULTIPLIER := 1.1
 const SETTINGS_PATH := "user://settings.cfg"
-const INFERNO_UNLOCK_SECTION := "progress"
-const INFERNO_UNLOCK_KEY := "inferno_unlocked"
 const SHIP_BASE_HP := {"hull": 100, "rigging": 60, "guns": 60, "rudder": 40, "ram": 40}
 const FORT_BASE_HP := 200
 const FORT_AUTO_REPAIR_BY_BATTLE: Dictionary[int, int] = {}
@@ -113,22 +112,6 @@ static func repair_cost(state: Dictionary) -> int:
 
 static func forge_batch_cost(state: Dictionary, count: int) -> int:
 	return scaled_cost(state, maxi(0, count) * FORGE_COST)
-
-
-static func is_inferno_unlocked(path: String = SETTINGS_PATH) -> bool:
-	var cfg := ConfigFile.new()
-	if cfg.load(path) != OK:
-		return false
-	return bool(cfg.get_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, false))
-
-
-static func unlock_inferno(path: String = SETTINGS_PATH) -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(path)
-	if bool(cfg.get_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, false)):
-		return
-	cfg.set_value(INFERNO_UNLOCK_SECTION, INFERNO_UNLOCK_KEY, true)
-	cfg.save(path)
 
 
 static func light_tier(light: int) -> Dictionary:

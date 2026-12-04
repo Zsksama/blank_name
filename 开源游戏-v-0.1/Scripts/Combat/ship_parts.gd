@@ -14,7 +14,7 @@ const PART_NAMES := ["帆", "舰体", "火器与弓手", "舵", "撞角", "后�
 const STANDARD_PARTS := [Part.SAIL, Part.HULL, Part.CANNON, Part.RUDDER, Part.RAM]
 const DAMAGE_THRESHOLD := 0.75
 const DESTROYED_THRESHOLD := 0.10
-const SPEED_MULTIPLIERS := [1.0, 0.7, 0.4]
+const SPEED_MULTIPLIERS := [1.0, 0.85, 0.65]
 const LANE_SWITCH_MULTIPLIERS := [1.0, 1.4, INF]
 const RAM_DAMAGE_MULTIPLIERS := [1.0, 0.5, 0.0]
 

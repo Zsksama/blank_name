@@ -25,8 +25,8 @@ const BRANCHES := {
 	]},
 	"A3": {"title": "火炮", "icon": "火", "tiers": [
 		{"cost": 2, "effects": {"fort_damage_pct": 10}},
-		{"cost": 2, "effects": {"fort_damage_pct": 10, "fort_range_pct": 10}},
-		{"cost": 3, "effects": {"fort_damage_pct": 10, "fort_range_pct": 10, "fort_cooldown_pct": 10}},
+		{"cost": 2, "effects": {"fort_damage_pct": 5, "fort_range_pct": 5}},
+		{"cost": 3, "effects": {"fort_damage_pct": 5, "fort_range_pct": 5}},
 	]},
 	"A4": {"title": "望楼·目力", "icon": "目", "tiers": [
 		{"cost": 2, "effects": {"watchtower_targets": 1}},
@@ -54,12 +54,12 @@ const BRANCHES := {
 	]},
 	"C1": {"title": "市集", "icon": "市", "tiers": [
 		{"cost": 1, "effects": {"entry_materials": 2}},
-		{"cost": 2, "effects": {"entry_materials": 3, "entry_light": 1}},
-		{"cost": 2, "effects": {"entry_materials": 4, "entry_light": 1}},
+		{"cost": 2, "effects": {"entry_materials": 2}},
+		{"cost": 2, "effects": {"entry_materials": 1, "entry_light": 2}},
 	]},
 	"C2": {"title": "招募匠户", "icon": "匠", "currency": "materials", "tiers": [
-		{"cost": 2, "research": 1}, {"cost": 4, "research": 2}, {"cost": 6, "research": 3},
-		{"cost": 7, "research": 4}, {"cost": 8, "research": 5},
+		{"cost": 3, "research": 1}, {"cost": 6, "research": 2}, {"cost": 9, "research": 3},
+		{"cost": 12, "research": 4}, {"cost": 15, "research": 5},
 	]},
 	"C3": {"title": "铸坊", "icon": "铸", "tiers": [
 		{"cost": 2, "effects": {"forge_yield_pct": 10}},

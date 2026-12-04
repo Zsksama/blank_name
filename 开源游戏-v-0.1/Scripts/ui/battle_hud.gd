@@ -36,7 +36,7 @@ class MoraleBackdrop extends Control:
 	var ratio := 1.0
 	var morale_floor := 0.0
 	var tint := Color("#f0a54e")
-	var bar_rect := Rect2(24, 56, 14, 152)
+	var bar_rect := Rect2(24, 56, 12, 154)
 	var _clock := 0.0
 
 	func _process(delta: float) -> void:
@@ -93,36 +93,16 @@ class MoraleBackdrop extends Control:
 			draw_line(Vector2(bar_rect.position.x - 5.0, my), Vector2(bar_rect.position.x - 1.5, my), tick_col, 1.2, true)
 			draw_line(Vector2(bar_rect.end.x + 1.5, my), Vector2(bar_rect.end.x + 5.0, my), tick_col, 1.2, true)
 
-		# Retreat threshold line (10%) with well-padded "溃" tag on left
+		# Well-padded "溃" tag on left of the 10% retreat threshold
 		var retreat_y := bar_rect.position.y + bar_rect.size.y * (1.0 - EnemyShip.RETREAT_MORALE_THRESHOLD)
 		var retreat_alpha := 0.45 if locked else 1.0
 		var retreat_col := Color("#ffe6a8", (0.85 + 0.15 * pulse) * retreat_alpha) if crit else Color("#f4c4a2", 0.88 * retreat_alpha)
-		var retreat_line_col := Color("#ff6a5c", (0.78 + 0.22 * pulse) * retreat_alpha) if crit else Color("#f0a287", 0.80 * retreat_alpha)
-		draw_line(Vector2(bar_rect.position.x - 5.0, retreat_y), Vector2(bar_rect.end.x + 6.0, retreat_y), retreat_line_col, 1.8 if crit else 1.4, true)
 		var font := ThemeDB.fallback_font
 		draw_string(font, Vector2(6.0, retreat_y + 4.0), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, Color("#0a141c", retreat_alpha))
 		draw_string(font, Vector2(5.0, retreat_y + 3.5), "溃", HORIZONTAL_ALIGNMENT_LEFT, 16.0, 11, retreat_col)
 
 		if locked:
-			var floor_y := bar_rect.position.y + bar_rect.size.y * (1.0 - clampf(morale_floor, 0.0, 1.0))
 			var lock_col := MORALE_LOCK.lightened(0.24 * pulse) if at_floor else MORALE_LOCK
-			# Sealed zone underneath the 15% boss morale floor
-			var sealed := Rect2(bar_rect.position.x, floor_y, bar_rect.size.x, maxf(0.0, bar_rect.end.y - floor_y))
-			draw_rect(sealed, Color("#2c1d13", 0.62 if at_floor else 0.40), true)
-			var stripe_y := floor_y + 4.0
-			while stripe_y < bar_rect.end.y - 1.0:
-				draw_line(Vector2(bar_rect.position.x + 1.5, stripe_y), Vector2(bar_rect.end.x - 1.5, stripe_y),
-					Color(lock_col, 0.42 if at_floor else 0.24), 1.0, true)
-				stripe_y += 4.5
-			# Brass floor stop clamp blocking morale from dropping to 10%
-			if at_floor:
-				draw_line(Vector2(bar_rect.position.x - 6.0, floor_y), Vector2(bar_rect.end.x + 6.0, floor_y),
-					Color(MORALE_LOCK, 0.28 + 0.24 * pulse), 4.4, true)
-			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y),
-				lock_col, 2.2 if at_floor else 1.8, true)
-			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.position.x - 5.5, floor_y - 3.5), lock_col, 1.6, true)
-			draw_line(Vector2(bar_rect.end.x + 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y - 3.5), lock_col, 1.6, true)
-
 			# Bottom lock compartment with brass padlock icon
 			var footer_top := 215.0
 			draw_line(Vector2(8.0, footer_top), Vector2(size.x - 8.0, footer_top), Color(lock_col, 0.55 if at_floor else 0.36), 1.0, true)
@@ -146,6 +126,52 @@ class MoraleBackdrop extends Control:
 		draw_rect(body, Color("#2a170e"), false, 0.9, true)
 		draw_circle(center + Vector2(0.0, -0.2), 1.0, Color("#1a100c"), true, -1.0, true)
 		draw_line(center + Vector2(0.0, 0.4), center + Vector2(0.0, 2.2), Color("#1a100c"), 1.0, true)
+
+
+class MoraleGaugeOverlay extends Control:
+	var ratio := 1.0
+	var morale_floor := 0.0
+	var bar_rect := Rect2(24, 56, 12, 154)
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta, TAU * 4.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var locked := morale_floor > 0.0
+		var at_floor := locked and ratio <= morale_floor + 0.001
+		var crit := not locked and ratio < EnemyShip.RETREAT_MORALE_THRESHOLD
+		var low := ratio < 0.30
+		var pulse := 0.5 + 0.5 * sin(_clock * (7.5 if crit else (4.6 if at_floor else (3.6 if low else 2.2))))
+
+		# Retreat threshold line (10%) drawn across the gauge track
+		var retreat_y := bar_rect.position.y + bar_rect.size.y * (1.0 - EnemyShip.RETREAT_MORALE_THRESHOLD)
+		var retreat_alpha := 0.45 if locked else 1.0
+		var retreat_line_col := Color("#ff6a5c", (0.78 + 0.22 * pulse) * retreat_alpha) if crit else Color("#f0a287", 0.80 * retreat_alpha)
+		draw_line(Vector2(bar_rect.position.x - 5.0, retreat_y), Vector2(bar_rect.end.x + 6.0, retreat_y), retreat_line_col, 1.8 if crit else 1.4, true)
+
+		if locked:
+			var floor_y := bar_rect.position.y + bar_rect.size.y * (1.0 - clampf(morale_floor, 0.0, 1.0))
+			var lock_col := MORALE_LOCK.lightened(0.24 * pulse) if at_floor else MORALE_LOCK
+			# Sealed zone underneath the 15% boss morale floor
+			var sealed := Rect2(bar_rect.position.x, floor_y, bar_rect.size.x, maxf(0.0, bar_rect.end.y - floor_y))
+			draw_rect(sealed, Color("#2c1d13", 0.46 if at_floor else 0.34), true)
+			var stripe_y := floor_y + 4.0
+			while stripe_y < bar_rect.end.y - 1.0:
+				draw_line(Vector2(bar_rect.position.x + 1.5, stripe_y), Vector2(bar_rect.end.x - 1.5, stripe_y),
+					Color(lock_col, 0.55 if at_floor else 0.36), 1.0, true)
+				stripe_y += 4.5
+			# Brass floor stop clamp blocking morale from dropping to 10%
+			if at_floor:
+				draw_line(Vector2(bar_rect.position.x - 6.0, floor_y), Vector2(bar_rect.end.x + 6.0, floor_y),
+					Color(MORALE_LOCK, 0.28 + 0.24 * pulse), 4.4, true)
+			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y),
+				lock_col, 2.2 if at_floor else 1.8, true)
+			draw_line(Vector2(bar_rect.position.x - 5.5, floor_y), Vector2(bar_rect.position.x - 5.5, floor_y - 3.5), lock_col, 1.6, true)
+			draw_line(Vector2(bar_rect.end.x + 5.5, floor_y), Vector2(bar_rect.end.x + 5.5, floor_y - 3.5), lock_col, 1.6, true)
 
 
 class MoralePennant extends Control:
@@ -305,6 +331,7 @@ var _fort_bar: ProgressBar
 var _fort_fill: StyleBoxFlat
 var _fort_level: Label
 var _morale_backdrop: MoraleBackdrop
+var _morale_overlay: MoraleGaugeOverlay
 var _morale_bar: ProgressBar
 var _morale_percent: Label
 var _morale_lock_tag: Label
@@ -444,6 +471,11 @@ func set_enemy_morale(ratio: float, morale_floor: float = 0.0) -> void:
 	_morale_backdrop.tint = tint
 	_morale_backdrop.offset_bottom = -3.0 + (MORALE_LOCKED_BACKING_HEIGHT if locked else MORALE_BACKING_HEIGHT)
 	_morale_backdrop.queue_redraw()
+	if _morale_overlay != null:
+		_morale_overlay.ratio = ratio
+		_morale_overlay.morale_floor = _morale_floor
+		_morale_overlay.offset_bottom = _morale_backdrop.offset_bottom
+		_morale_overlay.queue_redraw()
 	if _morale_lock_tag != null:
 		var floor_pct := roundi(_morale_floor * 100.0)
 		_morale_lock_tag.visible = locked
@@ -456,7 +488,8 @@ func set_enemy_morale(ratio: float, morale_floor: float = 0.0) -> void:
 	_morale_flag.tint = tint
 	_morale_flag.ratio = ratio
 	_morale_flag.locked_at_floor = at_floor
-	_morale_flag.position.y = _morale_bar.position.y + _morale_bar.size.y * (1.0 - _morale_bar.value) - 8.0
+	_morale_flag.position.y = maxf(_morale_bar.position.y - 4.0,
+		_morale_bar.position.y + _morale_bar.size.y * (1.0 - _morale_bar.value) - 6.5)
 	_morale_flag.queue_redraw()
 
 
@@ -583,17 +616,23 @@ func _build_battle_readouts() -> void:
 	_fort_fill = _fort_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
 
 	var morale := get_node("Morale") as Control
+	var backing_rect := Rect2(-8, -3, 72, MORALE_BACKING_HEIGHT)
+	var bar_local := Rect2(24, 56, 12, 154)
+	var bar_in_morale := Rect2(backing_rect.position + bar_local.position, bar_local.size)
 	_morale_backdrop = MoraleBackdrop.new()
-	_morale_backdrop.bar_rect = Rect2(24, 56, 12, 154)
-	_place(_morale_backdrop, morale, "Backing", Vector2.ZERO, Rect2(-8, -3, 72, MORALE_BACKING_HEIGHT))
+	_morale_backdrop.bar_rect = bar_local
+	_place(_morale_backdrop, morale, "Backing", Vector2.ZERO, backing_rect)
 	_label(morale, "Title", Vector2.ZERO, Rect2(-8, 1, 72, 22), 15, GOLD).text = "气焰"
 	_morale_percent = _label(morale, "Percent", Vector2.ZERO, Rect2(-8, 23, 72, 23), 16)
-	_morale_bar = _bar(morale, "Bar", Rect2(24, 56, 12, 154), MORALE_MID)
+	_morale_bar = _bar(morale, "Bar", bar_in_morale, MORALE_MID)
 	_morale_fill = _morale_bar.get_theme_stylebox(&"fill") as StyleBoxFlat
+	_morale_overlay = MoraleGaugeOverlay.new()
+	_morale_overlay.bar_rect = bar_local
+	_place(_morale_overlay, morale, "GaugeOverlay", Vector2.ZERO, backing_rect)
 	_morale_lock_tag = _label(morale, "LockTag", Vector2.ZERO, Rect2(10, 215, 48, 20), 11, MORALE_LOCK)
 	_morale_lock_tag.hide()
 	_morale_flag = MoralePennant.new()
-	_place(_morale_flag, morale, "Flag", Vector2.ZERO, Rect2(33, 48, 28, 18))
+	_place(_morale_flag, morale, "Flag", Vector2.ZERO, Rect2(bar_in_morale.end.x + 2.0, bar_in_morale.position.y - 4.0, 28, 18))
 
 
 func _build_weapons() -> void:

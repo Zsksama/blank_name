@@ -90,6 +90,7 @@ var _end_y := 0.0
 var _root: Control
 var _viewport_clip: Control
 var _content: VBoxContainer
+var _credit_lines: Array[Label] = []
 var _ending_caption: Label
 var _skip_button: Button
 var _hint_label: Label
@@ -155,6 +156,7 @@ func _build_ui() -> void:
 			var line := _make_label(entry, 17, CREAM)
 			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			block.add_child(line)
+			_credit_lines.append(line)
 		_content.add_child(block)
 		_content.add_child(_make_spacer(14.0))
 
@@ -370,6 +372,9 @@ func _recompute_bounds(reset_to_start: bool) -> void:
 
 func _apply_scroll() -> void:
 	_content.position.y = _scroll_y
+	var bottom := _viewport_clip.get_global_rect().end.y
+	for line in _credit_lines:
+		line.modulate.a = smoothstep(0.0, 88.0, bottom - line.global_position.y)
 
 
 func _make_label(text: String, font_size: int, color: Color, variation: StringName = &"") -> Label:

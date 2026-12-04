@@ -6,6 +6,7 @@
 [ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_sail_fore.png" id="4_sail"]
 [ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_hull.png" id="5_hull"]
 [ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_sail_aft.png" id="6_aft"]
+[ext_resource type="Texture2D" path="res://Assets/Art/Characters/Enemy/bosschuan_flags.png" id="7_flags"]
 
 [resource]
 script = ExtResource("1_config")
@@ -17,6 +18,7 @@ sprite = ExtResource("3_art")
 sail_sheet = ExtResource("4_sail")
 hull_sprite = ExtResource("5_hull")
 second_sail_sheet = ExtResource("6_aft")
+flag_sheet = ExtResource("7_flags")
 size = Vector2(176, 132)
 tint = Color(1, 1, 1, 1)
 sprite_faces_left = true

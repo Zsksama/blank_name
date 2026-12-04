@@ -46,7 +46,8 @@ var _state_bar: HBoxContainer
 var _state_buttons: Array[Button] = []
 var _caption_label: Label
 var _fort_atlases: Array[AtlasTexture] = []
-var _player_frames: Array[AtlasTexture] = []
+var _player_frames: Array = []
+var _player_wind_row := 0
 
 
 func _ready() -> void:
@@ -198,12 +199,16 @@ func _build_cached_atlases() -> void:
 		atlas.region = spec[1]
 		atlas.filter_clip = true
 		_fort_atlases.append(atlas)
+	var player_rows := maxi(1, int(PLAYER_SAILS.get_height() / 64.0))
 	for i in range(3):
-		var frame := AtlasTexture.new()
-		frame.atlas = PLAYER_SAILS
-		frame.region = Rect2(i * 64, 0, 64, 64)
-		frame.filter_clip = true
-		_player_frames.append(frame)
+		var state_rows: Array[AtlasTexture] = []
+		for row in range(player_rows):
+			var frame := AtlasTexture.new()
+			frame.atlas = PLAYER_SAILS
+			frame.region = Rect2(i * 64, row * 64, 64, 64)
+			frame.filter_clip = true
+			state_rows.append(frame)
+		_player_frames.append(state_rows)
 
 
 func _build_state_buttons(labels: Array) -> void:
@@ -240,7 +245,8 @@ func _apply_state(index: int) -> void:
 		if parts.has_part(ShipParts.Part.SECOND_SAIL):
 			parts.set_hp(ShipParts.Part.SECOND_SAIL, parts.max_hp(ShipParts.Part.SECOND_SAIL) * ratio)
 	elif _visual_key == "parts" and is_instance_valid(_player_sprite):
-		_player_sprite.texture = _player_frames[_state_index]
+		var rows: Array = _player_frames[_state_index]
+		_player_sprite.texture = rows[_player_wind_row % rows.size()]
 	queue_redraw()
 
 
@@ -258,7 +264,7 @@ func _spawn_player_demo() -> void:
 	_player_demo.name = "PlayerDemo"
 	_player_demo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_player_sprite = Sprite2D.new()
-	_player_sprite.texture = _player_frames[0]
+	_player_sprite.texture = _player_frames[0][0]
 	_player_demo.add_child(_player_sprite)
 	_player_oars = PlayerOars.new()
 	_player_sprite.add_child(_player_oars)
@@ -328,6 +334,14 @@ func _process(delta: float) -> void:
 		large.scale = Vector2.ONE * 1.95
 		large.horizontal_speed = -10.0
 
+	if is_instance_valid(_player_sprite) and not _player_frames.is_empty():
+		var p_state := _state_index if _visual_key == "parts" else 0
+		var p_rows: Array = _player_frames[clampi(p_state, 0, _player_frames.size() - 1)]
+		var p_fps := 5.2 if _visual_key == "lanes" else 3.4
+		var next_row := int(floor(_clock * p_fps)) % p_rows.size()
+		if next_row != _player_wind_row:
+			_player_wind_row = next_row
+			_player_sprite.texture = p_rows[_player_wind_row]
 	queue_redraw()
 
 
@@ -661,7 +675,7 @@ func _draw_glossary_overlay(view: Vector2) -> void:
 	var fh := view.y * 0.82
 	var fw := fh * (112.0 / 360.0)
 	draw_texture_rect(_fort_atlases[0], Rect2(view.x * 0.12, view.y - fh - 12.0, fw, fh), false)
-	draw_texture_rect(_player_frames[0], Rect2(view.x * 0.56, view.y * 0.24, 118.0, 118.0), false)
+	draw_texture_rect(_player_frames[0][0], Rect2(view.x * 0.56, view.y * 0.24, 118.0, 118.0), false)
 	var callouts := [
 		[Vector2(view.x * 0.12 + fw * 0.82, view.y * 0.34), Vector2(view.x * 0.30, view.y * 0.26), "敌台 · 雉堞"],
 		[Vector2(view.x * 0.12 + fw * 0.86, view.y * 0.56), Vector2(view.x * 0.30, view.y * 0.54), "铳眼 · 水门"],

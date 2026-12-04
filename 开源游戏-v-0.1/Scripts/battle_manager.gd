@@ -28,7 +28,6 @@ const FORT_LIGHT_LOSS := [8, 12, 25]
 const MAX_TURRETS := 7
 const MORALE_DROP_TIME := 2.0
 const BOSS_MORALE_FLOOR := 0.15
-const BOARDING_DIFFICULTY := {"easy": 0.9, "normal": 1.0, "hard": 1.1, "inferno": 1.1}
 const BOARDING_NOTICE_DISTANCE := 24.0
 const BARRAGE_SHIP_REACH := 16.0
 const BARRAGE_WALL_REACH := 64.0
@@ -171,6 +170,7 @@ var _slow_until_usec := 0
 var _normal_time_scale := 1.0
 var _parts_destroyed := 0
 var _boarding_wins := 0
+var _battle_seconds := 0.0
 var _difficulty_overridden := false
 var _cost_multiplier_overridden := false
 var _hull_multiplier_overridden := false
@@ -237,12 +237,20 @@ func _ready() -> void:
 func _save_opening_checkpoint() -> Error:
 	if not campaign_autosave:
 		return OK
-	var error := CampaignSave.write(_opening_checkpoint, replace_autosave_on_open)
+	var checkpoint := _opening_checkpoint.duplicate()
+	if checkpoint.has("battle_time_ms") and not _settled:
+		checkpoint.battle_time_ms += roundi(_battle_seconds * 1000.0)
+	var error := CampaignSave.write(checkpoint, replace_autosave_on_open)
 	if error == OK:
 		replace_autosave_on_open = false
 	else:
 		push_warning("战役自动存档失败（%d）" % error)
 	return error
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _settled and _opening_checkpoint.has("battle_time_ms"):
+		_save_opening_checkpoint()
 
 
 func _exit_tree() -> void:
@@ -323,6 +331,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if is_over:
 		return
+	if difficulty == ManagementRules.INFERNO_DIFFICULTY and not _boss_entrance_in_progress:
+		_battle_seconds += 1.0 / Engine.physics_ticks_per_second
 
 	_advance_morale(delta)
 	_begin_retreat_if_needed()
@@ -432,7 +442,7 @@ func spawn_enemy(
 	ship.config = config if config != null else enemy_config
 	var power_variance := absf(ship.config.boarding_power_variance)
 	ship.boarding_power = maxf(0.0, ship.config.boarding_power + _rng.randf_range(-power_variance, power_variance)) \
-		* float(BOARDING_DIFFICULTY.get(_battle_start.difficulty, 1.0))
+		* float(ManagementRules.ENEMY_BOARDING_MULTIPLIERS[_battle_start.difficulty])
 	ship.hull_hp_multiplier = float(_battle_start.get("enemy_hull_multiplier", 1.0))
 	ship.lanes = _lanes
 	ship.speed_cap = _player.move_speed
@@ -982,47 +992,74 @@ func _finish(won: bool) -> void:
 	_hud.stop_battle_notices()
 	if not is_over:
 		_freeze_combat()
-	if not won:
-		defeats_left = maxi(0, defeats_left - 1)
-	if not management_session.enter_rest(_build_result(won)):
+	var result := _build_result(won)
+	if not management_session.enter_rest(result):
 		push_error("经营会话拒绝战果，无法继续结算")
 		return
+	if not won:
+		_banner.text = ""
+		if campaign_autosave:
+			_opening_checkpoint = management_session.battle_checkpoint()
+			_save_opening_checkpoint()
+		_open_dialogue()
+		_dialogue.open_breach(defeats_left, _battle_start.battle_id == ManagementRules.CAMPAIGN_BATTLES)
+		on_battle_finished.emit(false, true)
+		return
+	if campaign_autosave and _opening_checkpoint.has("battle_time_ms"):
+		# Leaving port before settlement resumes this opening and replays the fight.
+		_opening_checkpoint.battle_time_ms += result.battle_time_ms
+		_save_opening_checkpoint()
+	on_battle_finished.emit(true, false)
+	_complete_battle(true)
+
+
+func _continue_after_breach() -> void:
+	if not management_session.continue_after_defeat():
+		return
+	defeats_left = management_session.get_state().defeats_left
+	_dialogue.hide()
+	_complete_battle(true, true)
+
+
+func _abandon_after_breach() -> void:
+	if management_session.abandon_after_defeat():
+		_complete_battle(false)
+
+
+func _complete_battle(won: bool, held_by_militia: bool = false) -> void:
 	var reached_ending := management_session.is_finished()
-	if reached_ending and won and _battle_start.difficulty == "hard":
-		ManagementRules.unlock_inferno()
 	_banner.text = "" if reached_ending else "守住了！"
 	_banner.add_theme_color_override("font_color", Color(0.85, 0.78, 0.45) if won else Color(0.72, 0.3, 0.28))
 	_refresh_status()
 	GameAudio.duck_music(-11.0, 2.6)
 	if reached_ending:
 		GameAudio.play(&"ui_ending")
-	else:
-		GameAudio.play(&"ui_battle_win")
-	on_battle_finished.emit(won, not won)
-	if reached_ending:
-		var can_retry := management_session.can_retry_defeat()
-		if campaign_autosave and can_retry:
-			if CampaignSave.write(management_session.battle_checkpoint()) != OK:
-				push_warning("无法保存重守此战的进度")
-		if story_enabled:
+		if campaign_autosave:
+			var result := management_session.inferno_result()
+			if not result.is_empty() and CampaignSave.record_inferno_best(result) != OK:
+				push_warning("无法保存炼狱最好成绩")
+		if story_enabled or not won:
 			var ending := CampaignStory.ending(management_session.get_ending())
 			_ending_title = ending.title
 			var report := management_session.get_battle_report()
-			ending.pages.append("战报\n沉敌数 %d　破坏部位数 %d　接舷胜场 %d" % [
-				report.enemies_sunk, report.parts_destroyed, report.boarding_wins])
+			var report_page := "战报\n沉敌数 %d　破坏部位数 %d　接舷胜场 %d" % [
+				report.enemies_sunk, report.parts_destroyed, report.boarding_wins]
+			var pages: PackedStringArray = ending.pages if story_enabled else PackedStringArray()
+			pages.append(report_page)
 			_open_dialogue()
-			_dialogue.open_ending(ending.title, ending.pages, can_retry, won)
+			_dialogue.open_ending(ending.title, pages, not won)
 		else:
 			_on_ending_finished()
 		ending_reached.emit()
 		return
-	if won and not _player.combat.parts.is_sunk():
+	GameAudio.play(&"ui_battle_win")
+	if not held_by_militia and not _player.combat.parts.is_sunk():
 		var width := _player.combat.size.x
 		var return_time := minf(end_delay, gate_launch_time)
 		_player.sail_back_to_gate(water_gate_lane, _gate_approach(width), _gate_passage(),
 			_gate_berth(width), return_time)
 		_animate_gate_for_return(return_time)
-	refresh_after_end(won)
+	refresh_after_end(not held_by_militia)
 
 
 func _open_dialogue() -> void:
@@ -1032,8 +1069,11 @@ func _open_dialogue() -> void:
 	_dialogue.name = "CampaignDialogue"
 	_dialogue.intro_finished.connect(_on_briefing_finished)
 	_dialogue.ending_finished.connect(_on_ending_finished)
-	_dialogue.restart_requested.connect(_restart_campaign.bind(false))
-	_dialogue.retry_requested.connect(_restart_campaign.bind(true))
+	_dialogue.continue_after_breach_requested.connect(_continue_after_breach)
+	_dialogue.retry_requested.connect(_replay_battle)
+	_dialogue.abandon_requested.connect(_abandon_after_breach)
+	_dialogue.main_menu_requested.connect(_leave_after_ending.bind("res://Scenes/main_menu.tscn"))
+	_dialogue.codex_requested.connect(_leave_after_ending.bind("res://Scenes/codex.tscn"))
 	add_child(_dialogue)
 
 
@@ -1051,11 +1091,11 @@ func _on_briefing_finished() -> void:
 
 
 func _on_ending_finished() -> void:
-	if campaign_autosave and not management_session.can_retry_defeat():
+	if campaign_autosave:
 		var error := CampaignSave.clear()
 		if error != OK:
 			push_warning("无法清除已结束的战役存档（%d）" % error)
-	if story_enabled and not management_session.can_retry_defeat():
+	if story_enabled and management_session.get_ending() != "breach":
 		_open_credits()
 
 
@@ -1063,13 +1103,13 @@ func _open_credits() -> void:
 	if _credits == null:
 		_credits = CreditsRoll.new()
 		_credits.name = "CreditsRoll"
-		_credits.main_menu_requested.connect(_leave_after_credits.bind("res://Scenes/main_menu.tscn"))
-		_credits.codex_requested.connect(_leave_after_credits.bind("res://Scenes/codex.tscn"))
+		_credits.main_menu_requested.connect(_leave_after_ending.bind("res://Scenes/main_menu.tscn"))
+		_credits.codex_requested.connect(_leave_after_ending.bind("res://Scenes/codex.tscn"))
 		add_child(_credits)
 	_credits.start_roll(_ending_title)
 
 
-func _leave_after_credits(scene_path: String) -> void:
+func _leave_after_ending(scene_path: String) -> void:
 	var tree := get_tree()
 	if tree == null:
 		return
@@ -1078,25 +1118,22 @@ func _leave_after_credits(scene_path: String) -> void:
 	tree.change_scene_to_file(scene_path)
 
 
-func _restart_campaign(retry: bool) -> void:
+func _replay_battle() -> void:
+	if not management_session.can_retry_defeat():
+		return
 	var packed := load(scene_file_path) as PackedScene
 	if packed == null:
 		return
+	var session := management_session
 	var next := packed.instantiate()
-	next.difficulty = _battle_start.difficulty
-	next.cost_multiplier = float(_battle_start.get("cost_multiplier", 1.0))
-	next.enemy_hull_multiplier = float(_battle_start.get("enemy_hull_multiplier", 1.0))
 	next.story_enabled = story_enabled
 	next.campaign_autosave = campaign_autosave
-	next.replace_autosave_on_open = not retry
-	if retry:
-		if management_session.retry_defeat().is_empty():
-			next.free()
-			return
-		next.management_session = management_session
+	next.management_session = session
 	if get_tree().change_scene_to_node(next) != OK:
 		next.free()
 		push_error("无法重新进入战斗场景")
+		return
+	session.retry_defeat()
 
 
 func active_management_view() -> Control:
@@ -1184,8 +1221,7 @@ func _apply_battle_start() -> void:
 		turret_lanes.append(water_gate_lane)
 	turret_damage *= 1.0 + upgrades.get("fort_damage_pct", 0) / 100.0
 	turret_fire_range *= 1.0 + upgrades.get("fort_range_pct", 0) / 100.0
-	turret_fire_interval *= (1.0 - upgrades.get("fort_cooldown_pct", 0) / 100.0) \
-		* (1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0)
+	turret_fire_interval *= 1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0
 	_player.move_speed += upgrades.get("ship_speed", 0)
 	_player.lane_switch_time -= upgrades.get("lane_switch_ms", 0) / 1000.0
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, upgrades.get("boarding_power", 0))
@@ -1246,6 +1282,7 @@ func _build_result(won: bool) -> Dictionary:
 		"battle_id": _battle_start.battle_id, "won": won,
 		"light": lamp_value, "defeats_left": defeats_left, "ammo": _ammo_snapshot(),
 		"fort_hp": roundi(fort_cap * fortress_hp / maxf(fortress_hp_cap, 1.0)), "ship_hp": ship_hp,
+		"battle_time_ms": roundi(_battle_seconds * 1000.0),
 		"battle_report": {"enemies_sunk": kills, "parts_destroyed": _parts_destroyed, "boarding_wins": _boarding_wins},
 	}
 

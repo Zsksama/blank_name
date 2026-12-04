@@ -167,7 +167,7 @@ func _description(branch: String, rank: int) -> String:
 		"B3":
 			var details := "基础乡兵战力 %d → %d" % [100 + before.get("boarding_power", 0), 100 + after.boarding_power]
 			if after.has("defeats_left"):
-				details += "\n重守余量 +0 → +%d 次" % after.defeats_left
+				details += "\n失败兜底次数 +%d" % after.defeats_left
 			return details
 		"C1":
 			var details := "每次入港额外材料 +%d → +%d" % [before.get("entry_materials", 0), after.entry_materials]
@@ -193,8 +193,6 @@ func _fort_gun_description(before: Dictionary, after: Dictionary, rank: int) -> 
 			Upgrades.FORT_BASE_RANGE * (1.0 + before.get("fort_range_pct", 0) / 100.0),
 			Upgrades.FORT_BASE_RANGE * (1.0 + after.fort_range_pct / 100.0),
 		]
-	if after.has("fort_cooldown_pct"):
-		details += "\n射击间隔缩为升级前的 %d%%" % (100 - after.fort_cooldown_pct)
 	return details
 
 

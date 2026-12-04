@@ -320,6 +320,11 @@ func _test_morale() -> void:
 	_check(flag != null and flag.position.y > flag_y, "The pennant follows the declining morale")
 	var lock_tag := battle.get_node_or_null("HUD/Morale/LockTag") as Label
 	var morale_backing := battle.get_node_or_null("HUD/Morale/Backing") as Control
+	var morale_overlay := battle.get_node_or_null("HUD/Morale/GaugeOverlay") as Control
+	var expected_bar_rect := Rect2(morale_backing.position + morale_backing.bar_rect.position, morale_backing.bar_rect.size)
+	_check(morale_overlay != null and bar.position.is_equal_approx(expected_bar_rect.position)
+		and bar.size.is_equal_approx(expected_bar_rect.size),
+		"The morale bar sits strictly inside its recessed backing frame with zero offset")
 	_check(lock_tag != null and not lock_tag.visible and morale_backing != null
 		and is_equal_approx(morale_backing.morale_floor, 0.0),
 		"Non-boss battles keep the morale floor lock indicator hidden")

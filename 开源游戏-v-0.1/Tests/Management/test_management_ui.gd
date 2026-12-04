@@ -42,7 +42,7 @@ func _check_upgrade_costs() -> void:
 	var prices := {
 		"A1": [2, 4, 4], "A2": [2, 3], "A3": [2, 2, 3], "A4": [2, 2, 3], "A5": [2, 2, 3],
 		"B1": [1, 2, 2], "B2": [2, 2], "B3": [2, 2, 3],
-		"C1": [1, 2, 2], "C2": [2, 4, 6, 7, 8], "C3": [2, 2, 3], "C4": [1, 2],
+		"C1": [1, 2, 2], "C2": [3, 6, 9, 12, 15], "C3": [2, 2, 3], "C4": [1, 2],
 	}
 	var research_total := 0
 	for branch in prices:
@@ -126,7 +126,7 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		"Regular management stage switches to its market wharf illustration")
 	var rest := _button(view, "rest")
 	await _click(rest)
-	_check(session.get_stage() == 1 and rest.button_pressed and session.get_state().materials == 13,
+	_check(session.get_stage() == 1 and rest.button_pressed and session.get_state().materials == 12,
 		"A real single click selects without settling")
 	var previous := _button(view, "PreviousEvent")
 	var next := _button(view, "NextEvent")
@@ -176,11 +176,11 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 			"The previous arrow opens the completed story for reading")
 		await _click(next)
 		rest = _button(view, "rest")
-		_check(session.get_selection() == "trade" and session.get_state().materials == 13,
+		_check(session.get_selection() == "trade" and session.get_state().materials == 12,
 			"The next arrow returns to management without claiming the story reward twice")
 	await _click(rest)
 	await _click(rest, true)
-	_check(session.get_stage() == 2 and session.get_state().materials == 18, "A real double-click confirms and advances once")
+	_check(session.get_stage() == 2 and session.get_state().materials == 17, "A real double-click confirms and advances once")
 	_check(ledger == view.get_node("%LedgerBody") and supplies == view.get_node("%Supplies")
 		and compass.is_visible_in_tree() and ledger.text.contains("民意加成"), "Persistent UI remains and posts the bonus live")
 	_check(view.get_node("%Feedback").get_child_count() > 0, "Resource changes produce top-bar flytext")
@@ -193,10 +193,10 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(hammer != null and hammer.is_playing() and hammer.sprite_frames.get_frame_count(&"default") == 4,
 		"A click plays the four delivered hammer frames")
 	await _click(repair, true)
-	_check(session.get_stage() == 2 and session.get_state().ship_hp.hull == 86 and session.get_state().materials == 16,
+	_check(session.get_stage() == 2 and session.get_state().ship_hp.hull == 86 and session.get_state().materials == 15,
 		"A double click repairs twice without advancing out of repair")
 	await _click(_button(view, "RepairFort"))
-	_check(session.get_state().fort_hp == 146 and session.get_state().materials == 15,
+	_check(session.get_state().fort_hp == 146 and session.get_state().materials == 14,
 		"The other silhouette repairs the fort")
 
 	await _click(next if next != null else start)
@@ -259,10 +259,10 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2
 		and ledger.text.contains("船体") and departures.is_empty(), "A purchase applies instantly and opens the next rank without leaving")
 	await _click(fort)
-	_check(session.get_state().fort_level == 2 and session.get_state().research == 7,
+	_check(session.get_state().fort_level == 2 and session.get_state().research == 6,
 		"The player can buy on the other branch in the same opportunity")
 	await _click(artisan)
-	_check(session.get_state().research == 8 and session.get_state().materials == 10,
+	_check(session.get_state().research == 7 and session.get_state().materials == 8,
 		"An artisan node spends materials and makes research immediately available")
 	await _click(previous)
 	_check(session.get_stage() == 4 and not _button(view, "ForgeButton").is_visible_in_tree()

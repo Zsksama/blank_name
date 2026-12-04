@@ -5,6 +5,7 @@ const Rules := preload("res://Scripts/Management/management_rules.gd")
 const Upgrades := preload("res://Scripts/Management/management_upgrades.gd")
 const SAVE_PATH := "user://save_auto.json"
 const BACKUP_PATH := SAVE_PATH + ".bak"
+const INFERNO_BEST_PATH := "user://inferno_best.cfg"
 const VERSION := 1
 const MAX_FILE_BYTES := 256 * 1024
 const MAX_AMOUNT := 2147483647
@@ -68,6 +69,42 @@ static func clear() -> Error:
 	return _remove_file(SAVE_PATH)
 
 
+static func load_inferno_best() -> Dictionary:
+	var file := ConfigFile.new()
+	if file.load(INFERNO_BEST_PATH) != OK:
+		return {}
+	var result := {
+		"battle_id": file.get_value("best", "battle_id", 0),
+		"battle_time_ms": file.get_value("best", "battle_time_ms", -1),
+		"light": file.get_value("best", "light", -1),
+	}
+	return result if _valid_inferno_result(result) else {}
+
+
+static func record_inferno_best(result: Dictionary) -> Error:
+	if not _valid_inferno_result(result):
+		return ERR_INVALID_DATA
+	var best := load_inferno_best()
+	if not best.is_empty() and (result.battle_id < best.battle_id
+		or (result.battle_id == best.battle_id and result.battle_time_ms >= best.battle_time_ms)):
+		return OK
+	var file := ConfigFile.new()
+	for key in ["battle_id", "battle_time_ms", "light"]:
+		file.set_value("best", key, result[key])
+	var temp_path := "%s.%d.tmp" % [INFERNO_BEST_PATH, OS.get_process_id()]
+	var error := file.save(temp_path)
+	if error == OK:
+		error = _rename(temp_path, INFERNO_BEST_PATH)
+	if error != OK:
+		_remove_file(temp_path)
+	return error
+
+
+static func _valid_inferno_result(result: Dictionary) -> bool:
+	return _amount(result.get("battle_id"), Rules.CAMPAIGN_BATTLES) and result.battle_id > 0 \
+		and _amount(result.get("battle_time_ms")) and _amount(result.get("light"), 100)
+
+
 static func _read_checkpoint(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > MAX_FILE_BYTES:
@@ -110,6 +147,8 @@ static func _valid_checkpoint(checkpoint: Dictionary) -> bool:
 	if not _valid_state(state) or ledger.size() != state.day:
 		return false
 	if not _amount(checkpoint.get("auto_fort_repair"), state.fort_hp):
+		return false
+	if not _amount(checkpoint.get("battle_time_ms", 0)):
 		return false
 	for flag in ["story_enabled", "previous_fort_breach", "fort_breached_this_battle"]:
 		if checkpoint.get(flag) is not bool:

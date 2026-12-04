@@ -15,6 +15,7 @@ const MAX_SPEED := 24.0
 @export var sail_sheet: Texture2D = preload("res://Assets/Art/Characters/Enemy/putongchuan_sails.png")
 @export var hull_sprite: Texture2D
 @export var second_sail_sheet: Texture2D
+@export var flag_sheet: Texture2D
 @export var size := Vector2(80.0, 80.0)
 @export var tint := Color.WHITE
 @export var sprite_faces_left := true

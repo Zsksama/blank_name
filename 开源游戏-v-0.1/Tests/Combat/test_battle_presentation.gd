@@ -115,13 +115,19 @@ func _test_ship_wake_and_wreck() -> void:
 	var wake := art.get_node_or_null("Wake") as Node2D
 	var trail := wake.get_node_or_null("SternTrail") as AnimatedSprite2D if wake != null else null
 	_check(trail != null and trail.visible and trail.is_playing(), "A moving player ship plays the existing stern trail")
-	var motion := art.material as ShaderMaterial
-	if motion != null:
-		var before: float = motion.get_shader_parameter(&"wind_time")
-		player._process(0.2)
-		_check(float(motion.get_shader_parameter(&"wind_time")) > before, "The existing sails and pennant animate while moving")
-	else:
-		_check(false, "The existing sails and pennant animate while moving")
+	_check(art.material == null, "The player ship uses crisp sprite frames without whole-ship shader distortion")
+	var frame0 := art.texture as AtlasTexture
+	var move_y_before := frame0.region.position.y if frame0 != null else -1.0
+	player._process(0.25)
+	var frame1 := art.texture as AtlasTexture
+	_check(frame1 != null and frame1.region.position.y != move_y_before,
+		"The player sail and flags advance through pixel-art frames while moving")
+	player.velocity = Vector2.ZERO
+	var idle_y_before := frame1.region.position.y if frame1 != null else -1.0
+	player._process(0.45)
+	var frame2 := art.texture as AtlasTexture
+	_check(frame2 != null and frame2.region.position.y != idle_y_before,
+		"The player sail and flags continue animating gently while stopped")
 	player.combat.parts.set_hp(ShipParts.Part.SAIL, 39.0)
 	var torn := art.texture as AtlasTexture
 	player.combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)

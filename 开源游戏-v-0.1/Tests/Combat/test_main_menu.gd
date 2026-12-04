@@ -29,7 +29,7 @@ func _run() -> void:
 	await _test_settings_persistence()
 	await _test_difficulty_wiring_and_three_tiers()
 	await _test_external_difficulty_override()
-	await _test_inferno_unlock_ui_and_enemy_hull()
+	await _test_inferno_ui_and_enemy_hull()
 	_restore_settings()
 	var audio := GameAudio.shared()
 	if audio != null:
@@ -105,6 +105,7 @@ func _test_menu_structure_and_modals() -> void:
 
 	# Difficulty modal: default normal, cancel returns cleanly
 	start_btn.pressed.emit()
+	_check((menu.get_node("%DifficultyPanel") as Control).modulate.a < 1.0, "The difficulty panel fades in")
 	await process_frame
 	var diff_panel := menu.get_node("%DifficultyPanel") as Control
 	var diff_normal := menu.get_node("%DifficultyNormal") as Button
@@ -253,12 +254,11 @@ func _test_external_difficulty_override() -> void:
 		await process_frame
 
 
-func _test_inferno_unlock_ui_and_enemy_hull() -> void:
-	# 1. Locked by default: button is hidden (not greyed out), normal clear does not unlock.
+func _test_inferno_ui_and_enemy_hull() -> void:
+	# An old settings file may still contain the unlock flag.
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	if cfg.has_section_key("progress", "inferno_unlocked"):
-		cfg.erase_section_key("progress", "inferno_unlocked")
+	cfg.set_value("progress", "inferno_unlocked", false)
 	cfg.save(SETTINGS_PATH)
 
 	var menu := MAIN_MENU.instantiate() as Control
@@ -268,61 +268,23 @@ func _test_inferno_unlock_ui_and_enemy_hull() -> void:
 	await process_frame
 	var inferno_btn := menu.get_node("%DifficultyInferno") as Button
 	var inferno_box := menu.get_node("%InfernoSettings") as Control
-	_check(not inferno_btn.visible and not inferno_box.visible,
-		"Inferno difficulty is hidden before clearing 警年 (hard)")
-	menu.free()
-	await process_frame
-
-	# Clearing battle 7 on normal must NOT unlock inferno.
-	var normal_clear := BATTLE.instantiate() as Node2D
-	normal_clear.show_opening_dialogue = false
-	normal_clear.story_enabled = false
-	normal_clear.gate_launch_time = 0.0
-	normal_clear.end_delay = 0.0
-	normal_clear.spawn_interval_range = Vector2(9999, 9999)
-	var normal_session = preload("res://Scripts/Management/management_session.gd").new("normal", 7)
-	normal_clear.management_session = normal_session
-	root.add_child(normal_clear)
-	normal_clear.set_physics_process(false)
-	normal_clear._finish(true)
-	_check(not ManagementRules.is_inferno_unlocked(SETTINGS_PATH),
-		"Clearing 7th battle on 常年 (normal) does not unlock Inferno")
-	normal_clear.free()
-	await process_frame
-
-	# Clearing battle 7 on hard MUST unlock inferno.
-	var hard_clear := BATTLE.instantiate() as Node2D
-	hard_clear.show_opening_dialogue = false
-	hard_clear.story_enabled = false
-	hard_clear.gate_launch_time = 0.0
-	hard_clear.end_delay = 0.0
-	hard_clear.spawn_interval_range = Vector2(9999, 9999)
-	var hard_session = preload("res://Scripts/Management/management_session.gd").new("hard", 7)
-	hard_clear.management_session = hard_session
-	root.add_child(hard_clear)
-	hard_clear.set_physics_process(false)
-	hard_clear._finish(true)
-	_check(ManagementRules.is_inferno_unlocked(SETTINGS_PATH),
-		"Clearing 7th battle on 警年 (hard) unlocks Inferno permanently")
-	hard_clear.free()
-	await process_frame
-
-	# 2. Unlocked menu UI: 4th option visible, two 1.1-2.0 step 0.1 sliders default 1.1, fits 1280x720.
-	menu = MAIN_MENU.instantiate() as Control
-	root.add_child(menu)
-	await process_frame
+	_check(inferno_btn.visible and not inferno_btn.disabled and not inferno_box.visible,
+		"Inferno remains selectable even with an old locked settings flag")
+	for tier in ["Easy", "Normal", "Hard", "Inferno"]:
+		var button := menu.get_node("%Difficulty" + tier) as Button
+		var details := menu.get_node("%Difficulty" + tier + "Details") as Label
+		_check(details.global_position.x >= button.get_global_rect().end.x and details.text.contains("初始灯火")
+			and details.text.contains("兜底次数") and details.text.contains("开战自动修堡")
+			and details.text.contains("出怪预算") and details.text.contains("敌方接舷战力"),
+			"The %s difficulty lists all settings to the right of its button" % tier)
+	var advice := menu.find_child("InfernoAdvice", true, false) as Label
+	_check(advice.text == "建议先通关警年" and advice.is_visible_in_tree(), "Inferno displays its recommendation")
 	menu.size = Vector2(1280, 720)
 	await process_frame
-	(menu.get_node("%Start") as Button).pressed.emit()
-	await process_frame
-	inferno_btn = menu.get_node("%DifficultyInferno") as Button
-	inferno_box = menu.get_node("%InfernoSettings") as Control
 	var cost_slider := menu.get_node("%InfernoCostSlider") as HSlider
 	var hull_slider := menu.get_node("%InfernoHullSlider") as HSlider
 	var cost_label := menu.get_node("%InfernoCostValue") as Label
 	var hull_label := menu.get_node("%InfernoHullValue") as Label
-	_check(inferno_btn.visible and not inferno_box.visible,
-		"Unlocked Inferno appears as 4th difficulty option and keeps sliders hidden until selected")
 	_check(is_equal_approx(cost_slider.min_value, 1.1) and is_equal_approx(cost_slider.max_value, 2.0)
 		and is_equal_approx(cost_slider.step, 0.1) and is_equal_approx(cost_slider.value, 1.1)
 		and is_equal_approx(hull_slider.min_value, 1.1) and is_equal_approx(hull_slider.max_value, 2.0)

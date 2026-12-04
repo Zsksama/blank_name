@@ -289,12 +289,17 @@ func _test_fortress_integration() -> void:
 		"The enemy closest to the water gate sails in, even if another enemy has a smaller X")
 	await create_timer(battle.gate_breach_time + 0.2).timeout
 	_expect(finished == [false] and current_scene == battle and battle.get_node("CampaignDialogue").visible,
-		"Gate entry submits one defeat and opens the breach ending immediately")
+		"Gate entry submits one defeat and opens the breach choices")
 	var session: ManagementSession = battle.management_session
+	var next := battle.find_child("ContinueAfterBreach", true, false) as Button
+	var text := battle.find_child("DialogueText", true, false) as Label
+	_expect(not next.disabled and text.text.contains("剩余失败次数：2") and session.get_ledger().is_empty(),
+		"The breach panel shows the unspent reserve before settling the result")
+	next.pressed.emit()
 	var state := session.get_state()
 	var delta: Dictionary = session.get_ledger()[0].battle_delta
-	_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1 and session.can_retry_defeat(),
-		"The ending receives the actual fortress HP, stock, and remaining retry reserve")
+	_expect(state.defeats_left == 1 and state.fort_hp == 0 and delta.ammo.round == -1 and session.is_resting(),
+		"Militia advances to port with the actual fortress HP and stock, spending one reserve")
 	if current_scene != null:
 		current_scene.free()
 		current_scene = null
@@ -352,8 +357,11 @@ func _test_fortress_fire_and_ending() -> void:
 	battle.ending_reached.connect(func(): ending[0] += 1)
 	battle._on_fortress_hit(400.0)
 	await create_timer(0.45).timeout
-	_expect(battle.defeats_left == 0 and ending[0] == 1 and current_scene == battle,
-		"A last defeat emits the ending hook once and keeps the terminal view")
+	var abandon := battle.find_child("AbandonCampaign", true, false) as Button
+	_expect(ending[0] == 0 and abandon.is_visible_in_tree(), "A fortress breach waits for the player's choice")
+	abandon.pressed.emit()
+	_expect(battle.defeats_left == 1 and ending[0] == 1 and current_scene == battle,
+		"Abandoning emits the ending hook once without spending the remaining reserve")
 	current_scene = null
 	battle.free()
 
@@ -401,16 +409,16 @@ func _test_next_battle_upgrades() -> void:
 	var slots: Array = battle._turrets.map(func(cannon): return cannon.lane_index)
 	_expect(battle.fortress_hp_cap == 240.0 and slots == [0, 1, 3, 4, 0, 4, 2],
 		"Two cannon ranks mount seven cannons including the water gate independent of fortress durability")
-	_expect(is_equal_approx(battle.turret_fire_interval, 2.295) and is_equal_approx(battle.turret_damage, 7.8)
-		and is_equal_approx(battle.turret_fire_range, 544.8),
-		"Cannon damage, range and the two cooldown upgrades compose at battle start")
+	_expect(is_equal_approx(battle.turret_fire_interval, 2.55) and is_equal_approx(battle.turret_damage, 7.2)
+		and is_equal_approx(battle.turret_fire_range, 499.4),
+		"A3 adds 20% damage and 10% range while only A2 shortens the cooldown")
 	if slots.size() == 7:
 		var muzzles: Array = battle._turrets.map(func(cannon): return cannon.muzzle_position())
 		_expect(muzzles[0] != muzzles[4] and muzzles[3] != muzzles[5],
 			"The outer-lane cannons fire from distinct mounts")
 		var lanes := battle.get_node("Lanes") as Lanes
 		for lane in [0, 1, 2, 3, 4]:
-			battle.spawn_enemy(lane, null, lanes.sea_left + 500.0)
+			battle.spawn_enemy(lane, null, lanes.sea_left + 490.0)
 		battle._turret_timers.fill(0.0)
 		battle._update_turrets(0.0)
 		var shots := battle.get_node("Projectiles") as Node2D
@@ -479,6 +487,6 @@ func _test_nested_fort_hits() -> void:
 			battle._on_fortress_hit(45.0)
 	)
 	battle._on_fortress_hit(155.0)
-	_expect(finish_count[0] == 1 and battle.management_session.get_state().light == 15,
+	_expect(finish_count[0] == 1 and battle.lamp_value == 15,
 		"Synchronous damage from a tier listener cannot duplicate the loss or omit a light penalty")
 	battle.free()

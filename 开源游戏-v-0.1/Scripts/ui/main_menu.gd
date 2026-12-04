@@ -22,6 +22,8 @@ class SeaShowcase extends Control:
 	var _ship_pivot: Node2D
 	var _ship_sprite: Sprite2D
 	var _reflection: Sprite2D
+	var _ship_frames: Array[AtlasTexture] = []
+	var _ship_frame_idx := 0
 	var _oars: Node2D
 	var _bow_wake: AnimatedSprite2D
 	var _stern_trail: AnimatedSprite2D
@@ -47,10 +49,14 @@ class SeaShowcase extends Control:
 		_fort_tex.region = Rect2(0, 0, 224, 720)
 		_fort_tex.filter_clip = true
 
-		var ship_frame := AtlasTexture.new()
-		ship_frame.atlas = SHIP_SHEET
-		ship_frame.region = Rect2(0, 0, 64, 64)
-		ship_frame.filter_clip = true
+		var row_count := maxi(1, int(SHIP_SHEET.get_height() / 64.0))
+		for row in range(row_count):
+			var frame := AtlasTexture.new()
+			frame.atlas = SHIP_SHEET
+			frame.region = Rect2(0, row * 64, 64, 64)
+			frame.filter_clip = true
+			_ship_frames.append(frame)
+		var ship_frame := _ship_frames[0]
 
 		_ship_pivot = Node2D.new()
 		_ship_pivot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -99,8 +105,12 @@ class SeaShowcase extends Control:
 		_ship_pivot.position = Vector2(base_x + sway_x, base_y + bob)
 		_ship_pivot.scale = Vector2.ONE * ship_scale
 		_ship_pivot.rotation = tilt
-		# Gentle sail billow breathing + rhythmic rowing.
-		_ship_sprite.scale = Vector2(1.0 + sin(_clock * 2.4) * 0.022, 1.0 + cos(_clock * 1.9) * 0.015)
+		if _ship_frames.size() > 1:
+			var next_idx := int(floor(_clock * 4.5)) % _ship_frames.size()
+			if next_idx != _ship_frame_idx:
+				_ship_frame_idx = next_idx
+				_ship_sprite.texture = _ship_frames[_ship_frame_idx]
+				_reflection.texture = _ship_frames[_ship_frame_idx]
 		_reflection.position.y = 48.0 - bob * 0.16
 		_oars.update_stroke(delta, 1.0, 1.15)
 		queue_redraw()
@@ -188,6 +198,7 @@ var _difficulty_group := ButtonGroup.new()
 var _difficulty_buttons: Dictionary[String, Button] = {}
 var _active_modal: Control
 var _return_focus: Control
+var _difficulty_intro: Tween
 
 @onready var _showcase_mount: Control = %ShowcaseMount
 @onready var _title_block: Control = %TitleBlock
@@ -203,6 +214,8 @@ var _return_focus: Control
 @onready var _difficulty_normal: Button = %DifficultyNormal
 @onready var _difficulty_hard: Button = %DifficultyHard
 @onready var _difficulty_inferno: Button = %DifficultyInferno
+@onready var _inferno_best: Label = %InfernoBest
+@onready var _inferno_compact_values: Label = %InfernoCompactValues
 @onready var _inferno_settings: PanelContainer = %InfernoSettings
 @onready var _inferno_cost_slider: HSlider = %InfernoCostSlider
 @onready var _inferno_cost_value: Label = %InfernoCostValue
@@ -244,11 +257,16 @@ func _ready() -> void:
 		btn.button_group = _difficulty_group
 		btn.pressed.connect(_select_difficulty.bind(diff_key))
 		btn.gui_input.connect(_on_difficulty_gui_input.bind(diff_key))
+		var settings: Dictionary = ManagementRules.DIFFICULTIES[diff_key]
+		var details := get_node("%%%sDetails" % btn.name) as Label
+		details.text = "出怪预算 ×%.1f　初始灯火 %d　兜底次数 %d\n开战自动修堡 +%d　敌方接舷战力 ×%.1f" % [
+			EnemySpawner.DIFFICULTY_MULTIPLIERS[diff_key], settings.light, settings.defeats_left,
+			settings.fort_auto_repair, ManagementRules.ENEMY_BOARDING_MULTIPLIERS[diff_key],
+		]
 
 	SettingsPanel.style_sliders([_inferno_cost_slider, _inferno_hull_slider])
 	_inferno_cost_slider.value_changed.connect(_on_inferno_cost_changed)
 	_inferno_hull_slider.value_changed.connect(_on_inferno_hull_changed)
-	_refresh_inferno_option()
 
 	_difficulty_confirm.pressed.connect(_confirm_difficulty)
 	_difficulty_cancel.pressed.connect(_close_modal)
@@ -287,20 +305,34 @@ func _play_title_intro() -> void:
 
 func _open_difficulty_modal() -> void:
 	_return_focus = _start_btn
-	_refresh_inferno_option()
+	_refresh_inferno_best()
 	_reset_inferno_sliders()
 	_set_modal(_difficulty_panel)
-	_selected_difficulty = DEFAULT_DIFFICULTY
-	_difficulty_normal.button_pressed = true
-	_inferno_settings.visible = false
+	_select_difficulty(DEFAULT_DIFFICULTY)
 	_difficulty_normal.grab_focus()
+	_play_difficulty_intro()
 
 
-func _refresh_inferno_option() -> void:
-	var unlocked := ManagementRules.is_inferno_unlocked(SettingsPanel.SETTINGS_PATH)
-	_difficulty_inferno.visible = unlocked
-	if not unlocked:
-		_inferno_settings.visible = false
+func _play_difficulty_intro() -> void:
+	_difficulty_panel.pivot_offset = _difficulty_panel.size * 0.5
+	_difficulty_panel.scale = Vector2(0.97, 0.94)
+	_difficulty_panel.modulate.a = 0.0
+	_modal_scrim.modulate.a = 0.0
+	_difficulty_intro = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_difficulty_intro.tween_property(_modal_scrim, "modulate:a", 1.0, 0.26)
+	_difficulty_intro.tween_property(_difficulty_panel, "modulate:a", 1.0, 0.30)
+	_difficulty_intro.tween_property(_difficulty_panel, "scale", Vector2.ONE, 0.30)
+
+
+func _refresh_inferno_best() -> void:
+	var best := CampaignSave.load_inferno_best()
+	if best.is_empty():
+		_inferno_best.text = "最好成绩：暂无"
+		return
+	var seconds := floori(best.battle_time_ms / 1000.0)
+	_inferno_best.text = "最好成绩：第 %d 关 · 用时 %02d:%02d" % [
+		best.battle_id, floori(seconds / 60.0), seconds % 60,
+	]
 
 
 func _reset_inferno_sliders() -> void:
@@ -308,28 +340,32 @@ func _reset_inferno_sliders() -> void:
 	_inferno_hull_multiplier = ManagementRules.INFERNO_DEFAULT_MULTIPLIER
 	_inferno_cost_slider.set_value_no_signal(_inferno_cost_multiplier)
 	_inferno_hull_slider.set_value_no_signal(_inferno_hull_multiplier)
-	_inferno_cost_value.text = "×%.1f" % _inferno_cost_multiplier
-	_inferno_hull_value.text = "×%.1f" % _inferno_hull_multiplier
+	_render_inferno_values()
 
 
 func _on_inferno_cost_changed(value: float) -> void:
 	_inferno_cost_multiplier = ManagementRules.resolve_inferno_multiplier(ManagementRules.INFERNO_DIFFICULTY, value)
-	_inferno_cost_value.text = "×%.1f" % _inferno_cost_multiplier
+	_render_inferno_values()
 
 
 func _on_inferno_hull_changed(value: float) -> void:
 	_inferno_hull_multiplier = ManagementRules.resolve_inferno_multiplier(ManagementRules.INFERNO_DIFFICULTY, value)
+	_render_inferno_values()
+
+
+func _render_inferno_values() -> void:
+	_inferno_cost_value.text = "×%.1f" % _inferno_cost_multiplier
 	_inferno_hull_value.text = "×%.1f" % _inferno_hull_multiplier
+	_inferno_compact_values.text = "费用倍率 %s　敌人血量倍率 %s" % [_inferno_cost_value.text, _inferno_hull_value.text]
 
 
 func _select_difficulty(diff_key: String) -> void:
-	if diff_key == ManagementRules.INFERNO_DIFFICULTY and not _difficulty_inferno.visible:
-		return
 	_selected_difficulty = diff_key
 	var btn: Button = _difficulty_buttons.get(diff_key)
 	if btn != null:
 		btn.button_pressed = true
-	_inferno_settings.visible = _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY and _difficulty_inferno.visible
+	_inferno_settings.visible = _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY
+	_inferno_compact_values.visible = not _inferno_settings.visible
 
 
 func _on_difficulty_gui_input(event: InputEvent, diff_key: String) -> void:
@@ -408,6 +444,12 @@ func _close_modal() -> void:
 
 
 func _set_modal(panel: Control) -> void:
+	if _difficulty_intro != null:
+		_difficulty_intro.kill()
+		_difficulty_intro = null
+		_difficulty_panel.scale = Vector2.ONE
+		_difficulty_panel.modulate.a = 1.0
+		_modal_scrim.modulate.a = 1.0
 	_active_modal = panel
 	_modal_scrim.visible = panel != null
 	_difficulty_panel.visible = panel == _difficulty_panel

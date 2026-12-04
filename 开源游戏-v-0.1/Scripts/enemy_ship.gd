@@ -30,12 +30,34 @@ const VOLLEY_SPREAD := 0.032
 
 
 class CentipedeFlag extends Node2D:
+	var _clock := 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_clock = fposmod(_clock + delta * 5.2, TAU * 4.0)
+		queue_redraw()
+
 	func _draw() -> void:
 		draw_line(Vector2(0, 9), Vector2(0, -14), Color(0.25, 0.16, 0.11), 2.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -14), Vector2(32, -11),
-			Vector2(27, -6), Vector2(0, -6)]), Color(0.74, 0.20, 0.12))
+		var top_pts := PackedVector2Array()
+		var bot_pts := PackedVector2Array()
+		for i in range(7):
+			var u := float(i) / 6.0
+			var x := lerpf(0.0, 32.0, u)
+			var wave := sin(_clock - u * 4.0) * 2.0 * u
+			top_pts.append(Vector2(x, lerpf(-14.0, -11.0, u) + wave))
+			bot_pts.append(Vector2(lerpf(0.0, 27.0, u), -6.0 + wave))
+		var poly := PackedVector2Array()
+		poly.append_array(top_pts)
+		bot_pts.reverse()
+		poly.append_array(bot_pts)
+		draw_colored_polygon(poly, Color(0.74, 0.20, 0.12))
 		for x in range(4, 29, 5):
-			draw_line(Vector2(x, -7), Vector2(x + 3, -1), Color(0.84, 0.32, 0.16), 2.0)
+			var u := float(x) / 32.0
+			var wave := sin(_clock - u * 4.0) * 2.0 * u
+			var leg_sway := sin(_clock * 1.1 - u * 4.5) * 1.3
+			draw_line(Vector2(x, -7.0 + wave), Vector2(x + 3.0 + leg_sway, -1.0 + wave), Color(0.84, 0.32, 0.16), 2.0)
 
 
 @export var config: EnemyShipConfig

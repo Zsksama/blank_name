@@ -335,7 +335,7 @@ grow_vertical = 2
 [node name="DifficultyPanel" type="PanelContainer" parent="ModalScrim/Center"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(460, 0)
+custom_minimum_size = Vector2(680, 0)
 layout_mode = 2
 theme_type_variation = &"Story"
 
@@ -357,74 +357,117 @@ theme_override_font_sizes/font_size = 26
 text = "选择年景"
 horizontal_alignment = 1
 
-[node name="Hint" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
-layout_mode = 2
-theme_type_variation = &"Muted"
-text = "择定本局海防难易，确认后即刻出港"
-horizontal_alignment = 1
-
-[node name="DifficultyOptions" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+[node name="DifficultyOptions" type="GridContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/h_separation = 22
+theme_override_constants/v_separation = 9
+columns = 2
 
 [node name="DifficultyEasy" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(130, 50)
 layout_mode = 2
 toggle_mode = true
-alignment = 0
-text = "晏年　—　风平浪静，容错最多"
+theme_override_font_sizes/font_size = 20
+text = "晏年"
+
+[node name="DifficultyEasyDetails" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
 
 [node name="DifficultyNormal" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(130, 50)
 layout_mode = 2
 toggle_mode = true
-alignment = 0
-text = "常年　—　年景寻常，难度标准"
+theme_override_font_sizes/font_size = 20
+text = "常年"
+
+[node name="DifficultyNormalDetails" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
 
 [node name="DifficultyHard" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(130, 50)
 layout_mode = 2
 toggle_mode = true
-alignment = 0
-text = "警年　—　烽警频仍，寸土必争"
+theme_override_font_sizes/font_size = 20
+text = "警年"
+
+[node name="DifficultyHardDetails" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
 
 [node name="DifficultyInferno" type="Button" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
 unique_name_in_owner = true
-visible = false
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(130, 50)
 layout_mode = 2
+size_flags_vertical = 0
 toggle_mode = true
-alignment = 0
-text = "炼狱　—　焚城绝境，自定倍增"
+theme_override_font_sizes/font_size = 20
+text = "炼狱"
 
-[node name="InfernoSettings" type="PanelContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
+[node name="InfernoDetails" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="DifficultyInfernoDetails" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 16
+
+[node name="InfernoAdvice" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails"]
+layout_mode = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 15
+text = "建议先通关警年"
+
+[node name="InfernoBest" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 16
+text = "最好成绩：暂无"
+
+[node name="InfernoCompactValues" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+
+[node name="InfernoSettings" type="PanelContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_styles/panel = SubResource("InfernoBox_panel")
 
-[node name="Rows" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings"]
+[node name="Rows" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="CostGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
+[node name="CostGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows"]
 layout_mode = 2
 theme_override_constants/separation = 2
 
-[node name="CostHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup"]
+[node name="CostHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/CostGroup"]
 layout_mode = 2
 
-[node name="CostLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup/CostHeader"]
+[node name="CostLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/CostGroup/CostHeader"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 15
 text = "所有费用倍率"
 
-[node name="InfernoCostValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup/CostHeader"]
+[node name="InfernoCostValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/CostGroup/CostHeader"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Heading"
@@ -432,7 +475,7 @@ theme_override_font_sizes/font_size = 16
 text = "×1.1"
 horizontal_alignment = 2
 
-[node name="InfernoCostSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/CostGroup"]
+[node name="InfernoCostSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/CostGroup"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 22)
 layout_mode = 2
@@ -441,20 +484,20 @@ max_value = 2.0
 step = 0.1
 value = 1.1
 
-[node name="HullGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
+[node name="HullGroup" type="VBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows"]
 layout_mode = 2
 theme_override_constants/separation = 2
 
-[node name="HullHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup"]
+[node name="HullHeader" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/HullGroup"]
 layout_mode = 2
 
-[node name="HullLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup/HullHeader"]
+[node name="HullLabel" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/HullGroup/HullHeader"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 15
 text = "敌人舰体血量倍率"
 
-[node name="InfernoHullValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup/HullHeader"]
+[node name="InfernoHullValue" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/HullGroup/HullHeader"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Heading"
@@ -462,7 +505,7 @@ theme_override_font_sizes/font_size = 16
 text = "×1.1"
 horizontal_alignment = 2
 
-[node name="InfernoHullSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows/HullGroup"]
+[node name="InfernoHullSlider" type="HSlider" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/DifficultyOptions/InfernoDetails/InfernoSettings/Rows/HullGroup"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 22)
 layout_mode = 2
@@ -470,13 +513,6 @@ min_value = 1.1
 max_value = 2.0
 step = 0.1
 value = 1.1
-
-[node name="InfernoNote" type="Label" parent="ModalScrim/Center/DifficultyPanel/Margin/Content/InfernoSettings/Rows"]
-layout_mode = 2
-theme_type_variation = &"Muted"
-theme_override_font_sizes/font_size = 12
-text = "费用乘在升级、铸造、修理等消耗；血量乘在所有敌船舰体耐久"
-autowrap_mode = 2
 
 [node name="Footer" type="HBoxContainer" parent="ModalScrim/Center/DifficultyPanel/Margin/Content"]
 layout_mode = 2
