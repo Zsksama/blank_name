@@ -1,7 +1,7 @@
 class_name GameAudio
 extends Node
 
-## 全局音频调度：统一管理全部 53 个音效点位、同响上限、合并窗、变调、环境循环与 BGM 过渡。
+## 全局音频调度：统一管理全部音效点位、同响上限、合并窗、变调、环境循环与 BGM 过渡。
 ## 使用真实时间（Time.get_ticks_msec / ignore_time_scale），不受接舷 0.03 倍速与暂停影响。
 
 signal sfx_played(event_id: StringName)
@@ -203,9 +203,9 @@ const EVENTS: Dictionary = {
 		"bus": &"SFX", "volume_db": -1.2, "max_voices": 1, "merge_ms": 120,
 		"reuse": true, "combat_pausable": true,
 	},
-	# 0 战鼓 / 1 短号
+	# 战鼓（仅保留鼓声）
 	&"boarding_rally": {
-		"files": [SFX_DIR + "boarding_rally_drum.ogg", SFX_DIR + "boarding_rally_horn.ogg"],
+		"files": [SFX_DIR + "boarding_rally_drum.ogg"],
 		"bus": &"SFX", "volume_db": -2.0, "max_voices": 1, "merge_ms": 500,
 		"combat_pausable": true,
 	},
@@ -311,6 +311,21 @@ const EVENTS: Dictionary = {
 		"bus": &"UI", "volume_db": -1.5, "max_voices": 1, "merge_ms": 300,
 		"combat_pausable": false,
 	},
+	&"ui_management_festival": {
+		"files": [SFX_DIR + "ui_management_festival.ogg"],
+		"bus": &"UI", "volume_db": -13.0, "max_voices": 1, "merge_ms": 200,
+		"reuse": true, "combat_pausable": false,
+	},
+	&"ui_management_forge": {
+		"files": [SFX_DIR + "ui_management_forge.ogg"],
+		"bus": &"UI", "volume_db": -3.5, "max_voices": 1, "merge_ms": 120,
+		"reuse": true, "combat_pausable": false,
+	},
+	&"ui_forge_ding": {
+		"files": [SFX_DIR + "ui_forge_ding.ogg"],
+		"bus": &"UI", "volume_db": -3.5, "max_voices": 1, "merge_ms": 40,
+		"reuse": true, "combat_pausable": false,
+	},
 }
 
 const AMBIENT_TRACKS: Dictionary = {
@@ -335,6 +350,7 @@ var _pool: Array[AudioStreamPlayer] = []
 var _voice_event: Array[StringName] = []
 var _voice_pausable: Array[bool] = []
 var _voice_started_ms: Array[int] = []
+var _voice_tweens: Dictionary[int, Tween] = {}
 var _last_play_ms: Dictionary[StringName, int] = {}
 var _last_variant: Dictionary[StringName, int] = {}
 var _last_pitch_index: Dictionary[StringName, int] = {}
@@ -376,6 +392,12 @@ static func play(
 ) -> bool:
 	var audio := shared()
 	return audio != null and audio.play_sfx(event_id, variant, pitch_override, volume_offset_db)
+
+
+static func stop_event(event_id: StringName, fade_s: float = 0.25) -> void:
+	var audio := shared()
+	if audio != null:
+		audio.stop_sfx(event_id, fade_s)
 
 
 static func play_music(track_id: StringName, fade_s: float = 0.75) -> void:
@@ -530,6 +552,10 @@ func play_sfx(
 	var pitch := pitch_override if pitch_override > 0.0 else _pick_pitch(event_id, spec)
 	var vol_db: float = float(spec.get("volume_db", 0.0)) + volume_offset_db
 	var player := _pool[voice_index]
+	var prev_tween: Tween = _voice_tweens.get(voice_index)
+	if prev_tween != null:
+		prev_tween.kill()
+		_voice_tweens.erase(voice_index)
 	player.stop()
 	player.stream = stream
 	player.bus = resolve_bus(spec.get("bus", &"SFX"))
@@ -552,6 +578,35 @@ func play_sfx(
 		recent_events.pop_front()
 	sfx_played.emit(event_id)
 	return true
+
+
+func stop_sfx(event_id: StringName, fade_s: float = 0.25) -> void:
+	for i in range(_pool.size()):
+		if _voice_event[i] != event_id:
+			continue
+		var player := _pool[i]
+		var prev_tween: Tween = _voice_tweens.get(i)
+		if prev_tween != null:
+			prev_tween.kill()
+			_voice_tweens.erase(i)
+		if not player.playing and not player.stream_paused:
+			_voice_event[i] = &""
+			continue
+		if fade_s <= 0.01:
+			player.stop()
+			player.stream_paused = false
+			_voice_event[i] = &""
+		else:
+			var tween := create_tween().set_ignore_time_scale(true)
+			tween.tween_property(player, "volume_db", SILENT_DB, fade_s)
+			tween.tween_callback(func():
+				if _voice_event[i] == event_id:
+					player.stop()
+					player.stream_paused = false
+					_voice_event[i] = &""
+				_voice_tweens.erase(i)
+			)
+			_voice_tweens[i] = tween
 
 
 func configure_battle_ambience(level: EnemySpawnLevel, rain_active: bool) -> void:
@@ -705,6 +760,10 @@ func reset_stats() -> void:
 
 
 func stop_all() -> void:
+	for tween in _voice_tweens.values():
+		if tween != null:
+			tween.kill()
+	_voice_tweens.clear()
 	for tween in _ambient_tweens.values():
 		if tween != null:
 			tween.kill()

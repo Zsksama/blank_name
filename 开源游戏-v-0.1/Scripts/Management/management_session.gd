@@ -43,6 +43,7 @@ func _init(
 	_state.merge({
 		"battle_id": first_battle_id - 1, "day": 0, "difficulty": difficulty,
 		"cost_multiplier": resolved_cost, "enemy_hull_multiplier": resolved_hull,
+		"cost_debt": Rules.empty_cost_debt(), "repair_frac": Rules.empty_repair_frac(),
 		"light": settings.light, "defeats_left": settings.defeats_left,
 		"ship_level": 1, "ship_hp": Rules.ship_caps(1),
 		"fort_level": 1, "fort_hp": Rules.fort_cap(1),
@@ -169,18 +170,15 @@ func purchase_upgrade(branch: String, rank: int) -> bool:
 
 
 func repair(target: String) -> bool:
-	var cost := Rules.repair_cost(_state)
-	if _stage != Rules.Stage.REPAIR or _state.materials < cost:
+	var cost := Rules.exact_repair_cost(_state)
+	if _stage != Rules.Stage.REPAIR or not Rules.can_afford(_state, "materials", cost):
 		return false
-	var delta := Rules.repair_delta(_state, target)
-	if delta.is_empty():
+	if not Rules.can_repair(_state, target):
 		return false
 
 	var before := _state.duplicate(true)
-	_state.materials -= cost
-	_state.fort_hp += delta.get("fort_hp", 0)
-	for part in delta.get("ship_hp", {}):
-		_state.ship_hp[part] += delta.ship_hp[part]
+	Rules.charge_cost(_state, "materials", cost)
+	Rules.apply_repair(_state, target)
 	_stage_had_activity = true
 	_publish(_stage, "修理战船" if target == "ship" else "修理碉堡", before)
 	return true
@@ -197,7 +195,7 @@ func forge_attempts_left() -> int:
 func begin_forge(kinds: Array[String]) -> bool:
 	if _stage != Rules.Stage.FORGE or is_forging() or forge_attempts_left() <= 0 or kinds.is_empty():
 		return false
-	if _state.materials < Rules.forge_batch_cost(_state, kinds.size()):
+	if not Rules.can_afford(_state, "materials", Rules.exact_forge_batch_cost(_state, kinds.size())):
 		return false
 	var seen := {}
 	for kind in kinds:
@@ -215,7 +213,7 @@ func finish_forge(position: float) -> bool:
 
 	var before := _state.duplicate(true)
 	var bonus := Rules.forge_bonus_percent(position)
-	_state.materials -= Rules.forge_batch_cost(_state, _forge_batch.size())
+	Rules.charge_cost(_state, "materials", Rules.exact_forge_batch_cost(_state, _forge_batch.size()))
 	for kind in _forge_batch:
 		_state.ammo[kind] += Rules.forge_yield(_state, kind, bonus)
 	_forge_batch.clear()
@@ -322,6 +320,10 @@ func restore_battle_checkpoint(checkpoint: Dictionary) -> void:
 	_state = checkpoint.state
 	_state["cost_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("cost_multiplier", 1.0)))
 	_state["enemy_hull_multiplier"] = Rules.resolve_inferno_multiplier(_state.difficulty, float(_state.get("enemy_hull_multiplier", 1.0)))
+	if not _state.has("cost_debt") or _state.cost_debt is not Dictionary:
+		_state["cost_debt"] = Rules.empty_cost_debt()
+	if not _state.has("repair_frac") or _state.repair_frac is not Dictionary:
+		_state["repair_frac"] = Rules.empty_repair_frac()
 	# Legacy saves past the first battle lack a complete run time.
 	_battle_time_ms = checkpoint.get("battle_time_ms", 0 if _state.day == 0 else -1)
 	_ledger.assign(checkpoint.ledger)
@@ -389,6 +391,7 @@ func _apply_battle_result(result: Dictionary) -> void:
 	if legacy:
 		var cap: int = Rules.ship_caps(_battle_start.ship_level).rigging
 		_state.ship_hp.rigging = roundi(float(result.ship_hp.rigging) * cap / (cap + LEGACY_RIGGING_CAP_EXTRA))
+	_state["repair_frac"] = Rules.empty_repair_frac()
 
 
 func _publish(stage: Rules.Stage, title: String, before: Dictionary, details: Dictionary = {}) -> void:

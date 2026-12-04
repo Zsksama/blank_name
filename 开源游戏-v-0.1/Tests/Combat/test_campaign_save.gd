@@ -337,8 +337,8 @@ func _test_inferno_save_and_reload() -> void:
 	var menu := _show_menu()
 	_button(menu, "Start").pressed.emit()
 	_button(menu, "DifficultyInferno").pressed.emit()
-	(menu.find_child("InfernoCostSlider", true, false) as HSlider).value = 1.6
-	(menu.find_child("InfernoHullSlider", true, false) as HSlider).value = 1.8
+	(menu.find_child("InfernoCostSlider", true, false) as HSlider).value = 1.2
+	(menu.find_child("InfernoHullSlider", true, false) as HSlider).value = 1.3
 	_button(menu, "DifficultyConfirm").pressed.emit()
 	var overwrite := _button(menu, "OverwriteConfirm")
 	if overwrite != null and overwrite.is_visible_in_tree():
@@ -349,12 +349,12 @@ func _test_inferno_save_and_reload() -> void:
 	var saved_text := FileAccess.get_file_as_string(SAVE)
 	var saved_doc: Variant = JSON.parse_string(saved_text)
 	_check(battle.difficulty == "inferno"
-		and is_equal_approx(battle.cost_multiplier, 1.6)
-		and is_equal_approx(battle.enemy_hull_multiplier, 1.8)
+		and is_equal_approx(battle.cost_multiplier, 1.2)
+		and is_equal_approx(battle.enemy_hull_multiplier, 1.3)
 		and saved_doc is Dictionary
-		and is_equal_approx(float(saved_doc.state.get("cost_multiplier", 0.0)), 1.6)
-		and is_equal_approx(float(saved_doc.state.get("enemy_hull_multiplier", 0.0)), 1.8),
-		"Inferno campaign saves both 1.6x cost and 1.8x enemy hull multipliers into save_auto.json")
+		and is_equal_approx(float(saved_doc.state.get("cost_multiplier", 0.0)), 1.2)
+		and is_equal_approx(float(saved_doc.state.get("enemy_hull_multiplier", 0.0)), 1.3),
+		"Inferno campaign saves both 1.2x cost and 1.3x enemy hull multipliers into save_auto.json")
 	_key(KEY_ESCAPE)
 	_key(KEY_ESCAPE)
 	_button(battle, "MainMenu").pressed.emit()
@@ -370,21 +370,22 @@ func _test_inferno_save_and_reload() -> void:
 	var base_hull := sample_cfg.build_damage_profile().max_hp[ShipParts.Part.HULL]
 	var enemy: EnemyShip = battle.spawn_enemy(0, sample_cfg, 880.0)
 	_check(battle.difficulty == "inferno"
-		and is_equal_approx(battle.cost_multiplier, 1.6)
-		and is_equal_approx(battle.enemy_hull_multiplier, 1.8)
-		and is_equal_approx(state.cost_multiplier, 1.6)
-		and is_equal_approx(state.enemy_hull_multiplier, 1.8)
-		and is_equal_approx(enemy.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.8),
+		and is_equal_approx(battle.cost_multiplier, 1.2)
+		and is_equal_approx(battle.enemy_hull_multiplier, 1.3)
+		and is_equal_approx(state.cost_multiplier, 1.2)
+		and is_equal_approx(state.enemy_hull_multiplier, 1.3)
+		and is_equal_approx(enemy.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.3),
 		"Continuing an Inferno save restores both multipliers and scales spawned enemy hull HP")
-	# Invalid inferno multiplier in save must be rejected.
+	# Invalid inferno multiplier (non-0.1 step or > 1.3 ceiling) in save must be rejected.
 	if saved_doc is Dictionary:
-		var bad: Dictionary = saved_doc.duplicate(true)
-		bad.state.cost_multiplier = 1.15
-		_write(SAVE, JSON.stringify(bad))
-		_write(BACKUP, "[]")
-		menu = _show_menu()
-		_check(not _button(menu, "Continue").visible,
-			"Invalid non-0.1-step Inferno multiplier in save is rejected cleanly")
+		for invalid_val in [1.15, 1.4]:
+			var bad: Dictionary = saved_doc.duplicate(true)
+			bad.state.cost_multiplier = invalid_val
+			_write(SAVE, JSON.stringify(bad))
+			_write(BACKUP, "[]")
+			menu = _show_menu()
+			_check(not _button(menu, "Continue").visible,
+				"Invalid Inferno multiplier %.2f in save is rejected cleanly" % invalid_val)
 
 
 func _test_inferno_run_clock() -> void:

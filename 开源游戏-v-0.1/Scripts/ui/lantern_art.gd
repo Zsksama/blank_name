@@ -1,7 +1,10 @@
 extends TextureRect
 
 const ART := preload("res://Assets/Art/UI/Management/denghuo.png")
-const FRAME_X := {"faint": 0, "warm": 32, "bright": 64}
+const FRAME_X := {"faint": 0, "warm": 64, "bright": 128}
+const FRAME_WIDTH := 64.0
+const CONTENT_HEIGHT := 24.0
+const MARGIN_Y := 16.0
 const TINTS := {
 	"faint": Color("#d4cec8"), "warm": Color("#ffd594"), "bright": Color("#fff3c9"),
 }
@@ -122,7 +125,7 @@ func show_tier(tier: String) -> void:
 	_outgoing_alpha = _outgoing.self_modulate.a if _outgoing.texture != null else 0.0
 	_outgoing.visible = _outgoing_alpha > 0.0
 	var inset_frame := frame(tier)
-	inset_frame.margin = Rect2(icon_left_pad, 7.0, icon_left_pad + 8.0, 14.0)
+	inset_frame.margin = Rect2(icon_left_pad, MARGIN_Y, icon_left_pad + 8.0, MARGIN_Y * 2.0)
 	texture = inset_frame
 	_tier = tier
 	_blend = 0.0
@@ -144,19 +147,19 @@ func _process(delta: float) -> void:
 	_outgoing.self_modulate.a = _outgoing_alpha * (1.0 - transition)
 	_outgoing.visible = _outgoing.self_modulate.a > 0.0
 
-	var icon_h := maxf(16.0, size.y - 8.0)
-	var icon_w := icon_h * (32.0 / maxf(float(ART.get_height()), 1.0))
+	var virtual_h := CONTENT_HEIGHT + MARGIN_Y * 2.0
+	var scale_ratio := size.y / maxf(virtual_h, 1.0)
 	_plaque.tier = _tier
 	_plaque.clock = _clock
 	_plaque.blend = transition
 	_plaque.flare = ease(_flare, 0.5)
-	_plaque.icon_center_x = icon_left_pad + icon_w * 0.5
+	_plaque.icon_center_x = (icon_left_pad + FRAME_WIDTH * 0.5) * scale_ratio
 	_plaque.queue_redraw()
 
 
 static func frame(tier: String) -> AtlasTexture:
 	var atlas_tex := AtlasTexture.new()
 	atlas_tex.atlas = ART
-	atlas_tex.region = Rect2(FRAME_X[tier], 0, 32, ART.get_height())
+	atlas_tex.region = Rect2(FRAME_X[tier], 0, FRAME_WIDTH, CONTENT_HEIGHT)
 	atlas_tex.filter_clip = true
 	return atlas_tex

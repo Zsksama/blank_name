@@ -270,36 +270,63 @@ func _test_inferno_ui_and_enemy_hull() -> void:
 	var inferno_box := menu.get_node("%InfernoSettings") as Control
 	_check(inferno_btn.visible and not inferno_btn.disabled and not inferno_box.visible,
 		"Inferno remains selectable even with an old locked settings flag")
+	var tutorial_btn := menu.get_node("%TutorialButton") as Button
+	var easy_btn := menu.get_node("%DifficultyEasy") as Button
+	var normal_btn := menu.get_node("%DifficultyNormal") as Button
+	var hard_btn := menu.get_node("%DifficultyHard") as Button
+	_check(tutorial_btn != null and tutorial_btn.visible
+		and tutorial_btn.get_global_rect().end.y <= easy_btn.get_global_rect().position.y,
+		"New Player Tutorial button sits above the 4 difficulty cards")
+	_check(easy_btn.get_global_rect().end.y <= normal_btn.get_global_rect().position.y
+		and normal_btn.get_global_rect().end.y <= hard_btn.get_global_rect().position.y
+		and hard_btn.get_global_rect().end.y <= inferno_btn.get_global_rect().position.y,
+		"The 4 difficulty cards stack vertically as rectangular cards")
 	for tier in ["Easy", "Normal", "Hard", "Inferno"]:
 		var button := menu.get_node("%Difficulty" + tier) as Button
 		var details := menu.get_node("%Difficulty" + tier + "Details") as Label
-		_check(details.global_position.x >= button.get_global_rect().end.x and details.text.contains("初始灯火")
+		_check(button.get_global_rect().encloses(details.get_global_rect()) and details.text.contains("初始灯火")
 			and details.text.contains("兜底次数") and details.text.contains("开战自动修堡")
 			and details.text.contains("出怪预算") and details.text.contains("敌方接舷战力"),
-			"The %s difficulty lists all settings to the right of its button" % tier)
+			"The %s difficulty rectangular card clearly lists all 5 settings" % tier)
 	var advice := menu.find_child("InfernoAdvice", true, false) as Label
-	_check(advice.text == "建议先通关警年" and advice.is_visible_in_tree(), "Inferno displays its recommendation")
+	_check(advice != null and advice.text == "建议先通关警年" and advice.is_visible_in_tree(),
+		"Inferno displays its recommendation")
+	# Tutorial modal opens from top button, pages cleanly, and returns via Skip
+	tutorial_btn.pressed.emit()
+	await process_frame
+	var tutorial_overlay := menu.find_child("TutorialOverlay", true, false)
+	_check(tutorial_overlay != null and tutorial_overlay.visible and tutorial_overlay.page_count() >= 4,
+		"Clicking 新手教程 opens the animated multi-page tutorial overlay")
+	tutorial_overlay.set_page(tutorial_overlay.page_count() - 1)
+	await process_frame
+	var start_from_tut := tutorial_overlay.find_child("TutorialStart", true, false) as Button
+	_check(start_from_tut != null and start_from_tut.visible, "Final tutorial page displays 开始游戏 button")
+	(tutorial_overlay.find_child("TutorialSkip", true, false) as Button).pressed.emit()
+	await process_frame
+	_check(not tutorial_overlay.visible and (menu.get_node("%DifficultyPanel") as Control).visible,
+		"Skipping tutorial returns cleanly to the difficulty modal")
+
 	menu.size = Vector2(1280, 720)
 	await process_frame
 	var cost_slider := menu.get_node("%InfernoCostSlider") as HSlider
 	var hull_slider := menu.get_node("%InfernoHullSlider") as HSlider
 	var cost_label := menu.get_node("%InfernoCostValue") as Label
 	var hull_label := menu.get_node("%InfernoHullValue") as Label
-	_check(is_equal_approx(cost_slider.min_value, 1.1) and is_equal_approx(cost_slider.max_value, 2.0)
+	_check(is_equal_approx(cost_slider.min_value, 1.1) and is_equal_approx(cost_slider.max_value, 1.3)
 		and is_equal_approx(cost_slider.step, 0.1) and is_equal_approx(cost_slider.value, 1.1)
-		and is_equal_approx(hull_slider.min_value, 1.1) and is_equal_approx(hull_slider.max_value, 2.0)
+		and is_equal_approx(hull_slider.min_value, 1.1) and is_equal_approx(hull_slider.max_value, 1.3)
 		and is_equal_approx(hull_slider.step, 0.1) and is_equal_approx(hull_slider.value, 1.1),
-		"Both Inferno sliders default to 1.1 with range 1.1-2.0 and step 0.1")
+		"Both Inferno sliders default to 1.1 with range 1.1-1.3 and step 0.1")
 	inferno_btn.pressed.emit()
 	await process_frame
 	_check(inferno_box.visible and menu._selected_difficulty == "inferno",
 		"Selecting Inferno reveals the two multiplier sliders")
-	cost_slider.value = 1.4
-	hull_slider.value = 1.7
+	cost_slider.value = 1.2
+	hull_slider.value = 1.3
 	await process_frame
-	_check(cost_label.text == "×1.4" and hull_label.text == "×1.7"
-		and is_equal_approx(menu._inferno_cost_multiplier, 1.4)
-		and is_equal_approx(menu._inferno_hull_multiplier, 1.7),
+	_check(cost_label.text == "×1.2" and hull_label.text == "×1.3"
+		and is_equal_approx(menu._inferno_cost_multiplier, 1.2)
+		and is_equal_approx(menu._inferno_hull_multiplier, 1.3),
 		"Adjusting Inferno sliders updates labels and stored multipliers")
 	var panel_rect := (menu.get_node("%DifficultyPanel") as Control).get_global_rect()
 	_check(Rect2(Vector2.ZERO, Vector2(1280, 720)).encloses(panel_rect),
@@ -317,8 +344,8 @@ func _test_inferno_ui_and_enemy_hull() -> void:
 	battle.spawn_seed = 155827
 	battle.spawn_interval_range = Vector2(9999, 9999)
 	battle.difficulty = "inferno"
-	battle.cost_multiplier = 1.4
-	battle.enemy_hull_multiplier = 1.7
+	battle.cost_multiplier = 1.2
+	battle.enemy_hull_multiplier = 1.3
 	root.add_child(battle)
 	battle.set_physics_process(false)
 	for enemy_type in EnemySpawner.TYPES:
@@ -327,10 +354,10 @@ func _test_inferno_ui_and_enemy_hull() -> void:
 		var base_hull := base_profile.max_hp[ShipParts.Part.HULL]
 		var base_sail := base_profile.max_hp[ShipParts.Part.SAIL]
 		var spawned: EnemyShip = battle.spawn_enemy(0, cfg_enemy, 900.0)
-		_check(is_equal_approx(spawned.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.7)
-			and is_equal_approx(spawned.combat.parts.hp(ShipParts.Part.HULL), base_hull * 1.7)
+		_check(is_equal_approx(spawned.combat.parts.max_hp(ShipParts.Part.HULL), base_hull * 1.3)
+			and is_equal_approx(spawned.combat.parts.hp(ShipParts.Part.HULL), base_hull * 1.3)
 			and is_equal_approx(spawned.combat.parts.max_hp(ShipParts.Part.SAIL), base_sail),
-			"Inferno 1.7x hull multiplier scales %s hull only (%.1f -> %.1f)" % [
+			"Inferno 1.3x hull multiplier scales %s hull only (%.1f -> %.1f)" % [
 				cfg_enemy.display_name, base_hull, spawned.combat.parts.max_hp(ShipParts.Part.HULL)])
 	battle.free()
 	await process_frame

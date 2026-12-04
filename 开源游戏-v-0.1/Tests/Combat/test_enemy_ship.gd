@@ -341,10 +341,12 @@ func _test_swept_hits() -> void:
 	var second: EnemyShip = battle.spawn_enemy(1)
 	second.position.x = 1000.0
 	var cannon := second.combat.hitbox(ShipParts.Part.CANNON).get_center()
+	battle.difficulty = "hard"
 	var cannon_shot: Projectile = battle.launch_projectile(cannon + Vector2(0, -22), Vector2(0, 400), 1, ShipCombat.Team.ALLY, 10.0)
 	cannon_shot._physics_process(0.1)
-	_check(cannon_shot.is_queued_for_deletion(), "The cannon is a hard hitbox")
+	_check(cannon_shot.is_queued_for_deletion(), "The cannon is a hard hitbox on hard/inferno")
 	_close(second.combat.parts.hp(ShipParts.Part.HULL), max_hull - 4.25, "A physical cannon hit gives its hull companion damage")
+	battle.difficulty = "normal"
 
 	var backward: Projectile = battle.launch_projectile(Vector2(second.position.x + 100.0, second.combat.aim_point().y), Vector2(-3000, 0), 1, ShipCombat.Team.ALLY, 10.0)
 	backward._physics_process(0.15)
@@ -365,7 +367,23 @@ func _test_swept_hits() -> void:
 
 
 func _test_destroyed_firearms() -> void:
+	# C2: On easy and normal, allied shells penetrate intact enemy firearms into the hull behind.
+	for pen_diff in ["easy", "normal"]:
+		var pen_battle = _make_battle()
+		pen_battle.difficulty = pen_diff
+		var pen_ship: EnemyShip = pen_battle.spawn_enemy(1, ENEMY, 800.0)
+		var pen_pt := pen_ship.combat.hitbox(ShipParts.Part.CANNON).get_center()
+		var pen_end := Vector2(pen_pt.x, pen_ship.combat.hitbox(ShipParts.Part.HULL).get_center().y)
+		var pen_before_hull := pen_ship.combat.parts.hp(ShipParts.Part.HULL)
+		var pen_shell: Projectile = pen_battle.launch_projectile(pen_pt, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 10.0)
+		_check(pen_shell.cannon_penetrable and pen_shell._resolve_hits(pen_pt, pen_end)
+			and pen_ship.combat.parts.hp(ShipParts.Part.HULL) < pen_before_hull - 10.0,
+			"C2: On %s, allied shell penetrates intact CANNON and hits HULL behind" % pen_diff)
+		pen_battle.free()
+
+	# On hard and inferno, intact/damaged firearms still block until destroyed.
 	var battle = _make_battle()
+	battle.difficulty = "hard"
 	var ship: EnemyShip = battle.spawn_enemy(1, ENEMY, 800.0)
 	var cannon := ShipParts.Part.CANNON
 	var hull := ShipParts.Part.HULL
@@ -374,8 +392,8 @@ func _test_destroyed_firearms() -> void:
 	var parts := ship.combat.parts
 	parts.set_hp(cannon, parts.max_hp(cannon) * 0.11)
 	var hard: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 2.0)
-	_check(hard._resolve_hits(point, end) and hard.is_queued_for_deletion() and not parts.can_fire(),
-		"Damaged firearms still stop the shell that destroys them")
+	_check(not hard.cannon_penetrable and hard._resolve_hits(point, end) and hard.is_queued_for_deletion() and not parts.can_fire(),
+		"C2: On hard, damaged firearms still stop the shell that destroys them")
 
 	var soft: Projectile = battle.launch_projectile(point, Vector2.ZERO, 1, ShipCombat.Team.ALLY, 1.0)
 	var before := parts.hp(cannon)
@@ -589,6 +607,7 @@ func _test_fortress_and_end_flow() -> void:
 
 func _make_battle():
 	var battle = BATTLE.instantiate()
+	battle.difficulty = "hard"
 	battle.show_opening_dialogue = false
 	battle.spawn_interval_range = Vector2(9999.0, 9999.0)
 	battle.gate_launch_time = 0.0

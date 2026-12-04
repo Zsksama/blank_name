@@ -41,10 +41,11 @@ func _run() -> void:
 func _check_upgrade_costs() -> void:
 	var prices := {
 		"A1": [2, 4, 4], "A2": [2, 3], "A3": [2, 2, 3], "A4": [2, 2, 3], "A5": [2, 2, 3],
-		"B1": [1, 2, 2], "B2": [2, 2], "B3": [2, 2, 3],
-		"C1": [1, 2, 2], "C2": [3, 6, 9, 12, 15], "C3": [2, 2, 3], "C4": [1, 2],
+		"B1": [1, 2, 2], "B2": [2, 2], "B3": [2, 2, 3], "B4": [3, 5], "B5": [2, 2, 2],
+		"C1": [1, 2, 2], "C2": [2, 4, 9, 12, 15], "C3": [2, 2, 3], "C4": [1, 2],
 	}
 	var research_total := 0
+	var material_total := 0
 	for branch in prices:
 		var costs := []
 		for index in range(prices[branch].size()):
@@ -52,9 +53,11 @@ func _check_upgrade_costs() -> void:
 			costs.append(cost)
 			if Upgrades.currency(branch) == "research":
 				research_total += cost
+			else:
+				material_total += cost
 		_check(costs == prices[branch], "%s uses the approved costs for every rank" % branch)
-	_check(research_total == 67 and Upgrades.currency("C2") == "materials",
-		"The entire upgrade tree costs 67 research points with artisans paid in materials")
+	_check(research_total == 81 and material_total == 42 and Upgrades.currency("C2") == "materials",
+		"The entire upgrade tree costs 81 research points with C2 artisans totaling 42 materials")
 
 
 func _check_seasonal_cards() -> void:
@@ -102,6 +105,9 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 	var ledger := view.get_node("%LedgerBody") as RichTextLabel
 	var compass := view.get_node("%Compass") as Control
 	var supplies := view.get_node("%Supplies") as Control
+	var mat_pad := supplies.find_child("MaterialsLeftPad", true, false) as Control
+	_check(mat_pad != null and mat_pad.custom_minimum_size.x >= 10.0,
+		"D3: Top-left material icon has extra left padding to stay clear of the frame border")
 	var ammo_files := {"round": "solid.png", "chain": "anti_sail.png", "grape": "explosive.png"}
 	for kind in ammo_files:
 		var icon := supplies.find_child("Ammo_" + kind, true, false) as TextureRect
@@ -217,6 +223,9 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		"The forge button stays enabled until the timing result consumes the last attempt")
 	_press_space()
 	await process_frame
+	var reward_popup := view.get_node("%Feedback").find_child("ForgeRewardPopup", true, false) as Label
+	_check(reward_popup != null and reward_popup.visible,
+		"D1: Stopping Forge QTE spawns floating reward feedback text")
 	_check(not session.is_forging() and session.get_state().materials == before.materials - 3
 		and session.get_state().ammo.round >= before.ammo.round + 8
 		and session.get_state().ammo.chain >= before.ammo.chain + 8
@@ -255,15 +264,26 @@ func _play_rest(view: Control, session: RefCounted, departures: Array[Dictionary
 		and fort.tooltip_text.contains("200 → 240") and fort.tooltip_text.contains("0% → 5%")
 		and fort_two.tooltip_text.contains("5% → 10%") and fort_three.tooltip_text.contains("10% → 20%"),
 		"Hover text gives before and after durability, the tiered reduction caps and the exact prerequisite")
+	var tree := view.get_node("%UpgradeTree")
+	var guide := tree.find_child("UpgradeControlsGuide", true, false) as Label
+	_check(guide != null and guide.visible and guide.text.contains("单击") and guide.text.contains("双击") and guide.text.contains("右键"),
+		"B7: Upgrade UI visibly displays single-click/double-click/right-click instructions")
+	# B7: Single-click opens detail popup without changing state
 	await _click(ship)
-	_check(ship.disabled and not next_ship.disabled and top_ship.disabled and session.get_state().ship_level == 2
-		and ledger.text.contains("船体") and departures.is_empty(), "A purchase applies instantly and opens the next rank without leaving")
-	await _click(fort)
-	_check(session.get_state().fort_level == 2 and session.get_state().research == 6,
-		"The player can buy on the other branch in the same opportunity")
-	await _click(artisan)
-	_check(session.get_state().research == 7 and session.get_state().materials == 8,
-		"An artisan node spends materials and makes research immediately available")
+	_check(tree.is_detail_popup_open() and session.get_state().ship_level == 1 and not ship.disabled,
+		"B7: Single-clicking an upgrade node opens its detail popup with no state change")
+	# B7: Double-click purchases upgrade and closes detail popup
+	await _click(ship, true)
+	_check(not tree.is_detail_popup_open() and ship.disabled and not next_ship.disabled and top_ship.disabled
+		and session.get_state().ship_level == 2 and ledger.text.contains("船体") and departures.is_empty(),
+		"B7: Double-clicking purchases the upgrade, closes the popup, and opens the next rank")
+	# B7: Right-click directly purchases without opening detail popup
+	await _right_click(fort)
+	_check(not tree.is_detail_popup_open() and session.get_state().fort_level == 2 and session.get_state().research == 6,
+		"B7: Right-clicking directly upgrades without opening the detail popup")
+	await _right_click(artisan)
+	_check(not tree.is_detail_popup_open() and session.get_state().research == 7 and session.get_state().materials == 9,
+		"C2 rank 1 spends 2 materials via right-click and immediately grants 1 research")
 	await _click(previous)
 	_check(session.get_stage() == 4 and not _button(view, "ForgeButton").is_visible_in_tree()
 		and (view.get_node("%Story") as Label).text.contains("账本"), "Revisiting forge shows the history without offering another batch")
@@ -309,6 +329,15 @@ func _click(button: Button, double_click: bool = false) -> void:
 	await process_frame
 
 
+func _right_click(button: Button) -> void:
+	var point := button.get_global_rect().get_center()
+	_move_mouse(point)
+	_send_mouse_button(point, true, false, MOUSE_BUTTON_RIGHT)
+	_send_mouse_button(point, false, false, MOUSE_BUTTON_RIGHT)
+	await process_frame
+	await process_frame
+
+
 func _push_click(point: Vector2, double_click: bool = false) -> void:
 	_move_mouse(point)
 	_send_mouse_button(point, true, double_click)
@@ -323,11 +352,11 @@ func _move_mouse(point: Vector2, buttons: int = 0) -> void:
 	root.push_input(motion, true)
 
 
-func _send_mouse_button(point: Vector2, pressed: bool, double_click: bool = false) -> void:
+func _send_mouse_button(point: Vector2, pressed: bool, double_click: bool = false, button_index: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	var click := InputEventMouseButton.new()
 	click.position = point
 	click.global_position = point
-	click.button_index = MOUSE_BUTTON_LEFT
+	click.button_index = button_index
 	click.pressed = pressed
 	click.double_click = double_click
 	root.push_input(click, true)

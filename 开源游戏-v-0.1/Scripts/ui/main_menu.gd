@@ -9,6 +9,7 @@ const DEFAULT_DIFFICULTY := "normal"
 const CampaignSave := preload("res://Scripts/Management/campaign_save.gd")
 const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const SettingsPanel := preload("res://Scripts/ui/settings_panel.gd")
+const TutorialOverlay := preload("res://Scripts/ui/tutorial_overlay.gd")
 const LanternArt := preload("res://Scripts/ui/lantern_art.gd")
 const PlayerOars := preload("res://Scripts/Combat/player_oars.gd")
 const SHIP_SHEET := preload("res://Assets/Art/Characters/player_ship_sails.png")
@@ -160,15 +161,15 @@ class SeaShowcase extends Control:
 			var alpha := 0.14 + 0.08 * sin(_clock * 2.0 + float(glint_idx))
 			draw_line(Vector2(gx, gy), Vector2(gx + gw, gy), Color(0.95, 0.88, 0.70, alpha), 2.0)
 
-		# Distant left stone bastion silhouette + warm watchtower lantern glow.
+		# Distant left stone bastion silhouette + warm watchtower lantern glow aligned to upper watchtower window.
 		var fort_h := view.y * 0.88
 		var fort_w := fort_h * (112.0 / 360.0)
-		var fort_rect := Rect2(-fort_w * 0.38, view.y - fort_h, fort_w, fort_h)
+		var fort_rect := Rect2(0.0, view.y - fort_h, fort_w, fort_h)
 		draw_texture_rect(_fort_tex, fort_rect, false, Color(0.55, 0.62, 0.68, 0.42))
-		var lamp_pos := Vector2(fort_rect.position.x + fort_w * 0.62, fort_rect.position.y + fort_h * 0.33)
+		var lamp_pos := Vector2(fort_rect.position.x + fort_w * 0.176, fort_rect.position.y + fort_h * 0.072)
 		var pulse := 1.0 + 0.12 * sin(_clock * 2.8)
-		draw_circle(lamp_pos, 18.0 * pulse, Color(0.98, 0.76, 0.32, 0.11))
-		draw_circle(lamp_pos, 6.0 * pulse, Color(1.0, 0.86, 0.48, 0.38))
+		draw_circle(lamp_pos, 18.0 * pulse, Color(0.98, 0.76, 0.32, 0.12))
+		draw_circle(lamp_pos, 6.0 * pulse, Color(1.0, 0.86, 0.48, 0.42))
 
 		# Smooth left-side coastal dark scrim so title & buttons remain crisp without banding.
 		var scrim_w := minf(view.x * 0.54, 660.0)
@@ -196,9 +197,12 @@ var _inferno_cost_multiplier := ManagementRules.INFERNO_DEFAULT_MULTIPLIER
 var _inferno_hull_multiplier := ManagementRules.INFERNO_DEFAULT_MULTIPLIER
 var _difficulty_group := ButtonGroup.new()
 var _difficulty_buttons: Dictionary[String, Button] = {}
+var _difficulty_marks: Dictionary[String, Label] = {}
+var _difficulty_titles: Dictionary[String, Label] = {}
 var _active_modal: Control
 var _return_focus: Control
 var _difficulty_intro: Tween
+var _tutorial_overlay: TutorialOverlay
 
 @onready var _showcase_mount: Control = %ShowcaseMount
 @onready var _title_block: Control = %TitleBlock
@@ -210,6 +214,7 @@ var _difficulty_intro: Tween
 @onready var _quit_btn: Button = %Quit
 @onready var _modal_scrim: ColorRect = %ModalScrim
 @onready var _difficulty_panel: PanelContainer = %DifficultyPanel
+@onready var _tutorial_btn: Button = %TutorialButton
 @onready var _difficulty_easy: Button = %DifficultyEasy
 @onready var _difficulty_normal: Button = %DifficultyNormal
 @onready var _difficulty_hard: Button = %DifficultyHard
@@ -231,6 +236,11 @@ var _difficulty_intro: Tween
 
 func _ready() -> void:
 	GameAudio.stop_music(0.35)
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.set_ambient_layer(&"ambient_wind", false, GameAudio.SILENT_DB, 0.25)
+		audio.set_ambient_layer(&"ambient_storm_rain", false, GameAudio.SILENT_DB, 0.25)
+		audio.set_ambient_layer(&"ambient_sea", true, -14.0, 0.8)
 	_lantern_icon.texture = LanternArt.frame("bright")
 
 	var showcase := SeaShowcase.new()
@@ -245,6 +255,15 @@ func _ready() -> void:
 	_codex_btn.pressed.connect(_open_codex)
 	_settings_btn.pressed.connect(_open_settings_modal)
 	_quit_btn.pressed.connect(_quit)
+	_tutorial_btn.pressed.connect(_open_tutorial_modal)
+
+	_tutorial_overlay = TutorialOverlay.new()
+	_tutorial_overlay.name = "TutorialOverlay"
+	_tutorial_overlay.custom_minimum_size = Vector2(960, 560)
+	_tutorial_overlay.visible = false
+	_tutorial_overlay.close_requested.connect(_close_tutorial_modal)
+	_tutorial_overlay.start_requested.connect(_start_from_tutorial)
+	_modal_scrim.get_node("Center").add_child(_tutorial_overlay)
 
 	_difficulty_buttons = {
 		"easy": _difficulty_easy,
@@ -256,14 +275,26 @@ func _ready() -> void:
 		var btn: Button = _difficulty_buttons[diff_key]
 		btn.button_group = _difficulty_group
 		btn.pressed.connect(_select_difficulty.bind(diff_key))
-		btn.gui_input.connect(_on_difficulty_gui_input.bind(diff_key))
+		var mark := btn.find_child("Mark", true, false) as Label
+		if mark != null:
+			_difficulty_marks[diff_key] = mark
+		var title_lbl := btn.find_child("Title", true, false) as Label
+		if title_lbl != null:
+			_difficulty_titles[diff_key] = title_lbl
 		var settings: Dictionary = ManagementRules.DIFFICULTIES[diff_key]
 		var details := get_node("%%%sDetails" % btn.name) as Label
-		details.text = "出怪预算 ×%.1f　初始灯火 %d　兜底次数 %d\n开战自动修堡 +%d　敌方接舷战力 ×%.1f" % [
+		var cannon_rule := "火器不挡弹" if diff_key in ["easy", "normal"] else "火器挡弹"
+		details.text = "出怪预算 ×%.1f　初始灯火 %d　兜底次数 %d\n开战自动修堡 +%d　敌方接舷战力 ×%.1f　%s" % [
 			EnemySpawner.DIFFICULTY_MULTIPLIERS[diff_key], settings.light, settings.defeats_left,
-			settings.fort_auto_repair, ManagementRules.ENEMY_BOARDING_MULTIPLIERS[diff_key],
+			settings.fort_auto_repair, ManagementRules.ENEMY_BOARDING_MULTIPLIERS[diff_key], cannon_rule,
 		]
 
+	_inferno_cost_slider.min_value = ManagementRules.INFERNO_MIN_MULTIPLIER
+	_inferno_cost_slider.max_value = ManagementRules.INFERNO_MAX_MULTIPLIER
+	_inferno_cost_slider.step = ManagementRules.INFERNO_STEP
+	_inferno_hull_slider.min_value = ManagementRules.INFERNO_MIN_MULTIPLIER
+	_inferno_hull_slider.max_value = ManagementRules.INFERNO_MAX_MULTIPLIER
+	_inferno_hull_slider.step = ManagementRules.INFERNO_STEP
 	SettingsPanel.style_sliders([_inferno_cost_slider, _inferno_hull_slider])
 	_inferno_cost_slider.value_changed.connect(_on_inferno_cost_changed)
 	_inferno_hull_slider.value_changed.connect(_on_inferno_hull_changed)
@@ -276,7 +307,7 @@ func _ready() -> void:
 	_modal_scrim.gui_input.connect(_on_scrim_input)
 
 	for btn in [
-		_start_btn, _continue_btn, _codex_btn, _settings_btn, _quit_btn,
+		_start_btn, _continue_btn, _codex_btn, _settings_btn, _quit_btn, _tutorial_btn,
 		_difficulty_easy, _difficulty_normal, _difficulty_hard, _difficulty_inferno,
 		_difficulty_confirm, _difficulty_cancel, _overwrite_confirm, _overwrite_cancel,
 	]:
@@ -285,6 +316,12 @@ func _ready() -> void:
 	_settings_panel.apply_startup_settings()
 	_play_title_intro()
 	_start_btn.grab_focus()
+
+
+func _exit_tree() -> void:
+	var audio := GameAudio.shared()
+	if audio != null:
+		audio.set_ambient_layer(&"ambient_sea", false, GameAudio.SILENT_DB, 0.35)
 
 
 func _input(event: InputEvent) -> void:
@@ -361,18 +398,32 @@ func _render_inferno_values() -> void:
 
 func _select_difficulty(diff_key: String) -> void:
 	_selected_difficulty = diff_key
-	var btn: Button = _difficulty_buttons.get(diff_key)
-	if btn != null:
-		btn.button_pressed = true
+	for key in _difficulty_buttons:
+		var selected := key == diff_key
+		_difficulty_buttons[key].set_pressed_no_signal(selected)
+		if _difficulty_marks.has(key):
+			_difficulty_marks[key].text = "◆" if selected else "◇"
+			_difficulty_marks[key].add_theme_color_override(&"font_color",
+				Color("#ffe7ac") if selected else Color("#7d8e98"))
+		if _difficulty_titles.has(key):
+			_difficulty_titles[key].add_theme_color_override(&"font_color",
+				Color("#ffe7ac") if selected else Color("#d8e0dc"))
 	_inferno_settings.visible = _selected_difficulty == ManagementRules.INFERNO_DIFFICULTY
 	_inferno_compact_values.visible = not _inferno_settings.visible
 
 
-func _on_difficulty_gui_input(event: InputEvent, diff_key: String) -> void:
-	if event is InputEventMouseButton and event.pressed and event.double_click \
-		and event.button_index == MOUSE_BUTTON_LEFT:
-		_select_difficulty(diff_key)
-		_confirm_difficulty()
+func _open_tutorial_modal() -> void:
+	_set_modal(_tutorial_overlay)
+	_tutorial_overlay.open_modal()
+
+
+func _close_tutorial_modal() -> void:
+	_set_modal(_difficulty_panel)
+	_difficulty_buttons.get(_selected_difficulty, _difficulty_normal).grab_focus()
+
+
+func _start_from_tutorial() -> void:
+	_confirm_difficulty()
 
 
 func _confirm_difficulty() -> void:
@@ -432,7 +483,7 @@ func _open_settings_modal() -> void:
 
 
 func _close_modal() -> void:
-	if _active_modal == _overwrite_panel:
+	if _active_modal == _overwrite_panel or _active_modal == _tutorial_overlay:
 		_set_modal(_difficulty_panel)
 		_difficulty_confirm.grab_focus()
 		return
@@ -455,6 +506,8 @@ func _set_modal(panel: Control) -> void:
 	_difficulty_panel.visible = panel == _difficulty_panel
 	_overwrite_panel.visible = panel == _overwrite_panel
 	_settings_panel.visible = panel == _settings_panel
+	if _tutorial_overlay != null:
+		_tutorial_overlay.visible = panel == _tutorial_overlay
 	for button: Button in %Actions.get_children():
 		button.focus_mode = Control.FOCUS_ALL if panel == null else Control.FOCUS_NONE
 

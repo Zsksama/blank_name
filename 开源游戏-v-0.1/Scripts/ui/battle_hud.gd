@@ -9,7 +9,7 @@ const ManagementRules := preload("res://Scripts/Management/management_rules.gd")
 const GRAYSCALE := preload("res://Scripts/ui/pause_grayscale.gdshader")
 const EMPTY_CLICK := preload("res://Assets/Audio/SFX/player_ammo_empty.ogg")
 const AmmoArt := preload("res://Scripts/ui/ammo_art.gd")
-const AMMO_NAMES := ["实心", "破帆", "爆炸"]
+const AMMO_NAMES := ["实心", "绳链", "爆炸"]
 const LEFT_PARTS := [
 	ShipParts.Part.RAM, ShipParts.Part.CANNON, ShipParts.Part.HULL,
 	ShipParts.Part.SAIL, ShipParts.Part.RUDDER,
@@ -399,6 +399,7 @@ func bind(player: PlayerShip, weapon: PlayerWeapon, save_before_exit: Callable =
 func _process(delta: float) -> void:
 	if _morale_bar == null:
 		return
+	_update_bottom_left_fade(delta)
 	var at_floor := _morale_floor > 0.0 and _morale_ratio <= _morale_floor + 0.001
 	if at_floor:
 		_morale_clock = fposmod(_morale_clock + delta, TAU * 4.0)
@@ -416,6 +417,40 @@ func _process(delta: float) -> void:
 		_morale_fill.bg_color = base_tint.lightened(0.24 * pulse if crit else 0.10 * pulse)
 		_morale_percent.add_theme_color_override(&"font_color",
 			Color("#ff9d92").lerp(Color("#fff2c6"), pulse) if crit else Color("#f8e69a"))
+
+
+func _update_bottom_left_fade(delta: float) -> void:
+	if _ring == null or _mode_group == null:
+		return
+	var overlaps := false
+	if is_instance_valid(_player) and _player.is_visible_in_tree() and not _ended and not _boarding:
+		var combat := _player.combat
+		if combat != null:
+			var bounds := combat.hitbox_bounds()
+			var ship_rect: Rect2
+			if bounds.has_area():
+				var canvas_xform := _player.get_canvas_transform()
+				var p0 := canvas_xform * bounds.position
+				var p1 := canvas_xform * bounds.end
+				ship_rect = Rect2(p0, p1 - p0).abs().grow(8.0)
+			else:
+				var xform := combat.get_global_transform_with_canvas()
+				var half := combat.size * 0.5
+				var p0 := xform * (-half)
+				var p1 := xform * half
+				ship_rect = Rect2(p0, p1 - p0).abs().grow(8.0)
+			if _ring.visible and _ring.get_global_rect().intersects(ship_rect):
+				overlaps = true
+			elif _mode_group.visible and _mode_group.get_global_rect().intersects(ship_rect):
+				overlaps = true
+	var target_alpha := 0.28 if overlaps else 1.0
+	var blend := minf(1.0, delta * 12.0) if delta > 0.0 else 1.0
+	_ring.modulate.a = lerpf(_ring.modulate.a, target_alpha, blend)
+	_mode_group.modulate.a = lerpf(_mode_group.modulate.a, target_alpha, blend)
+
+
+func is_bottom_left_faded() -> bool:
+	return _ring != null and _ring.modulate.a < 0.75
 
 
 func set_battle_status(
@@ -587,12 +622,12 @@ func _build_ammo_and_parts() -> void:
 func _build_battle_readouts() -> void:
 	_lamp = LanternArt.new()
 	_lamp.icon_left_pad = 12.0
-	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-94, 11, 188, 56))
-	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(52, 5, 128, 29), 20, GOLD)
+	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-102, 11, 204, 56))
+	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(78, 5, 120, 29), 20, GOLD)
 	_lamp_value.add_theme_color_override("font_outline_color", Color("#0c1821"))
 	_lamp_value.add_theme_constant_override("outline_size", 5)
 	_track_pointer(_lamp_value)
-	_lamp_tier_label = _label(_lamp, "Tier", Vector2.ZERO, Rect2(52, 31, 128, 19), 12, GOLD)
+	_lamp_tier_label = _label(_lamp, "Tier", Vector2.ZERO, Rect2(78, 31, 120, 19), 12, GOLD)
 	_lamp_tier_label.add_theme_color_override("font_outline_color", Color("#0c1821"))
 	_lamp_tier_label.add_theme_constant_override("outline_size", 3)
 

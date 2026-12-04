@@ -10,6 +10,7 @@ const VERSION := 1
 const MAX_FILE_BYTES := 256 * 1024
 const MAX_AMOUNT := 2147483647
 const FLOAT_KEYS := ["cost_multiplier", "enemy_hull_multiplier"]
+const FLOAT_CONTAINERS := ["cost_debt", "repair_frac"]
 
 
 static func load_session() -> Session:
@@ -126,14 +127,16 @@ static func _remove_file(path: String) -> Error:
 
 
 ## JSON parses numbers as floats. Convert exact, in-range integers before validating.
-static func _normalize_numbers(container: Variant) -> void:
+static func _normalize_numbers(container: Variant, keep_floats: bool = false) -> void:
 	var keys: Variant = container.keys() if container is Dictionary else range(container.size())
 	for key in keys:
 		var value: Variant = container[key]
+		var nested_float: bool = keep_floats or (container is Dictionary and key in FLOAT_CONTAINERS)
 		if value is Dictionary or value is Array:
-			_normalize_numbers(value)
-		elif container is Dictionary and key in FLOAT_KEYS and value is float:
-			pass
+			_normalize_numbers(value, nested_float)
+		elif keep_floats or (container is Dictionary and key in FLOAT_KEYS):
+			if value is int or value is float:
+				container[key] = float(value)
 		elif value is float and absf(value) <= MAX_AMOUNT and value == floorf(value):
 			container[key] = int(value)
 
@@ -181,6 +184,26 @@ static func _valid_state(state: Dictionary) -> bool:
 	for key in Rules.BALANCES:
 		if not _amount(state.get(key)):
 			return false
+	if state.has("cost_debt"):
+		var debt: Variant = state.get("cost_debt")
+		if debt is not Dictionary:
+			return false
+		for key in debt:
+			if key not in Rules.BALANCES or not _valid_fraction(debt[key]):
+				return false
+	if state.has("repair_frac"):
+		var frac: Variant = state.get("repair_frac")
+		if frac is not Dictionary:
+			return false
+		if frac.has("fort") and not _valid_fraction(frac.fort):
+			return false
+		if frac.has("ship"):
+			var ship_frac: Variant = frac.ship
+			if ship_frac is not Dictionary:
+				return false
+			for part in ship_frac:
+				if not Rules.PART_NAMES.has(part) or not _valid_fraction(ship_frac[part]):
+					return false
 	var ranks: Variant = state.get("upgrade_ranks")
 	if ranks is not Dictionary:
 		return false
@@ -265,6 +288,13 @@ static func _valid_multiplier(value: Variant, difficulty: String) -> bool:
 	return is_equal_approx(number * 10.0, tenths) \
 		and number >= Rules.INFERNO_MIN_MULTIPLIER - 0.001 \
 		and number <= Rules.INFERNO_MAX_MULTIPLIER + 0.001
+
+
+static func _valid_fraction(value: Variant) -> bool:
+	if value is not float and value is not int:
+		return false
+	var number := float(value)
+	return is_finite(number) and number >= -0.0001 and number < 1.0
 
 
 static func _amount(value: Variant, maximum: int = MAX_AMOUNT) -> bool:

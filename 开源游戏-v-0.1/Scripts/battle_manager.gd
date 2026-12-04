@@ -84,11 +84,11 @@ const BOSS_ENTRY_BEAT := 0.24
 	set(value):
 		difficulty = value
 		_difficulty_overridden = true
-@export_range(1.0, 2.0, 0.1) var cost_multiplier := 1.0:
+@export_range(1.0, 1.3, 0.1) var cost_multiplier := 1.0:
 	set(value):
 		cost_multiplier = value
 		_cost_multiplier_overridden = true
-@export_range(1.0, 2.0, 0.1) var enemy_hull_multiplier := 1.0:
+@export_range(1.0, 1.3, 0.1) var enemy_hull_multiplier := 1.0:
 	set(value):
 		enemy_hull_multiplier = value
 		_hull_multiplier_overridden = true
@@ -156,6 +156,11 @@ var _settled := false
 var _breach_started := false
 var _fort_reduction := Vector2i.ZERO
 var _fort_reduction_cap := 0.0
+var _player_damage_multiplier := 1.0
+var _field_repair_interval := 0.0
+var _field_repair_rate := 0.0
+var _field_repair_timer := 0.0
+var _field_repair_carry: Dictionary = {}
 var _battle_start: Dictionary
 var _worst_fort_tier := 0
 var _enemy_arrival_announced := false
@@ -347,6 +352,7 @@ func _physics_process(delta: float) -> void:
 			_check_enemy_appearance(ship, view_right)
 
 	_update_turrets(delta)
+	_update_field_repair(delta)
 	_check_boarding(delta)
 	_update_spawn(delta)
 	_check_for_victory()
@@ -915,6 +921,35 @@ func _advance_morale(delta: float) -> void:
 			_morale_drops.remove_at(i)
 
 
+func _update_field_repair(delta: float) -> void:
+	if _field_repair_interval <= 0.0 or _field_repair_rate <= 0.0 or is_over or get_tree().paused:
+		return
+	if _player == null or _player.combat == null or _player.combat.parts == null:
+		return
+	var parts := _player.combat.parts
+	if parts.is_sunk() or not _player.combat.targetable:
+		return
+	_field_repair_timer += delta
+	while _field_repair_timer >= _field_repair_interval:
+		_field_repair_timer -= _field_repair_interval
+		_apply_field_repair_tick(parts)
+
+
+func _apply_field_repair_tick(parts: ShipParts) -> void:
+	for part: ShipParts.Part in ShipParts.STANDARD_PARTS:
+		var maximum := parts.max_hp(part)
+		var current := parts.hp(part)
+		if current >= maximum - ManagementRules.COST_EPS:
+			_field_repair_carry[part] = 0.0
+			continue
+		var carry := float(_field_repair_carry.get(part, 0.0))
+		var res := ManagementRules.accumulate_field_repair(current, maximum, maximum * _field_repair_rate, carry)
+		_field_repair_carry[part] = float(res.carry)
+		var gain := float(res.gain)
+		if gain > 0.0:
+			parts.repair_toward(part, gain, maximum)
+
+
 func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: ShipParts.Ammo) -> void:
 	match ammo_type:
 		ShipParts.Ammo.SOLID:
@@ -923,7 +958,8 @@ func _on_player_shot(origin: Vector2, velocity: Vector2, lane: int, ammo_type: S
 			GameAudio.play(&"player_cannon_fire_anti_sail")
 		ShipParts.Ammo.EXPLOSIVE:
 			GameAudio.play(&"player_cannon_fire_explosive")
-	launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY, _config.shell_damage[ammo_type],
+	launch_projectile(origin, velocity, lane, ShipCombat.Team.ALLY,
+		_config.shell_damage[ammo_type] * _player_damage_multiplier,
 		ammo_type, NAN, Projectile.Visual.CANNONBALL, true)
 
 
@@ -942,6 +978,7 @@ func launch_projectile(
 	ball.ammo = ammo_type
 	ball.visual = visual
 	ball.from_player = from_player
+	ball.cannon_penetrable = team == ShipCombat.Team.ALLY and difficulty in ["easy", "normal"]
 	ball.lanes = _lanes
 	if from_player:
 		ball.missed_water.connect(_notify_battle.bind(&"D5-1"))
@@ -1224,6 +1261,12 @@ func _apply_battle_start() -> void:
 	turret_fire_interval *= 1.0 - upgrades.get("slot_cooldown_pct", 0) / 100.0
 	_player.move_speed += upgrades.get("ship_speed", 0)
 	_player.lane_switch_time -= upgrades.get("lane_switch_ms", 0) / 1000.0
+	_player_damage_multiplier = 1.0 + upgrades.get("player_damage_pct", 0) / 100.0
+	var field_repair_rank: int = upgrades.get("field_repair_rank", 0)
+	_field_repair_interval = ManagementUpgrades.field_repair_interval(field_repair_rank)
+	_field_repair_rate = ManagementUpgrades.field_repair_rate(field_repair_rank)
+	_field_repair_timer = 0.0
+	_field_repair_carry.clear()
 	_boarding.configure(func(): return lamp_value, func(): return enemy_morale, upgrades.get("boarding_power", 0))
 	var tower := _turret_root.watchtower
 	tower.damage_multiplier += upgrades.get("watchtower_damage_pct", 0) / 100.0

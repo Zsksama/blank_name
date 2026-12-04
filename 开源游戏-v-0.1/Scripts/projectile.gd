@@ -102,6 +102,7 @@ var velocity := Vector2(900.0, 0.0)
 var lane_index := 0
 var team := ShipCombat.Team.ALLY
 var from_player := false
+var cannon_penetrable := false
 var ammo := ShipParts.Ammo.SOLID
 var visual := Visual.CANNONBALL
 var lanes: Lanes
@@ -301,9 +302,9 @@ func _resolve_hits(from: Vector2, to: Vector2) -> bool:
 			_stop(point)
 			_explode(point)
 			return true
-		# 按命中前的状态判定，打坏火器的这一发仍会被挡下。
+		# 按命中前的状态判定；晏年/常年火器可直接穿透，警年/炼狱打坏火器的这一发仍会被挡下。
 		var penetrable := ShipParts.is_sail(impact.part) or (impact.part == ShipParts.Part.CANNON
-			and ship.parts.condition(impact.part) == ShipParts.Condition.DESTROYED)
+			and (cannon_penetrable or ship.parts.condition(impact.part) == ShipParts.Condition.DESTROYED))
 		ship.receive_hit(impact.part, ammo, damage, point, from_player)
 		if not penetrable:
 			_stop(point)

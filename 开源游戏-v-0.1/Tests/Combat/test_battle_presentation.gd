@@ -217,7 +217,7 @@ func _test_upgraded_watchtower() -> void:
 	_check(ships.slice(0, 4).all(func(ship): return ship.combat.hit_damage_multiplier == 2.0)
 		and ships[4].combat.hit_damage_multiplier == 1.0, "Four distinct locks each double damage to the target ship")
 	tower.set_frozen(true)
-	ships[0].combat.parts.set_hp(ShipParts.Part.SAIL, 0.0)
+	ships[0].combat.parts.set_hp(ShipParts.Part.HULL, 2.0)
 	_check(ships[0].combat.hit_damage_multiplier == 2.0 and ships[4].combat.hit_damage_multiplier == 1.0,
 		"All marks hold during boarding")
 	tower.set_frozen(false)
@@ -562,8 +562,8 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	fast.horizontal_speed = 0.0
 	await physics_frame
 	await process_frame
-	_check(tower.target == fast and tower.target_part == ShipParts.Part.SAIL,
-		"The closest ship is marked even when a farther ship has higher horizontal speed")
+	_check(tower.target == fast and tower.target_part == ShipParts.Part.HULL,
+		"C1: Watchtower locks onto FAST ship HULL even when a farther ship has higher horizontal speed")
 	heavy.position.x = 670.0
 	tower.refresh_target()
 	_check(tower.target == fast, "A valid target keeps its lock when another ship comes closer")
@@ -577,11 +577,11 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	var shell := battle.get_node("Projectiles").get_child(-1) as Projectile
 	shell._physics_process(0.08)
 	_check(is_equal_approx(before - fast.combat.parts.hp(hull), 1.5 * combat_config.shell_damage[0]),
-		"The player's projectile gets 50 percent more hull damage while the sail is marked")
-	fast.combat.receive_hit(ShipParts.Part.SAIL, ShipParts.Ammo.ANTI_SAIL, 100.0)
+		"The player's projectile gets 50 percent more hull damage while the hull is marked")
+	fast.combat.parts.set_hp(ShipParts.Part.HULL, 2.0)
 	_check(tower.target == heavy and tower.target_part == ShipParts.Part.CANNON
 		and fast.combat.hit_damage_multiplier == 1.0 and heavy.combat.hit_damage_multiplier == 1.5,
-		"Destroying the marked sail immediately transfers the full-ship damage bonus")
+		"Destroying the marked fast-ship hull immediately transfers the full-ship damage bonus")
 	_check(tower.marker_color == Color.BLACK, "A broken marked part flashes the marker black")
 	tower._process(0.3)
 	_check(tower.marker_color != Color.BLACK, "The marker returns to its normal colors after the transition")
@@ -648,6 +648,68 @@ func _test_watchtower(battle: Node, tower: Node) -> void:
 	await physics_frame
 	await process_frame
 	_check(tower.target == null and not tower.visible, "The marker hides when the last target leaves the tree")
+	_test_b4_b5_upgrades()
+
+
+func _test_b4_b5_upgrades() -> void:
+	var session := ManagementSession.new("easy")
+	for battle_id in range(1, 4):
+		var st := session.retry_battle()
+		session.enter_rest({
+			"battle_id": st.battle_id, "won": true, "light": 75,
+			"defeats_left": st.defeats_left, "ammo": st.ammo,
+			"ship_hp": st.ship_hp, "fort_hp": st.fort_hp,
+		})
+		session.advance_stage()
+		session.select("regular", "rest")
+		for _step in 3:
+			session.advance_stage()
+		if battle_id == 1:
+			session.purchase_upgrade("B4", 1)
+			session.purchase_upgrade("B4", 2)
+		elif battle_id == 2:
+			session.purchase_upgrade("B5", 1)
+		session.advance_stage()
+		session.start_battle()
+
+	var battle = BATTLE.instantiate()
+	battle.show_opening_dialogue = false
+	battle.management_session = session
+	battle.gate_launch_time = 0.0
+	battle.spawn_interval_range = Vector2(9999, 9999)
+	root.add_child(battle)
+	battle.set_physics_process(false)
+
+	# B4: +25% player cannon damage
+	var cfg := battle.get_node("CombatConfig") as CombatConfig
+	battle._on_player_shot(Vector2(300, 300), Vector2.RIGHT * 400.0, 2, ShipParts.Ammo.SOLID)
+	var shot := battle.get_node("Projectiles").get_child(-1) as Projectile
+	_check(is_equal_approx(shot.damage, cfg.shell_damage[0] * 1.25),
+		"B4 rank 2 boosts player cannon damage by +25%% (%.2f)" % shot.damage)
+	shot.free()
+
+	# B5 rank 1: every 20s heals 1% of max HP per damaged part using fractional accumulation & freezes on pause
+	var player := battle.get_node("PlayerShip") as PlayerShip
+	var parts := player.combat.parts
+	parts.set_hp(ShipParts.Part.HULL, 80.0)
+	parts.set_hp(ShipParts.Part.RUDDER, 30.0)
+	paused = true
+	battle._update_field_repair(60.0)
+	_check(is_equal_approx(parts.hp(ShipParts.Part.HULL), 80.0)
+		and is_equal_approx(parts.hp(ShipParts.Part.RUDDER), 30.0),
+		"B5 field repair freezes its timer while the game is paused")
+	paused = false
+	# 1 tick (20s): HULL (100 * 1% = 1.0) -> +1; RUDDER (40 * 1% = 0.4) -> +0 (carry 0.4)
+	battle._update_field_repair(20.0)
+	_check(is_equal_approx(parts.hp(ShipParts.Part.HULL), 81.0)
+		and is_equal_approx(parts.hp(ShipParts.Part.RUDDER), 30.0),
+		"B5 tick 1 heals 1 hull and accumulates 0.4 rudder without per-tick rounding")
+	# 2 more ticks (40s): RUDDER carry 0.4 + 0.4 + 0.4 = 1.2 -> +1 (31.0), HULL -> 83.0
+	battle._update_field_repair(40.0)
+	_check(is_equal_approx(parts.hp(ShipParts.Part.HULL), 83.0)
+		and is_equal_approx(parts.hp(ShipParts.Part.RUDDER), 31.0),
+		"B5 accumulates fractional rudder repair across ticks (3 ticks -> +1 HP, 0.2 carry)")
+	battle.free()
 
 
 func _check(ok: bool, message: String) -> void:

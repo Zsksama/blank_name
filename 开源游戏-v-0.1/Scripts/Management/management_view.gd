@@ -265,6 +265,8 @@ func _play_slide_transition(entering: bool) -> void:
 
 
 func _exit_tree() -> void:
+	GameAudio.stop_event(&"ui_management_festival", 0.25)
+	GameAudio.stop_event(&"ui_management_forge", 0.25)
 	if _owns_pause and get_tree() != null:
 		_owns_pause = false
 		get_tree().paused = false
@@ -293,6 +295,8 @@ func _refresh() -> void:
 	visible = _session != null and _session.is_resting()
 	if not visible:
 		_forge_qte.cancel()
+		GameAudio.stop_event(&"ui_management_festival", 0.25)
+		GameAudio.stop_event(&"ui_management_forge", 0.25)
 		return
 	var state := _session.get_state()
 	if _day != state.day:
@@ -372,7 +376,14 @@ func _save_before_exit() -> Error:
 
 
 func _create_status_cells() -> void:
-	_supplies.add_child(_resource_icon(MATERIAL_ICON, Vector2(38, 34)))
+	var left_pad := Control.new()
+	left_pad.name = "MaterialsLeftPad"
+	left_pad.custom_minimum_size = Vector2(14, 0)
+	left_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_supplies.add_child(left_pad)
+	var mat_icon := _resource_icon(MATERIAL_ICON, Vector2(38, 34))
+	mat_icon.name = "MaterialsIcon"
+	_supplies.add_child(mat_icon)
 	_add_status_cell(_supplies, "materials", "材料")
 	_supplies.add_child(VSeparator.new())
 	for key in Rules.AMMO_NAMES:
@@ -437,6 +448,13 @@ func _add_status_cell(
 func _render_status(state: Dictionary) -> void:
 	for key in Rules.BALANCES:
 		_status_values[key].text = str(state[key])
+		var exact_val := Rules.exact_balance(state, key)
+		var debt_val := Rules.cost_debt(state, key)
+		var label_name: String = SCALAR_LABELS.get(key, key)
+		if debt_val > Rules.COST_EPS or Rules.cost_multiplier(state) > 1.0:
+			_status_values[key].tooltip_text = "%.1f %s" % [exact_val, label_name]
+		else:
+			_status_values[key].tooltip_text = "%d %s" % [state[key], label_name]
 	for key in Rules.AMMO_NAMES:
 		_status_values[key].text = str(state.ammo[key])
 	var tier := Rules.light_tier(state.light)
@@ -457,6 +475,9 @@ func _render_status(state: Dictionary) -> void:
 	_status_titles.fort.text = "碉堡 · %d 级" % state.fort_level
 	_status_values.fort.add_theme_font_size_override("font_size", 17)
 	_status_values.fort.text = "%d / %d" % [state.fort_hp, Rules.fort_cap(state.fort_level)]
+	var fort_carry := float(state.get("repair_frac", {}).get("fort", 0.0))
+	_status_values.fort.tooltip_text = ("%.1f / %d" % [float(state.fort_hp) + fort_carry, Rules.fort_cap(state.fort_level)]
+		if fort_carry > Rules.COST_EPS else "%d / %d" % [state.fort_hp, Rules.fort_cap(state.fort_level)])
 
 
 func _create_activity_controls() -> void:
@@ -484,7 +505,14 @@ func _create_activity_controls() -> void:
 		button.icon = AmmoArt.BY_STOCK[kind]
 		button.expand_icon = true
 		button.add_theme_constant_override(&"icon_max_width", 28)
-		button.add_theme_constant_override(&"h_separation", 6)
+		button.add_theme_constant_override(&"h_separation", 8)
+		for style_state in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+			var base_style := get_theme_stylebox(style_state, &"Choice")
+			if base_style != null:
+				var padded := base_style.duplicate() as StyleBox
+				padded.content_margin_left = 28.0
+				padded.content_margin_right = 18.0
+				button.add_theme_stylebox_override(style_state, padded)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.toggle_mode = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -549,6 +577,8 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 	var recommendation := ""
 	match stage:
 		Rules.Stage.STORY:
+			if not reviewing:
+				GameAudio.play(&"ui_management_festival")
 			var card := Rules.season_for(state.battle_id)
 			if _session.story_enabled:
 				_event_title.text = "%s · %s" % [card.date, card.title]
@@ -566,6 +596,7 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 			next.pressed.connect(_advance)
 			_choices.add_child(next)
 		Rules.Stage.REGULAR:
+			GameAudio.stop_event(&"ui_management_festival", 0.30)
 			_story.text = "码头重新开市，等你定下这一日的营生。"
 			compass_choices = _compass_buttons
 			if not reviewing:
@@ -573,14 +604,21 @@ func _show_stage(stage: int, state: Dictionary, reviewing: bool) -> void:
 			for option in Rules.OPTIONS.regular:
 				_add_option(option, option.id == recommendation, reviewing)
 		Rules.Stage.REPAIR:
+			GameAudio.stop_event(&"ui_management_festival", 0.30)
+			GameAudio.stop_event(&"ui_management_forge", 0.25)
 			_story.text = "本轮修理记录可在账本查看。" if reviewing else (
-				"每次用 %d 材料，恢复各部位上限的 %d%%。" % [Rules.repair_cost(state), Rules.repair_percent(state)])
+				"每次用 %s 材料，恢复各部位上限的 %d%%。" % [
+					Rules.format_decimal(Rules.exact_repair_cost(state)), Rules.repair_percent(state)])
 		Rules.Stage.FORGE:
+			GameAudio.stop_event(&"ui_management_festival", 0.30)
 			var cost_mult := Rules.cost_multiplier(state)
 			_story.text = "本轮铸造记录可在账本查看。" if reviewing else (
 				"勾选要铸造的弹药，每种用 %d 材料。" % Rules.FORGE_COST if cost_mult <= 1.0
-				else "勾选要铸造的弹药，基础每种 %d 材料（炼狱消耗 ×%.1f）。" % [Rules.FORGE_COST, cost_mult])
+				else "勾选要铸造的弹药，每种用 %s 材料（炼狱 ×%.1f，小数累计扣整）。" % [
+					Rules.format_decimal(Rules.exact_forge_batch_cost(state, 1)), cost_mult])
 		Rules.Stage.UPGRADE:
+			GameAudio.stop_event(&"ui_management_festival", 0.30)
+			GameAudio.stop_event(&"ui_management_forge", 0.25)
 			_story.text = "同一支按顺序解锁。研究点可留到下轮。"
 	_compass.show_choices(compass_choices, stage == Rules.Stage.REGULAR and not reviewing)
 
@@ -630,7 +668,7 @@ func _add_option(option: Dictionary, recommended: bool, reviewing: bool) -> void
 	copy.add_child(description)
 
 	var output: Dictionary = option.yield
-	var result := "材料 +%d   研究 +%d   实心 +%d   破帆 +%d   爆炸 +%d" % [
+	var result := "材料 +%d   研究 +%d   实心 +%d   绳链 +%d   爆炸 +%d" % [
 		output.materials, output.research, output.ammo.round, output.ammo.chain, output.ammo.grape,
 	]
 	copy.add_child(_label(result, &"Muted"))
@@ -758,13 +796,13 @@ func _render_regular_hint(state: Dictionary, selection: String, reviewing: bool)
 
 func _render_repair(state: Dictionary) -> void:
 	var caps := Rules.ship_caps(state.ship_level)
-	var repair_cost := Rules.repair_cost(state)
-	var can_afford: bool = state.materials >= repair_cost
+	var repair_cost := Rules.exact_repair_cost(state)
+	var can_afford := Rules.can_afford(state, "materials", repair_cost)
 	_repair_ship.update_damage(_sum_stock(state.ship_hp), _sum_stock(caps), can_afford,
 		_ship_durability(state.ship_hp, caps))
 	_repair_fort.update_damage(state.fort_hp, Rules.fort_cap(state.fort_level), can_afford)
-	@warning_ignore("integer_division")
-	var attempts: int = state.materials / repair_cost
+	var exact_mat := Rules.exact_balance(state, "materials")
+	var attempts := floori((exact_mat + Rules.COST_EPS) / maxf(repair_cost, 0.001))
 	_compass_hint.text = "[b]还能修 %d 次[/b]\n工料库存  %d" % [attempts, state.materials]
 	_departure_status.text = "修理可跳过"
 
@@ -788,13 +826,13 @@ func _render_forge(state: Dictionary) -> void:
 	var active := _session.is_forging()
 	var attempts := _session.forge_attempts_left()
 	var count := _forge_selection.size()
-	var cost := Rules.forge_batch_cost(state, count)
-	var next_cost := Rules.forge_batch_cost(state, count + 1)
+	var exact_cost := Rules.exact_forge_batch_cost(state, count)
+	var next_cost := Rules.exact_forge_batch_cost(state, count + 1)
 	for kind in _forge_buttons:
 		var button := _forge_buttons[kind]
 		var checked := kind in _forge_selection
 		button.set_pressed_no_signal(checked)
-		button.disabled = active or attempts <= 0 or (not checked and next_cost > state.materials)
+		button.disabled = active or attempts <= 0 or (not checked and not Rules.can_afford(state, "materials", next_cost))
 		button.text = "%s %s   +%d 起" % [
 			"✓" if checked else "□", Rules.AMMO_NAMES[kind], Rules.forge_yield(state, kind),
 		]
@@ -803,11 +841,12 @@ func _render_forge(state: Dictionary) -> void:
 		_forge_guide.text = "左键或空格停下浮标   ·   绿 +%d%%   黄 +%d%%   白 +0%%" % [
 			Rules.FORGE_GREEN_BONUS, Rules.FORGE_YELLOW_BONUS,
 		]
-		if not _forge_qte.is_processing():
+		if not _forge_qte.is_active():
 			_forge_qte.start()
 	else:
 		_forge_guide.text = "铸造次数已用尽" if attempts <= 0 else (
-			"剩余 %d 次   ·   已选 %d 种   ·   材料 %d / %d" % [attempts, count, cost, state.materials])
+			"剩余 %d 次   ·   已选 %d 种   ·   材料 %s / %d" % [
+				attempts, count, Rules.format_decimal(exact_cost), state.materials])
 		_compass_hint.text = "等待铸造" if _last_forge_bonus < 0 else "[b]上批效率 +%d%%[/b]" % _last_forge_bonus
 		_departure_status.text = "铸造次数已用尽" if attempts <= 0 else "铸造可跳过"
 
@@ -815,9 +854,11 @@ func _render_forge(state: Dictionary) -> void:
 func _begin_forge() -> void:
 	if _session.begin_forge(_forge_selection):
 		GameAudio.play(&"ui_management_choice")
+		GameAudio.play(&"ui_management_forge")
 	elif not _session.is_forging() and _forge_selection.is_empty():
 		var state := _session.get_state()
-		_forge_guide.text = "材料不足" if state.materials < Rules.forge_batch_cost(state, 1) else "请选择要铸造的弹种"
+		_forge_guide.text = ("材料不足" if not Rules.can_afford(state, "materials", Rules.exact_forge_batch_cost(state, 1))
+			else "请选择要铸造的弹种")
 
 
 func _show_efficiency(percent: int) -> void:
@@ -825,9 +866,51 @@ func _show_efficiency(percent: int) -> void:
 
 
 func _finish_forge(position_fraction: float) -> void:
-	_last_forge_bonus = Rules.forge_bonus_percent(position_fraction)
+	var bonus := Rules.forge_bonus_percent(position_fraction)
+	var batch := _forge_selection.duplicate()
+	var state := _session.get_state()
+	var reward_parts := PackedStringArray()
+	for kind in batch:
+		reward_parts.append("%s +%d" % [Rules.AMMO_NAMES[kind], Rules.forge_yield(state, kind, bonus)])
+	_last_forge_bonus = bonus
 	_forge_selection.clear()
+	GameAudio.stop_event(&"ui_management_forge", 0.18)
+	var ding_pitch := 1.14 if bonus >= Rules.FORGE_GREEN_BONUS else (1.03 if bonus > 0 else 0.94)
+	GameAudio.play(&"ui_forge_ding", -1, ding_pitch)
+	_forge_qte.play_hit_effect(position_fraction, bonus)
+	_spawn_forge_reward_popup(position_fraction, bonus, "  ".join(reward_parts))
 	_session.finish_forge(position_fraction)
+
+
+func _spawn_forge_reward_popup(position_fraction: float, bonus: int, summary: String) -> void:
+	if summary.is_empty():
+		return
+	var grade := "绝佳 +%d%%！" % bonus if bonus >= Rules.FORGE_GREEN_BONUS else (
+		"精炼 +%d%%" % bonus if bonus > 0 else "成批铸成")
+	var label := _label("%s  %s" % [grade, summary], &"Heading")
+	label.name = "ForgeRewardPopup"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 21 if bonus >= Rules.FORGE_GREEN_BONUS else 18)
+	var fill_col := Color("#98ffbe") if bonus >= Rules.FORGE_GREEN_BONUS else (
+		Color("#ffe58a") if bonus > 0 else Color("#fff4dc"))
+	var outline_col := Color("#153d28") if bonus >= Rules.FORGE_GREEN_BONUS else (
+		Color("#4a3210") if bonus > 0 else Color("#3c2d23"))
+	label.add_theme_color_override("font_color", fill_col)
+	label.add_theme_color_override("font_outline_color", outline_col)
+	label.add_theme_constant_override("outline_size", 6)
+	_feedback.add_child(label)
+	var anchor := _forge_qte.marker_global_position(position_fraction)
+	var popup_size := label.get_combined_minimum_size()
+	var start_pos := Vector2(anchor.x - popup_size.x * 0.5, anchor.y - popup_size.y - 18.0) - _feedback.global_position
+	start_pos.x = clampf(start_pos.x, 12.0, maxf(12.0, _feedback.size.x - popup_size.x - 12.0))
+	label.position = start_pos
+	label.pivot_offset = popup_size * 0.5
+	label.scale = Vector2(0.84, 0.84)
+	var tween := label.create_tween().set_parallel()
+	tween.tween_property(label, "scale", Vector2(1.06, 1.06), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "position:y", start_pos.y - 34.0, 1.05).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(label, "modulate:a", 0.0, 0.42).set_delay(0.66).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.chain().tween_callback(label.queue_free)
 
 
 func _purchase_upgrade(branch: String, rank: int) -> void:

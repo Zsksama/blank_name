@@ -121,7 +121,7 @@ func _refresh_lock(lock: Lock) -> bool:
 
 
 func _preferred_part(ship: EnemyShip) -> ShipParts.Part:
-	return ShipParts.Part.SAIL if ship.config.enemy_type == EnemyShipConfig.Type.FAST else ShipParts.Part.CANNON
+	return ShipParts.Part.HULL if ship.config.enemy_type == EnemyShipConfig.Type.FAST else ShipParts.Part.CANNON
 
 
 func _set_target(lock: Lock, next: EnemyShip) -> void:

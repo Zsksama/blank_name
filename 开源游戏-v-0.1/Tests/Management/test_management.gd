@@ -193,17 +193,17 @@ func _check_upgrade_exchange() -> void:
 		and not _buy(session, "C2", 0) and session.get_state() == before,
 		"Missing prerequisites and unknown tiers cannot spend stock")
 	_check(_buy(session, "C2", 1) and _buy(session, "C2", 2) and _buy(session, "C2", 3)
-		and session.get_state().materials == 3 and session.get_state().research == 15,
-		"Three sequential exchanges charge the stated materials and yield research")
+		and session.get_state().materials == 6 and session.get_state().research == 15,
+		"Three sequential exchanges charge 2/4/9 materials and yield 6 research")
 	_check(_buy(session, "C1", 1) and _buy(session, "C1", 2) and _buy(session, "C1", 3)
-		and session.get_state().light == 83 and session.get_state().materials == 3,
+		and session.get_state().light == 83 and session.get_state().materials == 6,
 		"Market ranks stack without paying their income early")
 	session.advance_stage()
 	var start := session.start_battle()
 	_check(start.get("upgrade_ranks", {}) == {"C1": 3, "C2": 3}, "The purchased ranks travel in the next battle snapshot")
 	var second := _result(2)
 	second.light = 34
-	_check(session.enter_rest(second) and session.get_state().materials == 12
+	_check(session.enter_rest(second) and session.get_state().materials == 15
 		and session.get_state().light == 36 and session.get_state().research == 12
 		and session.get_state().ammo == {"round": 10, "chain": 8, "grape": 3},
 		"Market bonuses stack on the entering tier's income before changing lantern level")
@@ -234,9 +234,9 @@ func _check_upgrade_workshops() -> void:
 	session.enter_rest(third)
 	_enter_regular(session)
 	_check(session.repair("ship") and session.get_state().ship_hp == {
-		"hull": 83, "rigging": 46, "guns": 53, "rudder": 24, "ram": 38,
-	},
-		"The first repair rank cures seven percent of each part")
+		"hull": 83, "rigging": 46, "guns": 53, "rudder": 23, "ram": 37,
+	} and is_equal_approx(float(session.get_state().repair_frac.ship.rudder), 0.8),
+		"The first repair rank cures seven percent with fractional carry instead of roundi")
 	session.advance_stage()
 	var before: Dictionary = session.get_state().ammo
 	_check(session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
@@ -249,9 +249,12 @@ func _check_upgrade_workshops() -> void:
 	session.start_battle()
 	_enter_repair(session, _result(4))
 	_check(session.repair("ship") and session.get_state().ship_hp == {
-		"hull": 85, "rigging": 47, "guns": 54, "rudder": 25, "ram": 39,
-	},
-		"Both repair ranks together restore nine percent")
+		"hull": 85, "rigging": 47, "guns": 54, "rudder": 24, "ram": 38,
+	} and is_equal_approx(float(session.get_state().repair_frac.ship.rudder), 0.6),
+		"Both repair ranks together restore nine percent with exact fractional carry")
+	_check(session.repair("ship") and session.get_state().ship_hp.rudder == 28
+		and is_equal_approx(float(session.get_state().repair_frac.ship.rudder), 0.2),
+		"A second 9%% repair carries 0.6 + 3.6 = 4.2 (+4 rudder, carry 0.2) without rounding drift")
 
 
 func _check_militia_reserve() -> void:
@@ -322,39 +325,72 @@ func _check_battle_result_validation() -> void:
 
 
 func _check_inferno_cost_scaling() -> void:
-	var session := Session.new("inferno", 1, {}, 1.4, 1.7)
+	var session := Session.new("inferno", 1, {}, 1.2, 1.3)
 	var opening: Dictionary = session.retry_battle()
-	_check(opening.difficulty == "inferno" and is_equal_approx(opening.cost_multiplier, 1.4)
-		and is_equal_approx(opening.enemy_hull_multiplier, 1.7)
+	_check(opening.difficulty == "inferno" and is_equal_approx(opening.cost_multiplier, 1.2)
+		and is_equal_approx(opening.enemy_hull_multiplier, 1.3)
 		and opening.light == 45 and opening.defeats_left == 1,
-		"Inferno session starts with hard baseline and configured multipliers")
+		"Inferno session starts with hard baseline and configured 1.2x/1.3x multipliers")
 	var result := _result()
 	result.light = 45
 	result.defeats_left = 1
+	result.fort_hp = 100
 	_enter_repair(session, result)
-	var mat_before_repair: int = session.get_state().materials
-	_check(Rules.repair_cost(session.get_state()) == 2 and session.repair("fort")
-		and session.get_state().materials == mat_before_repair - 2,
-		"Inferno 1.4x scales repair cost from 1 to 2 materials")
+	# 1.2x fractional debt: 5 repairs of base 1 deduct [1, 1, 1, 1, 2] -> total 6 (no 1->2 jump!)
+	var start_mat: int = session.get_state().materials
+	var expected_deductions := [1, 1, 1, 1, 2]
+	var expected_debts := [0.2, 0.4, 0.6, 0.8, 0.0]
+	var prev_mat := start_mat
+	for step in range(5):
+		_check(session.repair("fort"), "Inferno 1.2x repair %d succeeds" % (step + 1))
+		var st := session.get_state()
+		var spent: int = prev_mat - st.materials
+		prev_mat = st.materials
+		_check(spent == expected_deductions[step]
+			and is_equal_approx(Rules.cost_debt(st, "materials"), expected_debts[step]),
+			"Inferno 1.2x repair %d spends %d and keeps debt %.1f (actual spent=%d debt=%.2f)" % [
+				step + 1, expected_deductions[step], expected_debts[step], spent, Rules.cost_debt(st, "materials")])
+	_check(start_mat - prev_mat == 6, "Five 1.2x repairs spend exactly 6 materials total")
 	session.advance_stage()
 	var mat_before_forge: int = session.get_state().materials
-	_check(Rules.forge_batch_cost(session.get_state(), 3) == 5
+	_check(is_equal_approx(Rules.exact_forge_batch_cost(session.get_state(), 3), 3.6)
 		and session.begin_forge(["round", "chain", "grape"]) and session.finish_forge(0.5)
-		and session.get_state().materials == mat_before_forge - 5,
-		"Inferno 1.4x scales 3-kind forge batch from 3 to 5 materials")
+		and session.get_state().materials == mat_before_forge - 3
+		and is_equal_approx(Rules.cost_debt(session.get_state(), "materials"), 0.6),
+		"Inferno 1.2x 3-kind forge batch charges 3.6 (deducts 3, carries 0.6 debt)")
 	session.advance_stage()
 	var res_before_upgrade: int = session.get_state().research
 	var mat_before_c2: int = session.get_state().materials
-	_check(_buy(session, "A1", 1) and session.get_state().research == res_before_upgrade - 3,
-		"Inferno 1.4x scales A1 rank 1 research cost from 2 to 3")
-	_check(_buy(session, "C2", 1) and session.get_state().materials == mat_before_c2 - 5,
-		"Inferno 1.4x scales C2 rank 1 material cost from 3 to 5")
+	_check(_buy(session, "A1", 1) and session.get_state().research == res_before_upgrade - 2
+		and is_equal_approx(Rules.cost_debt(session.get_state(), "research"), 0.4),
+		"Inferno 1.2x A1 rank 1 charges 2.4 research (deducts 2, carries 0.4 debt)")
+	# C2 rank 1 base 2 -> 2.4 materials + 0.6 existing debt = 3.0 -> deducts 3, clears debt!
+	_check(_buy(session, "C2", 1) and session.get_state().materials == mat_before_c2 - 3
+		and is_equal_approx(Rules.cost_debt(session.get_state(), "materials"), 0.0),
+		"Inferno 1.2x C2 rank 1 (2.4) combines with 0.6 debt to deduct 3 and clear debt")
+	# Values above 1.3 clamp cleanly to INFERNO_MAX_MULTIPLIER (1.3)
 	var maxed := Session.new("inferno", 1, {}, 2.0, 2.0)
-	_check(is_equal_approx(maxed.get_state().cost_multiplier, 2.0)
-		and is_equal_approx(maxed.get_state().enemy_hull_multiplier, 2.0)
-		and Rules.forge_batch_cost(maxed.get_state(), 3) == 6
-		and Rules.scaled_cost(maxed.get_state(), 4) == 8,
-		"Inferno 2.0x scales all costs cleanly by 2x")
+	_check(is_equal_approx(maxed.get_state().cost_multiplier, 1.3)
+		and is_equal_approx(maxed.get_state().enemy_hull_multiplier, 1.3)
+		and is_equal_approx(Rules.exact_forge_batch_cost(maxed.get_state(), 3), 3.9),
+		"Inferno multipliers clamp at the new 1.3 ceiling")
+	# B4 & B5 upgrade purchases and cumulative effects
+	var b_session := Session.new("easy")
+	for battle_id in range(1, 4):
+		var r := _result(battle_id)
+		r.light = 75
+		b_session.enter_rest(r)
+		_to_upgrade(b_session)
+		if battle_id == 1:
+			_check(_buy(b_session, "B4", 1) and _buy(b_session, "B4", 2), "B4 Ship Cannon ranks 1-2 cost 3/5 research")
+		elif battle_id == 2:
+			_check(_buy(b_session, "B5", 1) and _buy(b_session, "B5", 2) and _buy(b_session, "B5", 3),
+				"B5 Field Artisans ranks 1-3 cost 2/2/2 research")
+		b_session.advance_stage()
+		b_session.start_battle()
+	var eff := Rules.Upgrades.battle_effects(b_session.get_state().upgrade_ranks)
+	_check(int(eff.get("player_damage_pct", 0)) == 25 and int(eff.get("field_repair_rank", 0)) == 3,
+		"B4 and B5 deliver +25% player damage and rank 3 field repair")
 
 
 func _enter_repair(session: Session, result: Dictionary) -> void:
