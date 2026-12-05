@@ -622,12 +622,12 @@ func _build_ammo_and_parts() -> void:
 func _build_battle_readouts() -> void:
 	_lamp = LanternArt.new()
 	_lamp.icon_left_pad = 12.0
-	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-102, 11, 204, 56))
-	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(78, 5, 120, 29), 20, GOLD)
+	_place(_lamp, self, "Lamp", Vector2(0.5, 0), Rect2(-94, 11, 188, 56))
+	_lamp_value = _label(_lamp, "Value", Vector2.ZERO, Rect2(52, 5, 128, 29), 20, GOLD)
 	_lamp_value.add_theme_color_override("font_outline_color", Color("#0c1821"))
 	_lamp_value.add_theme_constant_override("outline_size", 5)
 	_track_pointer(_lamp_value)
-	_lamp_tier_label = _label(_lamp, "Tier", Vector2.ZERO, Rect2(78, 31, 120, 19), 12, GOLD)
+	_lamp_tier_label = _label(_lamp, "Tier", Vector2.ZERO, Rect2(52, 31, 128, 19), 12, GOLD)
 	_lamp_tier_label.add_theme_color_override("font_outline_color", Color("#0c1821"))
 	_lamp_tier_label.add_theme_constant_override("outline_size", 3)
 

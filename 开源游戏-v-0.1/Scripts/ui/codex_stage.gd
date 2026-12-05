@@ -37,6 +37,7 @@ var _visual_key := ""
 var _clock := 0.0
 var _state_index := 0
 var _stage_world: Node2D
+var _qa_overlay: Node2D
 var _live_ships: Array[EnemyShip] = []
 var _primary_ship: EnemyShip
 var _player_demo: Node2D
@@ -58,6 +59,12 @@ func _ready() -> void:
 	_stage_world = Node2D.new()
 	_stage_world.name = "StageWorld"
 	add_child(_stage_world)
+
+	_qa_overlay = Node2D.new()
+	_qa_overlay.name = "QAOverlay"
+	_qa_overlay.draw.connect(_draw_qa_overlay)
+	_qa_overlay.hide()
+	add_child(_qa_overlay)
 
 	_state_bar = HBoxContainer.new()
 	_state_bar.name = "StateBar"
@@ -107,6 +114,7 @@ func _ready() -> void:
 
 func show_visual(visual_key: String) -> void:
 	_visual_key = visual_key
+	_qa_overlay.visible = visual_key == "qa"
 	_clock = 0.0
 	_state_index = 0
 	_clear_stage()
@@ -128,6 +136,7 @@ func show_visual(visual_key: String) -> void:
 		_caption_label.text = "晏年 / 常年 / 警年 / 炼狱四档年景 · 炼狱支持 1.1–1.3 双倍率"
 	elif visual_key == "qa":
 		_primary_ship = _spawn_live_enemy(EnemyShipConfig.Type.NORMAL)
+		_qa_overlay.z_index = _primary_ship.z_index + 1
 		_caption_label.text = "实弹瞄准舰体与高抛越过船头火器示意"
 	elif visual_key == "morale":
 		_primary_ship = _spawn_live_enemy(EnemyShipConfig.Type.NORMAL)
@@ -299,6 +308,12 @@ func _process(delta: float) -> void:
 		_primary_ship.scale = Vector2.ONE * 2.0
 		_primary_ship.combat.set_wave_pose(0.0, sin(_clock * 1.7) * 0.04)
 		_primary_ship.horizontal_speed = -20.0
+	elif _visual_key == "qa" and is_instance_valid(_primary_ship):
+		var bob := sin(_clock * 2.1) * 3.0
+		_primary_ship.position = Vector2(view.x * 0.68, view.y * 0.72 + bob)
+		_primary_ship.scale = Vector2.ONE * 2.05
+		_primary_ship.combat.set_wave_pose(0.0, sin(_clock * 1.5) * 0.035)
+		_qa_overlay.queue_redraw()
 	elif _visual_key == "morale" and is_instance_valid(_primary_ship):
 		var cycle := fposmod(_clock * 0.24, 1.0)
 		var fleeing := cycle > 0.45
@@ -383,8 +398,6 @@ func _draw() -> void:
 			_draw_upgrades_overlay(view)
 		"difficulty":
 			_draw_difficulty_overlay(view)
-		"qa":
-			_draw_qa_overlay(view)
 		"hist_era":
 			_draw_era_overlay(view)
 		"hist_wako":
@@ -471,9 +484,9 @@ func _draw_lamp_showcase(view: Vector2) -> void:
 		var glow: Color = tiers[i][3]
 		draw_circle(Vector2(cx, cy), (26.0 + float(i) * 12.0) * pulse, Color(glow.r, glow.g, glow.b, 0.14 + float(i) * 0.08))
 		var tex := LanternArt.frame(tiers[i][0])
-		draw_texture_rect(tex, Rect2(cx - 48.0, cy - 18.0, 96.0, 36.0), false)
-		draw_string(font, Vector2(cx - 80.0, cy + 44.0), tiers[i][1], HORIZONTAL_ALIGNMENT_CENTER, 160.0, 17, glow)
-		draw_string(font, Vector2(cx - 95.0, cy + 66.0), tiers[i][2], HORIZONTAL_ALIGNMENT_CENTER, 190.0, 13, Color(0.88, 0.90, 0.86, 0.9))
+		draw_texture_rect(tex, Rect2(cx - 24.0, cy - 36.0, 48.0, 72.0), false)
+		draw_string(font, Vector2(cx - 80.0, cy + 54.0), tiers[i][1], HORIZONTAL_ALIGNMENT_CENTER, 160.0, 17, glow)
+		draw_string(font, Vector2(cx - 95.0, cy + 75.0), tiers[i][2], HORIZONTAL_ALIGNMENT_CENTER, 190.0, 13, Color(0.88, 0.90, 0.86, 0.9))
 
 
 func _draw_watchtower_overlay(view: Vector2) -> void:
@@ -609,7 +622,7 @@ func _draw_management_overlay(view: Vector2) -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	draw_texture_rect(MATERIAL_ART, Rect2(view.x * 0.47 - 24.0, view.y * 0.22, 48.0, 44.0), false)
 	draw_texture_rect(HAMMER_ART, Rect2(view.x * 0.64 - 24.0, view.y * 0.20, 48.0, 48.0), false)
-	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 32.0, view.y * 0.26, 64.0, 24.0), false)
+	draw_texture_rect(LanternArt.frame("bright"), Rect2(view.x * 0.78 - 18.0, view.y * 0.19, 36.0, 54.0), false)
 
 
 func _draw_upgrades_overlay(view: Vector2) -> void:
@@ -650,27 +663,26 @@ func _draw_difficulty_overlay(view: Vector2) -> void:
 		draw_string(font, Vector2(tag.end.x + 12.0, card.position.y + 22.0), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, card.size.x - 86.0, 14, Color(0.95, 0.94, 0.88))
 
 
-func _draw_qa_overlay(view: Vector2) -> void:
+func _draw_qa_overlay() -> void:
 	if not is_instance_valid(_primary_ship):
 		return
 	var font := ThemeDB.fallback_font
-	var ship_pos := _primary_ship.position
-	var from := Vector2(view.x * 0.12, ship_pos.y + 4.0)
-	var hull_pt := ship_pos + Vector2(14.0, 8.0)
+	var hull_pt := _qa_overlay.to_local(_primary_ship.combat.visible_part_position(ShipParts.Part.HULL))
+	var launch_pos := Vector2(size.x * 0.12, hull_pt.y - 4.0)
 	var t := fposmod(_clock * 0.65, 1.0)
 	for s in range(18):
 		var u := float(s) / 17.0
-		var p := from.lerp(hull_pt, u)
+		var p := launch_pos.lerp(hull_pt, u)
 		p.y -= 4.0 * 74.0 * u * (1.0 - u)
-		draw_circle(p, 2.0, Color(1.0, 0.88, 0.54, 0.35 + 0.5 * u), true, -1.0, true)
-	var cur := from.lerp(hull_pt, t)
+		_qa_overlay.draw_circle(p, 2.0, Color(1.0, 0.88, 0.54, 0.35 + 0.5 * u), true, -1.0, true)
+	var cur := launch_pos.lerp(hull_pt, t)
 	cur.y -= 4.0 * 74.0 * t * (1.0 - t)
-	draw_circle(cur, 4.6, Color(1.0, 0.90, 0.58), true, -1.0, true)
-	draw_arc(hull_pt, 16.0, 0.0, TAU, 24, Color(1.0, 0.38, 0.30, 0.9), 2.0, true)
-	var tip := Rect2(view.x * 0.08, 14.0, view.x * 0.52, 28.0)
-	draw_rect(tip, Color(0.08, 0.14, 0.19, 0.86))
-	draw_rect(tip, Color(0.95, 0.78, 0.44, 0.75), false, 1.3)
-	draw_string(font, Vector2(tip.position.x + 10.0, tip.position.y + 19.0),
+	_qa_overlay.draw_circle(cur, 4.6, Color(1.0, 0.90, 0.58), true, -1.0, true)
+	_qa_overlay.draw_arc(hull_pt, 16.0, 0.0, TAU, 24, Color(1.0, 0.38, 0.30, 0.9), 2.0, true)
+	var tip := Rect2(size.x * 0.08, 14.0, size.x * 0.52, 28.0)
+	_qa_overlay.draw_rect(tip, Color(0.08, 0.14, 0.19, 0.86))
+	_qa_overlay.draw_rect(tip, Color(0.95, 0.78, 0.44, 0.75), false, 1.3)
+	_qa_overlay.draw_string(font, Vector2(tip.position.x + 10.0, tip.position.y + 19.0),
 		"高抛越过船头火器，实心弹直击舰体！", HORIZONTAL_ALIGNMENT_LEFT, tip.size.x - 16.0, 14, Color(1.0, 0.92, 0.70))
 
 

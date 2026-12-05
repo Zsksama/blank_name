@@ -1,10 +1,10 @@
 extends TextureRect
 
 const ART := preload("res://Assets/Art/UI/Management/denghuo.png")
-const FRAME_X := {"faint": 0, "warm": 64, "bright": 128}
-const FRAME_WIDTH := 64.0
-const CONTENT_HEIGHT := 24.0
-const MARGIN_Y := 16.0
+const FRAME_X := {"faint": 0, "warm": 32, "bright": 64}
+const FRAME_WIDTH := 32.0
+const FRAME_HEIGHT := 48.0
+const MARGIN_Y := 7.0
 const TINTS := {
 	"faint": Color("#d4cec8"), "warm": Color("#ffd594"), "bright": Color("#fff3c9"),
 }
@@ -147,7 +147,7 @@ func _process(delta: float) -> void:
 	_outgoing.self_modulate.a = _outgoing_alpha * (1.0 - transition)
 	_outgoing.visible = _outgoing.self_modulate.a > 0.0
 
-	var virtual_h := CONTENT_HEIGHT + MARGIN_Y * 2.0
+	var virtual_h := FRAME_HEIGHT + MARGIN_Y * 2.0
 	var scale_ratio := size.y / maxf(virtual_h, 1.0)
 	_plaque.tier = _tier
 	_plaque.clock = _clock
@@ -160,6 +160,6 @@ func _process(delta: float) -> void:
 static func frame(tier: String) -> AtlasTexture:
 	var atlas_tex := AtlasTexture.new()
 	atlas_tex.atlas = ART
-	atlas_tex.region = Rect2(FRAME_X[tier], 0, FRAME_WIDTH, CONTENT_HEIGHT)
+	atlas_tex.region = Rect2(FRAME_X[tier], 0, FRAME_WIDTH, FRAME_HEIGHT)
 	atlas_tex.filter_clip = true
 	return atlas_tex

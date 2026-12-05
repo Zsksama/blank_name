@@ -73,7 +73,7 @@ func _test_menu_structure_and_modals() -> void:
 	_check((menu.get_node("%TitleCN") as Label).text == "潮落灯明", "Title CN matches 潮落灯明")
 	_check((menu.get_node("%TitleEN") as Label).text == "Tide Ebbs, Lamps Hold", "Title EN matches Tide Ebbs, Lamps Hold")
 	_check((menu.get_node("%Tagline") as Label).text == "灯在，人就在", "Tagline matches 灯在，人就在")
-	_check((menu.get_node("%VersionBadge") as Label).text == "v0.9 · AGPL-3.0 · 素材 CC-BY-4.0",
+	_check((menu.get_node("%VersionBadge") as Label).text == "v1.0 · AGPL-3.0 · 素材 CC-BY-4.0",
 		"Bottom-right corner badge matches license spec")
 
 	var start_btn := menu.get_node("%Start") as Button

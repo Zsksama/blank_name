@@ -394,10 +394,15 @@ func _test_credits_and_icon() -> void:
 				break
 		var credits := battle.get_node_or_null("CreditsRoll")
 		if credits != null:
-			credits.finish_roll()
+			await process_frame
+			await process_frame
+			var content := credits.find_child("CreditsContent", true, false) as VBoxContainer
+			var clip := content.get_parent() as Control
+			var roll_seconds := (content.get_combined_minimum_size().y + clip.size.y + 64.0) / CreditsRoll.SCROLL_SPEED
+			credits.advance_roll(roll_seconds)
 			await process_frame
 			var btn := battle.find_child(target_pair[0], true, false) as Button
-			if btn != null:
+			if btn != null and btn.is_visible_in_tree():
 				btn.pressed.emit()
 				await scene_changed
 		_check(current_scene != null and current_scene.scene_file_path.ends_with(target_pair[1]),

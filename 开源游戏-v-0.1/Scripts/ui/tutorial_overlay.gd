@@ -212,8 +212,8 @@ class TutorialCanvas extends Control:
 		var lamp_box := Rect2(v.x * 0.50 - 78.0, 12.0, 156.0, 42.0)
 		draw_rect(lamp_box, Color("#0f1c26ee"), true)
 		draw_rect(lamp_box, GOLD, false, 1.4, true)
-		draw_texture_rect(LanternArt.frame("bright"), Rect2(lamp_box.position.x + 10.0, lamp_box.position.y + 9.0, 56.0, 21.0), false)
-		_text(Vector2(lamp_box.position.x + 74.0, lamp_box.position.y + 27.0), "灯火 75", 16, GOLD)
+		draw_texture_rect(LanternArt.frame("bright"), Rect2(lamp_box.position.x + 12.0, lamp_box.position.y + 3.0, 24.0, 36.0), false)
+		_text(Vector2(lamp_box.position.x + 52.0, lamp_box.position.y + 27.0), "灯火 75", 16, GOLD)
 
 		# Top-right Enemy counter plaque
 		var cnt_box := Rect2(v.x - 166.0, 12.0, 150.0, 42.0)

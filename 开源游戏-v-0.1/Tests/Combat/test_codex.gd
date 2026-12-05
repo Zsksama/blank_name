@@ -129,6 +129,13 @@ func _test_codex_ui_and_live_enemies() -> void:
 		_check(view_rect.encloses(stage_rect) and view_rect.encloses(detail_rect) and view_rect.encloses(entry_rect)
 			and stage_rect.size.y >= 200.0 and detail_rect.size.y >= 150.0,
 			"Codex fits cleanly inside viewport without overflow at %dx%d" % [int(res.x), int(res.y)])
+		codex.select_entry_by_id("Q01")
+		var qa_stage = codex.stage_node()
+		qa_stage._process(0.15)
+		var qa_ship: EnemyShip = qa_stage.active_enemy_ship()
+		var lower_right := Rect2(qa_stage.size * 0.5, qa_stage.size * 0.5)
+		_check(qa_ship != null and lower_right.has_point(qa_ship.position),
+			"Q01 preview shows the target ship in the water on the right at %dx%d" % [int(res.x), int(res.y)])
 
 	# Visit every single entry and verify stage renders with zero errors
 	var visited := 0

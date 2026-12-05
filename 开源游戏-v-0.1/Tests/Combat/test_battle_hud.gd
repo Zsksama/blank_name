@@ -103,7 +103,7 @@ func _test_lamp_art(battle: Node2D) -> void:
 	_check(lamp != null, "Battle has the shared lantern artwork")
 	if lamp == null:
 		return
-	for sample in [[34, 0], [35, 64], [69, 64], [70, 128]]:
+	for sample in [[34, 0], [35, 32], [69, 32], [70, 64]]:
 		battle.lamp_value = sample[0]
 		battle._refresh_status()
 		var frame := lamp.texture as AtlasTexture
@@ -118,8 +118,9 @@ func _test_lamp_art(battle: Node2D) -> void:
 	_check(lit.a > lighting_up and lamp.self_modulate != lit,
 		"The new tier lights up and breathes after the transition")
 	var current_frame := lamp.texture as AtlasTexture
-	_check(current_frame != null and current_frame.region.size == Vector2(64, 24) and lamp.get_node_or_null("Plaque") != null,
-		"The upgraded lantern uses the 192x64 art (64x24 canopy slice) with its animated plaque")
+	_check(current_frame != null and current_frame.atlas.get_size() == Vector2(96, 48)
+		and current_frame.region.size == Vector2(32, 48) and lamp.get_node_or_null("Plaque") != null,
+		"The original lantern uses a full 32x48 frame with its animated plaque")
 
 
 func _test_ammo_art(battle: Node2D, ammunition: Node) -> void:

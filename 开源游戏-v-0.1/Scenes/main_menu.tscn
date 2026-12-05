@@ -271,7 +271,7 @@ theme_override_constants/separation = 10
 [node name="LanternIcon" type="TextureRect" parent="SafeMargin/LeftColumn/TitleBlock/LanternRow"]
 unique_name_in_owner = true
 texture_filter = 1
-custom_minimum_size = Vector2(56, 22)
+custom_minimum_size = Vector2(30, 44)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
@@ -415,7 +415,7 @@ theme_override_colors/font_color = Color(0.88, 0.91, 0.91, 0.92)
 theme_override_colors/font_outline_color = Color(0.05, 0.08, 0.11, 0.92)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 14
-text = "v0.9 · AGPL-3.0 · 素材 CC-BY-4.0"
+text = "v1.0 · AGPL-3.0 · 素材 CC-BY-4.0"
 horizontal_alignment = 2
 vertical_alignment = 2
 
