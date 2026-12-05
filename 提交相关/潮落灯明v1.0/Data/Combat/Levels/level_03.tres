@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="EnemySpawnLevel" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_spawn_level.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_id = 3
+display_name = "第 3 次来犯"
+time_of_day = "day"
+weather = "clear"
+budget = 55
+allowed_types = Array[int]([0, 4, 3])
+must_spawn = Dictionary[int, int]({3: 1})
+formation_pool = Array[int]([1])
+open_with_snake = true

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="EnemySpawnLevel" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_spawn_level.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_id = 7
+display_name = "第 7 次来犯"
+time_of_day = "night"
+weather = "storm"
+budget = 110
+allowed_types = Array[int]([0, 4, 3, 1, 2])
+must_spawn = Dictionary[int, int]({2: 1})
+boss_counts_by_difficulty = Dictionary[String, int]({"easy": 1, "normal": 2, "hard": 3, "inferno": 3})
+formation_pool = Array[int]([1, 2])

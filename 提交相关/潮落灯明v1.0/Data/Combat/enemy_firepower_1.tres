@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="EnemyShipConfig" format=3 uid="uid://ch37iahfnx12y"]
+
+[ext_resource type="Script" uid="uid://bngqvkawgrneb" path="res://Scripts/Combat/enemy_ship_config.gd" id="1_config"]
+[ext_resource type="Script" uid="uid://cmqsf5dmcflaw" path="res://Scripts/Combat/ship_damage_profile.gd" id="2_parts"]
+[ext_resource type="Texture2D" uid="uid://i5wc7ucavhk5" path="res://Assets/Art/Characters/Enemy/huolichuan_1.png" id="3_art"]
+[ext_resource type="Texture2D" uid="uid://c24ds44jiuj8i" path="res://Assets/Art/Characters/Enemy/huolichuan_1_sails.png" id="4_sail"]
+
+[sub_resource type="Resource" id="Parts"]
+script = ExtResource("2_parts")
+max_hp = PackedFloat64Array(30, 55, 38, 10, 20)
+sail_box = Rect2(-0.171875, -0.3125, 0.265625, 0.484375)
+hull_box = Rect2(-0.375, 0.234375, 0.765625, 0.171875)
+cannon_box = Rect2(0.109375, 0.125, 0.28125, 0.125)
+
+[resource]
+script = ExtResource("1_config")
+id = &"E-04"
+display_name = "火力船 1"
+enemy_type = 3
+cost = 4
+sprite = ExtResource("3_art")
+sail_sheet = ExtResource("4_sail")
+size = Vector2(78, 78)
+wake_x = Vector2(10, 55)
+oarlocks = PackedVector2Array(16, 50, 24, 50, 32, 50, 40, 50)
+brazier_anchor = Vector2(21, 40)
+boarding_deck_points = null
+navigation_width = 108.0
+speed = 22.0
+attack_style = 2
+attack_range = 420.0
+attack_damage = 6.0
+muzzle_offset = Vector2(0.359375, 0.15625)
+boarding_power = 60.0
+damage_profile = SubResource("Parts")
+part_hp = PackedFloat64Array(20, 25, 20, 10, 15)

@@ -1,0 +1,160 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://Scenes/Management/management_theme.tres" id="1_theme"]
+[ext_resource type="Script" path="res://Scripts/ui/settings_panel.gd" id="2_settings"]
+
+[node name="SettingsPanel" type="PanelContainer"]
+custom_minimum_size = Vector2(468, 0)
+theme = ExtResource("1_theme")
+theme_type_variation = &"Story"
+script = ExtResource("2_settings")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Heading" type="Label" parent="Margin/Content"]
+layout_mode = 2
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 26
+text = "系统设置"
+horizontal_alignment = 1
+
+[node name="MasterRow" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Margin/Content/MasterRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "总音量"
+
+[node name="MasterVolume" type="HSlider" parent="Margin/Content/MasterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 80.0
+
+[node name="MasterValue" type="Label" parent="Margin/Content/MasterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 2
+
+[node name="BgmRow" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Margin/Content/BgmRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "音乐"
+
+[node name="BgmVolume" type="HSlider" parent="Margin/Content/BgmRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 70.0
+
+[node name="BgmValue" type="Label" parent="Margin/Content/BgmRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "70%"
+horizontal_alignment = 2
+
+[node name="SfxRow" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Margin/Content/SfxRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "音效"
+
+[node name="SfxVolume" type="HSlider" parent="Margin/Content/SfxRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 80.0
+
+[node name="SfxValue" type="Label" parent="Margin/Content/SfxRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "80%"
+horizontal_alignment = 2
+
+[node name="VoiceRow" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Margin/Content/VoiceRow"]
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+text = "配音"
+
+[node name="VoiceVolume" type="HSlider" parent="Margin/Content/VoiceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 100.0
+step = 1.0
+value = 90.0
+
+[node name="VoiceValue" type="Label" parent="Margin/Content/VoiceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+text = "90%"
+horizontal_alignment = 2
+
+[node name="Divider" type="HSeparator" parent="Margin/Content"]
+layout_mode = 2
+
+[node name="FullscreenRow" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Margin/Content/FullscreenRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "全屏"
+
+[node name="FullscreenToggle" type="CheckButton" parent="Margin/Content/FullscreenRow"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "开"
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+alignment = 2
+
+[node name="SettingsClose" type="Button" parent="Margin/Content/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 40)
+layout_mode = 2
+text = "返回"

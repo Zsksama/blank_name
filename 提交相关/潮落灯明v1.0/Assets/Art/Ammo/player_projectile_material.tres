@@ -1,0 +1,23 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://dc1l7eq1nun2u"]
+
+[sub_resource type="Shader" id="Shader_outline"]
+code = "shader_type canvas_item;
+
+void fragment() {
+	vec4 art = COLOR;
+	vec2 offset = TEXTURE_PIXEL_SIZE * 2.5;
+	vec2 horizontal = vec2(offset.x, 0.0);
+	vec2 vertical = vec2(0.0, offset.y);
+	vec2 diagonal = offset * 0.7071;
+	float edge = max(texture(TEXTURE, UV + horizontal).a, texture(TEXTURE, UV - horizontal).a);
+	edge = max(edge, max(texture(TEXTURE, UV + vertical).a, texture(TEXTURE, UV - vertical).a));
+	edge = max(edge, max(texture(TEXTURE, UV + diagonal).a, texture(TEXTURE, UV - diagonal).a));
+	diagonal.x = -diagonal.x;
+	edge = max(edge, max(texture(TEXTURE, UV + diagonal).a, texture(TEXTURE, UV - diagonal).a));
+	COLOR.rgb = mix(vec3(0.71, 0.78, 0.81), art.rgb, art.a);
+	COLOR.a = art.a + edge * 0.55 * (1.0 - art.a);
+}
+"
+
+[resource]
+shader = SubResource("Shader_outline")

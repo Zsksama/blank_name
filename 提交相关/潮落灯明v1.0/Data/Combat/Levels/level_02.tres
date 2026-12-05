@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="EnemySpawnLevel" format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/enemy_spawn_level.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+level_id = 2
+display_name = "第 2 次来犯"
+time_of_day = "day"
+weather = "clear"
+budget = 42
+allowed_types = Array[int]([0, 4])
+opening_types = Array[int]([4])
